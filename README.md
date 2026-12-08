@@ -27,14 +27,16 @@ ai_director/
   memory.py              RAG-память NPC (хешированные эмбеддинги, офлайн)
   tts.py                 Fish Audio + трёхслойный кэш OGG/Opus
   presets.py             «Путник» / «Наёмник» / «Маг Круга» / «Избранный»
-  bridge.py              WebSocket-мост (stdlib), /health, /metrics
+  navigation.py          граф waynet'а: BFS-маршруты, поиск мира по точке
+  bridge.py              WebSocket-мост (stdlib), /health, /metrics, /route
   simulator.py           мок движка: сценарий или ручной ввод
-  tests/                 45 тестов без сети и без ключей
+  tests/                 63 теста без сети и без ключей
 tools/
   vdf.py                 читатель .vdf/.mod (проверен на реальных архивах)
   zen_waypoints.py       импорт waynet из .zen/.vdf → картотека (ZenKit)
+  waynet_pack.py         упаковка полного waynet'а в .txt.gz + маршруты из CLI
 worlds/
-  valley_of_mines/       картотека Долины с настоящими координатами
+  valley_of_mines/       картотека Долины + сжатый waynet (2784 точки)
 launcher/
   launcher.py            ключи (DPAPI), пресеты, doctor, probe
 tools/engine_check.py    сверка с upstream OpenGothic без форка
@@ -52,9 +54,11 @@ engine/
 ## Быстрый старт (без игры и без ключей)
 
 ```bash
-python -m ai_director selftest            # 40 тестов
+python -m ai_director selftest            # 63 теста
 python -m ai_director.simulator           # сценарный прогон Долины
 python -m ai_director.simulator --interactive
+python -m ai_director serve --fake          # мост; маршрут можно спросить так:
+curl "localhost:8770/route?world=WORLD.ZEN&from=GAME_START&to=CASTLE"
 ```
 
 Симулятор показывает и хорошие ходы, и отказы валидатора: модель «звонит»

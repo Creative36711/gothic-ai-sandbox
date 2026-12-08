@@ -15,6 +15,7 @@ from ai_director.director import Director, load_tools_spec  # noqa: E402
 from ai_director.llm import ChatClient, LlmReply, ScriptedLlm, Usage, build_system_prompt  # noqa: E402
 from ai_director.memory import HashingEmbedder, Memory  # noqa: E402
 from ai_director.models import Event, ToolCall, WorldSnapshot  # noqa: E402
+from ai_director.navigation import Navigation, WayNet  # noqa: E402
 from ai_director.presets import DEFAULT_PRESETS, load_routing  # noqa: E402
 from ai_director.simulator import make_snapshot, seed  # noqa: E402
 from ai_director.tts import TtsEngine, cache_key, normalize, split_sentences  # noqa: E402
@@ -483,6 +484,36 @@ class TestBridge(unittest.TestCase):
         self.assertIn("llm_usage", m)
         self.assertIn("tts", m)
         self.assertIn("WORLD.ZEN", m["worlds"])
+        self.assertIn("navigation", m)
+
+    def test_route_without_navigation_is_honest(self):
+        out = self.bridge.route("WORLD.ZEN", "A", "B")
+        self.assertFalse(out["ok"])
+        self.assertIn("навигаци", out["reason"])
+        self.assertEqual(out["steps"], [])
+
+    def test_route_over_real_waynet(self):
+        nav = Navigation()
+        nav.add(WayNet.from_text("OC_GATE|0|0|0\nOC_MARKET|10|0|0\nOW_FAR|99|0|0\n--\n0 1\n",
+                                 "WORLD.ZEN"))
+        bridge = Bridge(self.store, Director(self.store, self.mem, self.llm),
+                        self.tts, self.mem, self.out.append, navigation=nav)
+        ok = bridge.route("world.zen", "oc_gate", "oc_market")
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["steps"], ["OC_GATE", "OC_MARKET"])
+        self.assertEqual(ok["hops"], 1)
+
+        cut = bridge.route("WORLD.ZEN", "OC_GATE", "OW_FAR")
+        self.assertFalse(cut["ok"])
+        self.assertIn("компонент", cut["reason"])
+
+        missing = bridge.route("NEWWORLD.ZEN", "OC_GATE", "OC_MARKET")
+        self.assertFalse(missing["ok"])
+        self.assertIn("нет waynet", missing["reason"])
+
+        unknown = bridge.route("WORLD.ZEN", "OC_GATE", "НЕТ_ТАКОГО")
+        self.assertFalse(unknown["ok"])
+        self.assertIn("goal", unknown["reason"])
 
 
 if __name__ == "__main__":

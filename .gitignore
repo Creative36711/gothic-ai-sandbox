@@ -6,3 +6,6 @@ ai_director/.cache/
 launcher/config.json
 engine/upstream/
 .venv/
+# выгрузки из Drive и релея — это транспорт, а не исходники;
+# в репозиторий попадает только переработанный вид (waynet.txt.gz)
+google_drive/

@@ -21,8 +21,10 @@
 | WS-дым-тест без движка | `tools/ws_smoke.py` | `python -m ai_director serve --fake` + `tools/ws_smoke.py` |
 | Картотеки трёх миров | `scripts_tools/worlds/*.json` | `python -m ai_director ingest` |
 | Импорт WayNet из настоящего `.zen` | `tools/zen_waypoints.py` | `tools/tests/test_zen_waypoints.py`, `worlds/valley_of_mines/waypoints.json` |
+| Полный WayNet в репозитории | `tools/waynet_pack.py`, `worlds/valley_of_mines/waynet.txt.gz` | `tools/tests/test_waynet_pack.py` |
+| Навигация в режиссёре | `ai_director/navigation.py`, `GET /route` | `ai_director/tests/test_navigation.py`, `TestBridge.test_route_*` |
 
-Проверка: `python -m ai_director selftest` (45 тестов) и `python -m unittest discover -s tools/tests -t .` (26 тестов) — без сети и ключей.
+Проверка: `python -m ai_director selftest` (63 теста) и `python -m unittest discover -s tools/tests -t .` (48 тестов) — без сети и ключей.
 
 Дополнительно к этапу 0: GitHub Actions (`docs/CI.md`) проверяет ядро,
 протокол и **совместимость нашего C++-слоя с upstream OpenGothic** — без
@@ -34,9 +36,13 @@
 
 1. ✅ **Импорт WayNet.** Сделано на реальных файлах: `worlds.VDF` G1 →
    `WORLD.ZEN` → 2784 вейпоинта и 3500 связей через ZenKit
-   (`tools/zen_waypoints.py`). В картотеку вошли 342 ориентира без
-   путей/спавнов — `worlds/valley_of_mines/waypoints.json`, и 340 из них
-   дописаны с настоящими координатами в `scripts_tools/worlds/world_zen.json`.
+   (`tools/zen_waypoints.py`). Топология целиком лежит в
+   `worlds/valley_of_mines/waynet.txt.gz` (3496 связей после чистки, 60 КБ) —
+   по ней режиссёр прокладывает маршруты BFS'ом (`ai_director/navigation.py`,
+   `GET /route?world=WORLD.ZEN&from=GAME_START&to=CASTLE` → 81 переход).
+   Отдельно картотека из 342 ориентиров без путей/спавнов —
+   `worlds/valley_of_mines/waypoints.json`, 340 из них дописаны с настоящими
+   координатами в `scripts_tools/worlds/world_zen.json`.
    Осталось: тот же прогон для `NEWWORLD.ZEN` (2792 точки) и `ADDONWORLD.ZEN`.
 2. **Картотека NPC.** Из скриптов G1-on-G2: `NPC/*.d` → инстансы с
    `name`, `guild`, `Rtn_Start_*`, стартовый вейпоинт. Отдаём в

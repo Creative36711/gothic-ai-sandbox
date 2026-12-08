@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import pathlib
 import socket
 import socketserver
 import struct
@@ -23,9 +24,11 @@ import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
+from urllib.parse import parse_qs
 
 from .director import Director
 from .memory import Memory
+from .navigation import Navigation  # noqa: F401  (тип в подписи)
 from .models import Event, WorldSnapshot
 from .tts import TtsEngine
 from .worldstate import WorldStateStore
@@ -137,11 +140,14 @@ class Bridge:
     """
 
     def __init__(self, store: WorldStateStore, director: Director, tts: TtsEngine,
-                 memory: Memory, send: Callable[[dict[str, Any]], None]):
+                 memory: Memory, send: Callable[[dict[str, Any]], None],
+                 navigation: "Navigation | None" = None):
         self.store = store
         self.director = director
         self.tts = tts
         self.memory = memory
+        # граф проходимости: без него просто нет маршрутов, остальное работает
+        self.navigation = navigation
         self.send = send
         self.seq = 0
         self.stats = {"frames_in": 0, "frames_out": 0, "events": 0, "turns": 0, "errors": 0}
@@ -228,7 +234,27 @@ class Bridge:
             "tts": {**self.tts.stats.as_dict(), "files": files, "disk_kb": round(size / 1024, 1)},
             "worlds": [w["world_name"] for w in self.store.worlds()],
             "active_world": self.store.active_world(),
+            "navigation": self.navigation.summary() if self.navigation else {},
         }
+
+    def route(self, world: str, start: str, goal: str) -> dict[str, Any]:
+        """Маршрут по waynet'у — источник правды для «дойти до X».
+
+        Пустая навигация — не ошибка, а честный ответ: `reason` объяснит, чего
+        не хватает, и режиссёр не придумает путь через гору.
+        """
+        if self.navigation is None:
+            return {"ok": False, "reason": "навигация не загружена", "steps": []}
+        net = self.navigation.get(world)
+        if net is None:
+            return {"ok": False, "reason": f"нет waynet для {world}", "steps": []}
+        for label, name in (("start", start), ("goal", goal)):
+            if not net.has(name):
+                return {"ok": False, "reason": f"{label} {name} нет в {net.world}", "steps": []}
+        steps = net.route(start, goal)
+        if steps is None:
+            return {"ok": False, "reason": "точки в разных компонентах waynet", "steps": []}
+        return {"ok": True, "world": net.world, "steps": steps, "hops": len(steps) - 1}
 
 
 class BridgeServer(socketserver.ThreadingTCPServer):
@@ -242,6 +268,13 @@ class BridgeServer(socketserver.ThreadingTCPServer):
 
     def bridge_for(self, send: Callable[[dict[str, Any]], None]) -> Bridge:
         return self.make_bridge(send)
+
+    @property
+    def session_bridge(self) -> Bridge | None:
+        """Bridge без сокета — чтобы /metrics и /route отвечали до подключения движка."""
+        if self.bridge is None:
+            self.bridge = self.make_bridge(lambda _frame: None)
+        return self.bridge
 
 
 class _Handler(socketserver.BaseRequestHandler):
@@ -289,15 +322,29 @@ class _Handler(socketserver.BaseRequestHandler):
     def _http(self, head: str, sock: socket.socket) -> None:
         line = head.split("\r\n", 1)[0]
         path = line.split(" ")[1] if " " in line else "/"
+        # /metrics и /route живут и до подключения движка: waynet загружен,
+        # так что маршрут можно спросить заранее (и из CI, и руками).
         bridge = self.server.bridge
+        if bridge is None and (path.startswith("/metrics") or path.startswith("/route")):
+            bridge = self.server.session_bridge
         if path.startswith("/health"):
             body = json.dumps({"ok": True, "ts": time.time()}).encode()
             ctype = "application/json"
         elif path.startswith("/metrics") and bridge is not None:
             body = json.dumps(bridge.metrics(), ensure_ascii=False).encode()
             ctype = "application/json"
+        elif path.startswith("/route") and bridge is not None:
+            # GET /route?world=WORLD.ZEN&from=GAME_START&to=CASTLE
+            # Ручная проверка маршрутов без движка: удобно и в игре, и в CI.
+            query = parse_qs(path.split("?", 1)[1]) if "?" in path else {}
+            got = {k: (v[0] if v else "") for k, v in query.items()}
+            body = json.dumps(
+                bridge.route(got.get("world", ""), got.get("from", ""), got.get("to", "")),
+                ensure_ascii=False,
+            ).encode()
+            ctype = "application/json"
         else:
-            body = b'{"ok":false,"detail":"use GET /health or WS /ws"}'
+            body = b'{"ok":false,"detail":"use GET /health, /metrics, /route or WS /ws"}'
             ctype = "application/json"
         sock.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: " + ctype.encode()
                      + b"\r\nContent-Length: " + str(len(body)).encode()
@@ -305,7 +352,13 @@ class _Handler(socketserver.BaseRequestHandler):
 
 
 def serve(store: WorldStateStore, director: Director, tts: TtsEngine, memory: Memory,
-          host: str = "127.0.0.1", port: int = 8770) -> BridgeServer:
-    server = BridgeServer((host, port), lambda send: Bridge(store, director, tts, memory, send))
+          host: str = "127.0.0.1", port: int = 8770,
+          navigation_dir: str | pathlib.Path = "worlds") -> BridgeServer:
+    """Поднять мост. `navigation_dir` — где лежат `waynet.txt.gz` по локациям."""
+    navigation = Navigation.load_dir(pathlib.Path(navigation_dir))
+    server = BridgeServer(
+        (host, port),
+        lambda send: Bridge(store, director, tts, memory, send, navigation=navigation),
+    )
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

@@ -153,6 +153,10 @@ def build_index(world_name: str, raw_points: list[dict], edges: list | None = No
     # Рёбра waynet'а дают связность: по ним режиссёр может строить маршрут
     # «через что идти» вместо прямой. Индексы пересобираем после дедупликации,
     # потому что при коллизии нумерация съезжает.
+    # Рёбра можно задавать двумя способами:
+    #   [1, 4]                  — индексами исходного списка (так отдаёт .zen);
+    #   ["OC_GATE", "OC_MARKET"] — именами (так удобно в курируемой картотеке).
+    # Имена надёжнее: индексы съезжают, как только список отфильтровали.
     link_count = 0
     links: list[list[int]] = []
     if edges:
@@ -160,8 +164,14 @@ def build_index(world_name: str, raw_points: list[dict], edges: list | None = No
         for i, item in enumerate(raw_points):
             remap[i] = seen.get(normalize(str(item["name"])), -1)
         for edge in edges:
-            a, b = int(edge[0]), int(edge[1])
-            ia, ib = remap.get(a, -1), remap.get(b, -1)
+            if len(edge) != 2:
+                continue
+            a, b = edge
+            if isinstance(a, str) or isinstance(b, str):
+                ia = seen.get(normalize(str(a)), -1)
+                ib = seen.get(normalize(str(b)), -1)
+            else:
+                ia, ib = remap.get(int(a), -1), remap.get(int(b), -1)
             if ia < 0 or ib < 0 or ia == ib:
                 continue
             links.append([ia, ib])
@@ -199,6 +209,68 @@ def nearest(index: dict, pos, *, limit: int = 1) -> list[dict]:
     for d, item in scored[: max(1, limit)]:
         out.append({"name": item["name"], "pos": item["pos"], "distance": round(d, 2)})
     return out
+
+
+def neighbours(index: dict, name: str) -> list[dict]:
+    """Соседи вейпоинта по waynet'у: куда из него реально можно пройти.
+
+    Рёбра — единственный источник правды о связности. Прямая линия до цели
+    через гору в Gothic не работает, поэтому режиссёру нужен маршрут по графу,
+    а не по координатам.
+    """
+    by_name = {item["name"]: i for i, item in enumerate(index["waypoints"])}
+    start = by_name.get(normalize(name))
+    if start is None:
+        return []
+    out, seen = [], {start}
+    for a, b in index.get("links", []):
+        if a == start:
+            nxt = b
+        elif b == start:
+            nxt = a
+        else:
+            continue
+        if nxt in seen:
+            continue
+        seen.add(nxt)
+        item = index["waypoints"][nxt]
+        out.append({"name": item["name"], "pos": item["pos"], "kind": item["kind"]})
+    return out
+
+
+def route(index: dict, start: str, goal: str, *, limit: int = 40) -> list[str] | None:
+    """Кратчайший путь по waynet'у (BFS). `None`, если пути нет.
+
+    Глубина ограничена: waynet — дерево на 3000 узлов, полный обход не нужен
+    и стоит дорого на каждом ходу режиссёра.
+    """
+    by_name = {item["name"]: i for i, item in enumerate(index["waypoints"])}
+    a, b = by_name.get(normalize(start)), by_name.get(normalize(goal))
+    if a is None or b is None:
+        return None
+    if a == b:
+        return [index["waypoints"][a]["name"]]
+
+    graph: dict[int, list[int]] = {}
+    for x, y in index.get("links", []):
+        graph.setdefault(x, []).append(y)
+        graph.setdefault(y, []).append(x)
+
+    prev: dict[int, int] = {a: -1}
+    queue = [a]
+    while queue and len(prev) < limit * 50:
+        node = queue.pop(0)
+        for nxt in graph.get(node, []):
+            if nxt in prev:
+                continue
+            prev[nxt] = node
+            if nxt == b:
+                path = [nxt]
+                while prev[path[-1]] != -1:
+                    path.append(prev[path[-1]])
+                return [index["waypoints"][i]["name"] for i in reversed(path)]
+            queue.append(nxt)
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -337,6 +409,15 @@ def main(argv: list[str] | None = None) -> int:
     p_near.add_argument("--pos", required=True, help="x,y,z в сантиметрах")
     p_near.add_argument("--limit", type=int, default=3)
 
+    p_nb = sub.add_parser("neighbours", help="куда можно пройти из вейпоинта")
+    p_nb.add_argument("--index", required=True)
+    p_nb.add_argument("--name", required=True)
+
+    p_route = sub.add_parser("route", help="маршрут по waynet'у между двумя точками")
+    p_route.add_argument("--index", required=True)
+    p_route.add_argument("--from", dest="start", required=True)
+    p_route.add_argument("--to", dest="goal", required=True)
+
     args = parser.parse_args(argv)
 
     if args.cmd == "import":
@@ -368,6 +449,28 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"не разобрал --pos {args.pos!r}: нужен формат x,y,z") from exc
         for hit in nearest(index, pos, limit=args.limit):
             print(f"{hit['distance']:10.2f}  {hit['name']}  {hit['pos']}")
+        return 0
+
+    if args.cmd == "neighbours":
+        index = load_raw(args.index)
+        items = neighbours(index, args.name)
+        if not items:
+            print(f"{normalize(args.name)}: связей нет")
+            return 1
+        print(f"{normalize(args.name)}: {len(items)} соседей")
+        for item in items:
+            print(f"  {item['name']:32} {item['kind']:14} {item['pos']}")
+        return 0
+
+    if args.cmd == "route":
+        index = load_raw(args.index)
+        path = route(index, args.start, args.goal)
+        if path is None:
+            print(f"пути {normalize(args.start)} → {normalize(args.goal)} нет в этом waynet'е")
+            return 1
+        print(f"маршрут: {len(path)} шагов, {len(path) - 1} переходов")
+        for step in path:
+            print("  " + step)
         return 0
 
     return 2
