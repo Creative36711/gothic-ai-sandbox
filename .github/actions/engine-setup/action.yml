@@ -44,22 +44,25 @@ runs:
     # Форк не нужен: клонируем upstream только на нужную глубину и только
     # те каталоги, которые нам интересны. Полный клон не тянем.
     - name: Clone upstream (sparse)
-      shell: pwsh
+      shell: cmd
+      # cmd, а не pwsh: в MINGW64-оболочке MSYS2 `pwsh` в PATH нет.
       run: |
-        git clone --depth 1 --filter=blob:none --no-checkout `
-          --branch master ${{ inputs.upstream }} ${{ inputs.dir }}
-        Push-Location ${{ inputs.dir }}
+        chcp 65001 > nul
+        git clone --depth 1 --filter=blob:none --no-checkout --branch master ${{ inputs.upstream }} ${{ inputs.dir }}
+        if errorlevel 1 exit /b 1
+        cd ${{ inputs.dir }}
         git sparse-checkout init --cone
         git sparse-checkout set common game lib CMakeLists.txt .github
-        git submodule update --init --depth 1 lib/Tempest lib/ZenKit lib/TinySoundFont lib/bullet3 lib/dmusic
-        Pop-Location
+        git checkout
+        cd %GITHUB_WORKSPACE%
 
     - name: Report versions
-      shell: pwsh
+      shell: cmd
       run: |
-        Push-Location ${{ inputs.dir }}
-        Write-Host "upstream: $(git log -1 --format='%h %ci %s')"
-        Pop-Location
-        cmake --version | Select-Object -First 1
-        g++ --version | Select-Object -First 1
+        chcp 65001 > nul
+        cd ${{ inputs.dir }}
+        git log -1 --format="upstream %%h %%ci %%s"
+        cd %GITHUB_WORKSPACE%
+        cmake --version
+        g++ --version
         ninja --version

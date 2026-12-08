@@ -6,6 +6,10 @@
 """
 from __future__ import annotations
 
+from .console import make_output_safe
+
+make_output_safe()
+
 __version__ = "0.1.0"
 
 __all__ = [

@@ -26,6 +26,9 @@ jobs:
           python-version: "3.11"
 
       - name: Тесты ядра
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
         run: python -m unittest discover -s ai_director/tests -t . -v
 
       - name: tools.json соответствует генератору
@@ -101,6 +104,10 @@ jobs:
           python-version: "3.11"
       - name: Тесты и симулятор на Windows PowerShell
         shell: pwsh
+        env:
+          PYTHONUTF8: "1"        # UTF-8 режим, независимо от локали раннера
+          PYTHONIOENCODING: utf-8
         run: |
-          python -m unittest discover -s ai_director/tests -t .
+          python -m unittest discover -s ai_director/tests -t . -v
           python -m ai_director.simulator
+          python -m ai_director ingest --db "$env:TEMP\w.sqlite3"
