@@ -44,6 +44,23 @@ gh api repos/Creative36711/gothic-ai-sandbox/check-runs/<id>/annotations \
   --jq '.[] | .message'
 ```
 
+## Проверено на практике
+
+Первый результат job-а `engine` читался **только по аннотациям** — логи job-ов
+недоступны (EOF при скачивании артефакта логов). Поэтому скрипт печатает свои
+ошибки в аннотации check-run, и каждая итерация была видна без логов:
+
+| что показала аннотация | что исправили |
+|---|---|
+| `UnicodeEncodeError` на кириллице | `make_output_safe()` + `PYTHONUTF8` |
+| `pwsh` не найден в MSYS2-оболочке | `shell: cmd` для setup-шага |
+| `::errortitle=…` (битый синтаксис) | `::error title=…::` |
+| `Tempest/Matrix4x4: No such file` | вернули `git submodule update` для `lib/*` |
+| `Npc has no member named hp` / `World::npcs` | `introspect` + реальный API: `Npc::attribute(ATR_HITPOINTS)`, `World::detectNpc` |
+| `-Wtemplate-body` в rapidjson | разделили слой: strict `engine_probe.cpp` / soft `engine_json.cpp` |
+
+Итог: три job-а зелёные, и регрессии API движка теперь ловятся автоматически.
+
 ## Что добавим позже
 
 1. **Ночная полная сборка движка** (расписание `cron`) с артефактом `.exe` —
