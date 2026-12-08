@@ -54,6 +54,22 @@ SPARSE = ["common", "game", "lib", "CMakeLists.txt", ".github"]
 TARGETS = ["Gothic2Notr", "Spacer"]
 
 
+def gh_annotation(level: str, message: str, title: str = "") -> None:
+    """Печатает аннотацию GitHub Actions.
+
+    Логи job-ов GitHub иногда недоступны (сеть, EOF, приватные артефакты), а
+    аннотации check-run живут отдельно и всегда отдаются через API:
+        gh api repos/<owner>/<repo>/check-runs/<id>/annotations --jq '.[] | .message'
+    Так что диагностику дублируем сюда — это то же решение, что в
+    supabase-local-bridge.
+    """
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    msg = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    head = f"title={title}::" if title else "::"
+    print(f"::{level}{head}{msg[:900]}")
+
+
 def run(cmd: list[str], cwd: pathlib.Path | None = None, check: bool = False) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True,
                           text=True, check=check, shell=False)
@@ -119,6 +135,9 @@ def cmd_check(args: argparse.Namespace) -> int:
                 print(f"  {'ok  ' if has else 'НЕТ '}цель {t}")
             print(f"  rapidjson в дереве: {'да' if (UPSTREAM_DIR / 'lib' / 'rapidjson').exists() else 'нет'}")
 
+    print("== окружение ==")
+    print(f"  shell: {os.environ.get('SHELL', '-')}  MSYSTEM: {os.environ.get('MSYSTEM', '-')}")
+    print(f"  python: {sys.version.split()[0]}  платформа: {sys.platform}")
     print("== тулчейн ==")
     for exe, args in (("cmake", ["--version"]), ("g++", ["--version"]),
                       ("clang++", ["--version"]), ("ninja", ["--version"])):
@@ -179,6 +198,12 @@ def cmd_compile(args: argparse.Namespace) -> int:
         print(p.stderr)
     if p.returncode != 0:
         print("СБОРКА НЕ ПРОШЛА")
+        # самые информативные строки: ошибки и первые подсказки
+        lines = [ln for ln in (p.stderr or p.stdout or "").splitlines() if ln.strip()]
+        errs = [ln for ln in lines if "error" in ln.lower()] or lines
+        for ln in errs[:8]:
+            gh_annotation("error", ln.strip()[:800], title="engine compile")
+        gh_annotation("notice", f"команда: {' '.join(cmd)}"[:800])
         return p.returncode
     print("ok: наша точка интеграции компилируется под заголовками upstream")
     return 0
