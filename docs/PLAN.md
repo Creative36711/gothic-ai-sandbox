@@ -23,8 +23,9 @@
 | Импорт WayNet из настоящего `.zen` | `tools/zen_waypoints.py` | `tools/tests/test_zen_waypoints.py`, `worlds/valley_of_mines/waypoints.json` |
 | Полный WayNet в репозитории | `tools/waynet_pack.py`, `worlds/valley_of_mines/waynet.txt.gz` | `tools/tests/test_waynet_pack.py` |
 | Навигация в режиссёре | `ai_director/navigation.py`, `GET /route` | `ai_director/tests/test_navigation.py`, `TestBridge.test_route_*` |
+| Индекс NPC из скриптов | `tools/npc_index.py`, `worlds/npc_instances.json` | `tools/tests/test_npc_index.py` |
 
-Проверка: `python -m ai_director selftest` (66 тестов) и `python -m unittest discover -s tools/tests -t .` (48 тестов) — без сети и ключей.
+Проверка: `python -m ai_director selftest` (66 тестов) и `python -m unittest discover -s tools/tests -t .` (65 тестов) — без сети и ключей.
 
 Дополнительно к этапу 0: GitHub Actions (`docs/CI.md`) проверяет ядро,
 протокол и **совместимость нашего C++-слоя с upstream OpenGothic** — без
@@ -50,9 +51,17 @@
    `0xC0000374` (порча кучи), и изоляция не даёт одному миру унести остальные.
    Связность: Долина 2783/2784 в одной компоненте, Хоринис 2786/2792,
    аддон 1506/1510 — изолированные точки есть в самих `.ZEN`.
-2. **Картотека NPC.** Из скриптов G1-on-G2: `NPC/*.d` → инстансы с
-   `name`, `guild`, `Rtn_Start_*`, стартовый вейпоинт. Отдаём в
-   `worlds/*.json` (`npc_templates`).
+2. 🟡 **Картотека NPC.** Сделана первая половина: 310 идентификаторов
+   персонажей из `GOTHIC.DAT` (`worlds/npc_instances.json`,
+   `tools/npc_index.py`). Это стабильные имена, не зависящие от перевода:
+   режиссёр ссылается на `THORUS`, а не на «Торуса».
+   Отображаемые имена, гильдии, уровни, `Rtn_Start_*` и стартовый вейпоинт
+   лежат в полях инстанса, и прочитать их можно только исполнив Daedalus VM.
+   Штатная привязка zenkit на этом падает нативно (`0xC0000374`) и на
+   большинстве NPC отдаёт нули, поэтому эти поля берём из игры через мост:
+   движок знает, кого как зовут, — снимок мира приносит `display_name` и
+   `script_name`, и по `script_name` индекс находит инстанс
+   (`npc_index.py resolve --index … OC_1201_THORUS`).
 3. **Экстрактор голосов.** `Speech*.vdf` → 10-20-секундные чистые сэмплы
    именных NPC для клонирования. Нужен маппинг `voice_id` → файл, он лежит в
    `CutsceneLibrary` (`.DAT`) и в `Speech.vdf` по именам `*.WAV`.

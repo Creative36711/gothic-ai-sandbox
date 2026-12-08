@@ -35,10 +35,12 @@ tools/
   vdf.py                 читатель .vdf/.mod (проверен на реальных архивах)
   zen_waypoints.py       импорт waynet из .zen/.vdf → картотека (ZenKit)
   waynet_pack.py         упаковка полного waynet'а в .txt.gz + маршруты из CLI
+  npc_index.py           индекс NPC-инстансов из GOTHIC.DAT + разбор имён
 worlds/
   valley_of_mines/       Долина: картотека + сжатый waynet (2784 точки)
   horinis/               Хоринис (NEWWORLD.ZEN, 2792 точки)
   kharkov/               аддон (ADDONWORLD.ZEN, 1510 точек)
+  npc_instances.json     310 идентификаторов NPC из скриптов
 launcher/
   launcher.py            ключи (DPAPI), пресеты, doctor, probe
 tools/engine_check.py    сверка с upstream OpenGothic без форка
