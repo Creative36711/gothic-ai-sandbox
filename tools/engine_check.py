@@ -232,12 +232,11 @@ def _vendored_flags(family: str) -> list[str]:
     (-Wtemplate-body), gcc — на memcpy (-Wclass-memaccess). Это не наш код
     и не наша ошибка, но при сборке в один файл оно ломает job.
     """
-    flags = ["-Wno-unknown-warning-option", "-Wno-deprecated-declarations"]
-    if family == "clang":
-        flags += ["-Wno-template-body", "-Wno-c++11-extensions"]
-    if family == "gcc":
-        flags += ["-Wno-class-memaccess"]
-    return flags
+    # Набор «на всякий случай»: ставим флаги для ОБОИХ семейств. Компилятор
+    # молча игнорирует неизвестные -Wno-* (и MSYS2 g++ может оказаться clang-ом),
+    # поэтому угадывать семейство тут бессмысленно.
+    return ["-Wno-unknown-warning-option", "-Wno-deprecated-declarations",
+            "-Wno-template-body", "-Wno-c++11-extensions", "-Wno-class-memaccess"]
 
 
 def cmd_compile(args: argparse.Namespace) -> int:
