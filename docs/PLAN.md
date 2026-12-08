@@ -17,7 +17,9 @@
 | Пресеты и роутинг моделей | `ai_director/presets.py` | `TestPresets` |
 | Мост (WS + HTTP) | `ai_director/bridge.py` | `TestBridge` |
 | Консольный мок движка | `ai_director/simulator.py` | `python -m ai_director.simulator` |
-| Читатель VDF | `tools/vdf.py` | прогон на реальных `.vdf` |
+| Читатель VDF | `tools/vdf.py` | прогон на реальных `.vdf` (см. `docs/ENVIRONMENT.md`) |
+| WS-дым-тест без движка | `tools/ws_smoke.py` | `python -m ai_director serve --fake` + `tools/ws_smoke.py` |
+| Картотеки трёх миров | `scripts_tools/worlds/*.json` | `python -m ai_director ingest` |
 
 Проверка: `python -m ai_director selftest` (40 тестов, без сети и ключей).
 
