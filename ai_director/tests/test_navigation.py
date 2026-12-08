@@ -141,5 +141,27 @@ class TestRealWorld(unittest.TestCase):
         self.assertIsNone(self.nav.route("WORLD.ZEN", "GAME_START", "OW_SLEEPERENTRANCE_NOPE"))
 
 
+class TestAllLocationsLoaded(unittest.TestCase):
+    """load_dir обязан подобрать все три мира — и Долину, и Хоринис, и аддон."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.nav = Navigation.load_dir(ROOT / "worlds")
+
+    def test_three_worlds(self):
+        self.assertEqual(sorted(self.nav.worlds), ["ADDONWORLD.ZEN", "NEWWORLD.ZEN", "WORLD.ZEN"])
+
+    def test_sizes(self):
+        # цифры из настоящих .ZEN: так тест заметит и порчу пака, и подмену мира
+        want = {"WORLD.ZEN": (2784, 3486), "NEWWORLD.ZEN": (2792, 3202),
+                "ADDONWORLD.ZEN": (1510, 1712)}
+        for world, (points, edges) in want.items():
+            net = self.nav.get(world)
+            self.assertEqual((len(net), len(net.edges)), (points, edges), world)
+
+    def test_missing_dir_is_empty_not_crash(self):
+        self.assertEqual(len(Navigation.load_dir(ROOT / "нет-такого").worlds), 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

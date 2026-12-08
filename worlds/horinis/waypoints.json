@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "world_name": "NEWWORLD.ZEN",
+  "location": "Хоринис",
+  "waypoint_count": 0,
+  "link_count": 0,
+  "links": [],
+  "waypoints": [],
+  "waynet": {
+    "file": "waynet.txt.gz",
+    "points": 2792,
+    "edges": 3202
+  },
+  "note": "Картотека ориентиров ещё не отобрана; маршруты работают по waynet.txt.gz."
+}

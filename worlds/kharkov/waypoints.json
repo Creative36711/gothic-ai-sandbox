@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "world_name": "ADDONWORLD.ZEN",
+  "location": "Долина Харькова (аддон)",
+  "waypoint_count": 0,
+  "link_count": 0,
+  "links": [],
+  "waypoints": [],
+  "waynet": {
+    "file": "waynet.txt.gz",
+    "points": 1510,
+    "edges": 1712
+  },
+  "note": "Картотека ориентиров ещё не отобрана; маршруты работают по waynet.txt.gz."
+}

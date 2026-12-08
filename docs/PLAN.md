@@ -24,7 +24,7 @@
 | Полный WayNet в репозитории | `tools/waynet_pack.py`, `worlds/valley_of_mines/waynet.txt.gz` | `tools/tests/test_waynet_pack.py` |
 | Навигация в режиссёре | `ai_director/navigation.py`, `GET /route` | `ai_director/tests/test_navigation.py`, `TestBridge.test_route_*` |
 
-Проверка: `python -m ai_director selftest` (63 теста) и `python -m unittest discover -s tools/tests -t .` (48 тестов) — без сети и ключей.
+Проверка: `python -m ai_director selftest` (66 тестов) и `python -m unittest discover -s tools/tests -t .` (48 тестов) — без сети и ключей.
 
 Дополнительно к этапу 0: GitHub Actions (`docs/CI.md`) проверяет ядро,
 протокол и **совместимость нашего C++-слоя с upstream OpenGothic** — без
@@ -43,7 +43,13 @@
    Отдельно картотека из 342 ориентиров без путей/спавнов —
    `worlds/valley_of_mines/waypoints.json`, 340 из них дописаны с настоящими
    координатами в `scripts_tools/worlds/world_zen.json`.
-   Осталось: тот же прогон для `NEWWORLD.ZEN` (2792 точки) и `ADDONWORLD.ZEN`.
+   ✅ **Все три мира.** Готово: `WORLD.ZEN` 2784/3486, `NEWWORLD.ZEN`
+   2792/3202 (`worlds/horinis/`), `ADDONWORLD.ZEN` 1510/1712
+   (`worlds/kharkov/`). Экспорт идёт на ПК одним скриптом, каждый мир —
+   отдельным процессом: `zenkit` на некоторых мирах валит процесс с
+   `0xC0000374` (порча кучи), и изоляция не даёт одному миру унести остальные.
+   Связность: Долина 2783/2784 в одной компоненте, Хоринис 2786/2792,
+   аддон 1506/1510 — изолированные точки есть в самих `.ZEN`.
 2. **Картотека NPC.** Из скриптов G1-on-G2: `NPC/*.d` → инстансы с
    `name`, `guild`, `Rtn_Start_*`, стартовый вейпоинт. Отдаём в
    `worlds/*.json` (`npc_templates`).

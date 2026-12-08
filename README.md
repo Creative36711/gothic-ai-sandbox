@@ -30,13 +30,15 @@ ai_director/
   navigation.py          граф waynet'а: BFS-маршруты, поиск мира по точке
   bridge.py              WebSocket-мост (stdlib), /health, /metrics, /route
   simulator.py           мок движка: сценарий или ручной ввод
-  tests/                 63 теста без сети и без ключей
+  tests/                 66 тестов без сети и без ключей
 tools/
   vdf.py                 читатель .vdf/.mod (проверен на реальных архивах)
   zen_waypoints.py       импорт waynet из .zen/.vdf → картотека (ZenKit)
   waynet_pack.py         упаковка полного waynet'а в .txt.gz + маршруты из CLI
 worlds/
-  valley_of_mines/       картотека Долины + сжатый waynet (2784 точки)
+  valley_of_mines/       Долина: картотека + сжатый waynet (2784 точки)
+  horinis/               Хоринис (NEWWORLD.ZEN, 2792 точки)
+  kharkov/               аддон (ADDONWORLD.ZEN, 1510 точек)
 launcher/
   launcher.py            ключи (DPAPI), пресеты, doctor, probe
 tools/engine_check.py    сверка с upstream OpenGothic без форка
@@ -54,7 +56,7 @@ engine/
 ## Быстрый старт (без игры и без ключей)
 
 ```bash
-python -m ai_director selftest            # 63 теста
+python -m ai_director selftest            # 66 тестов
 python -m ai_director.simulator           # сценарный прогон Долины
 python -m ai_director.simulator --interactive
 python -m ai_director serve --fake          # мост; маршрут можно спросить так:

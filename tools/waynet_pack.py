@@ -11,7 +11,7 @@
 
 Формат (текст, gzip):
 
-    ИМЯ|x|y|z|fp
+    NAME|x|y|z|fp
     ...
     --
     1 4
@@ -72,7 +72,7 @@ def clean_edges(edges: list) -> list[list[int]]:
 
 def pack(points: list[dict], edges: list) -> str:
     """Точки и рёбра → текст формата waynet."""
-    out = [f"# waynet v{FORMAT_VERSION}", "# ИМЯ|x|y|z|fp"]
+    out = [f"# waynet v{FORMAT_VERSION}", "# NAME|x|y|z|fp"]
     for item in points:
         x, y, z = item["pos"]
         out.append(f"{item['name']}|{x:.2f}|{y:.2f}|{z:.2f}|{1 if item.get('fp') else 0}")
