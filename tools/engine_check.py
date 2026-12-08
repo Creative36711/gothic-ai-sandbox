@@ -181,8 +181,16 @@ def _find_compiler(preferred: str | None = None) -> tuple[list[str], str] | None
         if probe.returncode != 0:
             print(f"  {name}: найден в {path}, но не запускается — пропускаю")
             continue
-        out = probe.stdout.lower()
-        family = "clang" if "clang" in out else ("gcc" if "gcc" in out or "g++" in out else "unknown")
+        # Семейство определяем по выводу, а не по имени: в MSYS2 `g++.EXE`
+        # может быть драйвером clang, и тогда gcc-флаги молча игнорируются.
+        out = (probe.stdout + probe.stderr).lower()
+        if "clang version" in out or "clang++" in out:
+            family = "clang"
+        elif "free software foundation" in out or "gcc" in out or "g++" in out:
+            family = "gcc"
+        else:
+            family = "unknown"
+        print(f"  {name}: {path} (семейство: {family})")
         return [path], family
     return None
 
@@ -198,7 +206,8 @@ def _flags_for(family: str) -> list[str]:
                 "-Wno-template-body"]
     if family == "gcc":
         return [*common, "-Wno-class-memaccess"]
-    return common
+    # неизвестный компилятор: не тащим ничьи специфичные флаги
+    return [*common, "-Wno-unknown-warning-option"]
 
 
 def cmd_compile(args: argparse.Namespace) -> int:
