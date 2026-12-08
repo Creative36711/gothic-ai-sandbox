@@ -297,6 +297,40 @@ class TestTts(unittest.TestCase):
         self.assertIsNone(self.engine.fetch(utt, synth=lambda u: b"x"))
 
 
+class TestConsoleOnWindows(unittest.TestCase):
+    """Регрессия: печать кириллицы не должна ронять процесс при чужой кодировке.
+
+    Баг уже дважды ломал CI: в симуляторе и в tools/engine_check.py.
+    """
+
+    def test_package_output_survives_narrow_encoding(self):
+        import io
+        import subprocess
+        code = (
+            "import io,sys\n"
+            "buf=io.BytesIO()\n"
+            "sys.stdout=io.TextIOWrapper(buf,encoding='cp1252',errors='strict')\n"
+            "import ai_director.console as c\n"
+            "c.make_output_safe()\n"
+            "print('Долина Рудников — 40 ₽')\n"
+            "sys.stdout.flush()\n"
+            "print('OK', file=sys.stderr)\n"
+        )
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("OK", p.stderr)
+
+    def test_scripts_do_not_depend_on_locale(self):
+        """tools/engine_check.py обязан страдать не больше пакета."""
+        import subprocess
+        p = subprocess.run([sys.executable, "tools/engine_check.py", "check"],
+                           capture_output=True, text=True, errors="replace",
+                           env={**__import__("os").environ, "PYTHONIOENCODING": "cp1252"})
+        out = p.stdout + p.stderr
+        self.assertEqual(p.returncode, 0, out[-1500:])
+        self.assertNotIn("UnicodeEncodeError", out)
+
+
 class TestPresets(unittest.TestCase):
     def test_all_presets_have_slots(self):
         for pid, p in DEFAULT_PRESETS.items():

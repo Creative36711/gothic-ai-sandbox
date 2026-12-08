@@ -26,6 +26,15 @@ import shutil
 import subprocess
 import sys
 
+# Печать не-ASCII в консоль Windows (cp1252/cp437) роняет скрипт
+# UnicodeEncodeError. Тот же приём, что в ai_director.console, но без импорта
+# пакета: tools/ должен работать и без него.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")  # type: ignore[union-attr]
+    except (AttributeError, ValueError):
+        pass
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ANCHOR = ROOT / "engine" / "integration" / "engine_bridge.cpp"
 PIN = ROOT / "engine" / "upstream_pin.json"
