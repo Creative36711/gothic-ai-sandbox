@@ -78,7 +78,8 @@ OpenGothic не форкается. Нужные каталоги клониру
 
 ```bash
 python tools/engine_check.py check --upstream   # сверить API
-python tools/engine_check.py compile            # -Wall -Wconversion -Werror
+python tools/engine_check.py compile            # наш слой рядом с их API
+python tools/engine_check.py introspect        # что реально есть в Npc/World
 python tools/engine_check.py pin                # зафиксировать коммит
 ```
 

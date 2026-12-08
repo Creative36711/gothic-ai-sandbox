@@ -44,7 +44,19 @@ cmake --build build --target Gothic2Notr Spacer 2>&1 | Tee-Object build.log
 | | чем собирается | когда нужна |
 |---|---|---|
 | **Upstream OpenGothic** | MinGW64 + Ninja + Vulkan SDK (как в официальном CI) или MSVC 2022 | чтобы запускать игру и проверять наши правки движка |
-| **Наш слой** (`engine/integration/*.cpp`) | любой C++20 компилятор | проверка, что мы не разошлись с upstream; быстрая, без сборки движка |
+| **Наш слой** (`engine/integration/`) | любой C++20 компилятор | проверка, что мы не разошлись с upstream; быстрая, без сборки движка |
+
+Наш слой разделён намеренно:
+
+| файл | что проверяет | режим |
+|---|---|---|
+| `engine_probe.cpp` | API движка (`Npc::attribute`, `World::findWayPoint`, `WayPoint::name`) | строго: `-Wall -Wconversion -Werror` |
+| `engine_json.cpp` | кадры протокола на rapidjson | мягко: без `-Werror` |
+
+Причина: rapidjson в дереве движка старый (C++11, `std::iterator`), и при
+`-Werror` его собственные предупреждения становятся ошибками сборки. Отключать
+`-Werror` на всё — плохо (маскирует наши ошибки), поэтому «наше без чужих
+библиотек» отделено от «наше с чужими библиотеками».
 
 ⚠️ **Важно про MinGW vs MSVC:** ваша текущая сборка OpenGothic
 (`C:\Games\OpenGothic\Gothic2Notr.exe`) собрана **MinGW** — рядом лежат

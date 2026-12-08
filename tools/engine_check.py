@@ -38,11 +38,11 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INTEGRATION = ROOT / "engine" / "integration"
 # Два файла — две разные проверки (docs/BUILD.md):
-#   engine_types.cpp — строгий -Werror, только заголовки движка, без внешних lib;
+#   engine_probe.cpp — строгий -Werror, только заголовки движка, без внешних lib;
 #   engine_json.cpp  — протокол на rapidjson, компилируется без -Werror
 #                      (rapidjson в дереве движка старый и ругается на себя).
-STRICT_ANCHOR = INTEGRATION / "engine_types.cpp"
-JSON_ANCHOR = INTEGRATION / "engine_json.cpp"
+STRICT_ANCHOR = INTEGRATION / "engine_probe.cpp"   # строгий: только заголовки движка
+JSON_ANCHOR = INTEGRATION / "engine_json.cpp"      # мягкий: рядом vendored rapidjson
 PIN = ROOT / "engine" / "upstream_pin.json"
 UPSTREAM_DIR = ROOT / "engine" / "upstream"
 

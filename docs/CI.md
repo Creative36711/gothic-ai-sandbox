@@ -21,7 +21,7 @@
 |---|---|
 `engine-setup` | клонирует upstream **без форка** (sparse checkout `common`, `game`, `lib`) + Vulkan SDK из кэша
 `engine_check.py check --upstream` | исчез заголовок, изменился стандарт C++, пропала цель сборки `Gothic2Notr`
-`engine_check.py compile` | **наш C++-слой перестал компилироваться рядом с upstream** (`-Wall -Wconversion -Werror`)
+`engine_check.py compile` | **наш C++-слой перестал компилироваться рядом с upstream**: `engine_probe.cpp` строго (`-Werror`), `engine_json.cpp` мягко (рядом vendored rapidjson)
 
 Это дешёвая проверка вместо полной сборки движка на раннере: полная сборка
 OpenGothic в CI — отдельный, ночной workflow, который имеет смысл включать,
