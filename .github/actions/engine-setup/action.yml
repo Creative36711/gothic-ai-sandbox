@@ -57,7 +57,22 @@ runs:
         if errorlevel 1 exit /b 1
         REM Без субмодулей заголовки движка не находятся (Tempest, ZenKit, rapidjson).
         git submodule update --init --depth 1 lib/Tempest lib/ZenKit lib/rapidjson lib/TinySoundFont
+        if not errorlevel 1 goto :submodules_ok
+        REM Upstream периодически пинит субмодуль на коммит, которого уже нет в его
+        REM репозитории: git возвращает "not our ref" и сборка умирает на клоне.
+        REM Это не наш код и не наша ошибка — поэтому пробуем ветку по умолчанию.
+        echo Upstream закрепил субмодуль на недоступном коммите, берём ветку по умолчанию.
+        git submodule sync
+        git submodule update --init --remote --depth 1 lib/ZenKit lib/rapidjson lib/TinySoundFont
         if errorlevel 1 exit /b 1
+        if exist lib\Tempest rmdir /s /q lib\Tempest
+        git clone --depth 1 https://github.com/Try/Tempest.git lib\Tempest
+        if errorlevel 1 exit /b 1
+        :submodules_ok
+        if not exist lib\Tempest\Engine\include\Tempest\Log (
+          echo Не найден Tempest: каталог lib/Tempest/Engine/include/Tempest/Log отсутствует.
+          exit /b 1
+        )
         cd %GITHUB_WORKSPACE%
 
     - name: Report versions
