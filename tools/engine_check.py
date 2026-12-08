@@ -225,6 +225,21 @@ def _flags_for(family: str, strict: bool = True) -> list[str]:
     return [*common, "-Wno-unknown-warning-option"]
 
 
+def _vendored_flags(family: str) -> list[str]:
+    """Глушим предупреждения vendored-библиотек в мягком режиме.
+
+    rapidjson в дереве движка — C++11-эпохи: clang ругается на него
+    (-Wtemplate-body), gcc — на memcpy (-Wclass-memaccess). Это не наш код
+    и не наша ошибка, но при сборке в один файл оно ломает job.
+    """
+    flags = ["-Wno-unknown-warning-option", "-Wno-deprecated-declarations"]
+    if family == "clang":
+        flags += ["-Wno-template-body", "-Wno-c++11-extensions"]
+    if family == "gcc":
+        flags += ["-Wno-class-memaccess"]
+    return flags
+
+
 def cmd_compile(args: argparse.Namespace) -> int:
     """Компилируем наш слой рядом с upstream. Без --file — оба файла, по очереди."""
     if not (UPSTREAM_DIR / "common").exists():
@@ -232,9 +247,13 @@ def cmd_compile(args: argparse.Namespace) -> int:
         gh_annotation("error", "нет engine/upstream: сначала check --upstream", title="engine compile")
         return 2
     if args.file:
-        anchors = [pathlib.Path(args.file)]
+        anchors: list = [pathlib.Path(args.file)]
     else:
-        anchors = [(STRICT_ANCHOR, True), (JSON_ANCHOR, False)]  # type: ignore[assignment]
+        anchors = [(STRICT_ANCHOR, True), (JSON_ANCHOR, False)]
+    gh_annotation("notice", "файлы: " + ", ".join(
+        f"{a.name if isinstance(a, pathlib.Path) else a[0].name}"
+        f"{'' if isinstance(a, pathlib.Path) else ('[strict]' if a[1] else '[soft]')}"
+        for a in anchors), title="engine compile")
     rc = 0
     for anchor in anchors:
         strict = True
@@ -264,7 +283,8 @@ def _compile_one(args: argparse.Namespace, anchor: pathlib.Path, *, strict: bool
     ]
     # Флаги как в CMakeLists upstream: ошибки обязаны быть ошибками.
     print(f"\n=== {anchor.name} (strict={strict}, werror={werror}) ===")
-    cmd = [*cc, *_flags_for(family, strict=werror),
+    extra = [] if werror else _vendored_flags(family)
+    cmd = [*cc, *_flags_for(family, strict=werror), *extra,
            # библиотеки внутри дерева движка (rapidjson, Tempest) — не наш код;
            # их предупреждения не должны маскировать наши ошибки
            "-isystem", str(UPSTREAM_DIR / "lib" / "rapidjson" / "include"),
