@@ -96,6 +96,7 @@ def clone_sparse(dest: pathlib.Path, upstream: str = "https://github.com/Try/Ope
     run(["git", "checkout"], cwd=dest, check=True)
     # сабмодули движка нужны для сборки, но не для проверки заголовков
     if shutil.which("git"):
+        # без этих субмодулей не находятся Tempest/*, zenkit/*, rapidjson/*
         run(["git", "submodule", "update", "--init", "--depth", "1",
              "lib/Tempest", "lib/ZenKit", "lib/rapidjson", "lib/TinySoundFont"], cwd=dest)
 

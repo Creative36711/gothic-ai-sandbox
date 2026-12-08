@@ -54,6 +54,10 @@ runs:
         git sparse-checkout init --cone
         git sparse-checkout set common game lib CMakeLists.txt .github
         git checkout
+        if errorlevel 1 exit /b 1
+        REM Без субмодулей заголовки движка не находятся (Tempest, ZenKit, rapidjson).
+        git submodule update --init --depth 1 lib/Tempest lib/ZenKit lib/rapidjson lib/TinySoundFont
+        if errorlevel 1 exit /b 1
         cd %GITHUB_WORKSPACE%
 
     - name: Report versions
