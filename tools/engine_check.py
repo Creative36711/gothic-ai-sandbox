@@ -229,10 +229,16 @@ def cmd_compile(args: argparse.Namespace) -> int:
     if p.returncode != 0:
         print("СБОРКА НЕ ПРОШЛА")
         # самые информативные строки: ошибки и первые подсказки
-        lines = [ln for ln in (p.stderr or p.stdout or "").splitlines() if ln.strip()]
-        errs = [ln for ln in lines if "error" in ln.lower()] or lines
-        for ln in errs[:8]:
+        out = ((p.stderr or "") + "\n" + (p.stdout or "")).strip()
+        lines = [ln for ln in out.splitlines() if ln.strip()]
+        errs = [ln for ln in lines if "error" in ln.lower()] or lines[-15:]
+        gh_annotation("error", f"exit={p.returncode} stderr={len(p.stderr or '')}b "
+                               f"stdout={len(p.stdout or '')}b", title="engine compile")
+        for ln in errs[:10]:
             gh_annotation("error", ln.strip()[:800], title="engine compile")
+        if not lines:
+            gh_annotation("error", "компилятор завершился молча (типично: не хватает DLL "
+                                   "или неверный путь к exe)", title="engine compile")
         gh_annotation("notice", f"команда: {' '.join(cmd)}"[:800])
         return p.returncode
     print("ok: наша точка интеграции компилируется под заголовками upstream")

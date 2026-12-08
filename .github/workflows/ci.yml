@@ -95,9 +95,11 @@ jobs:
 
       # Компилятор задаём явно: в MINGW64 `clang++` может быть не компилятором,
       # а шимом, и тогда падение выглядит как «process exited with code 1».
+      # g++/clang++ в MSYS2 надёжнее запускать из MSYS2-оболочки: там их PATH и
+      # DLL. Из pwsh компилятор иногда стартует «молча с ошибкой».
       - name: Наша точка интеграции компилируется
-        shell: pwsh
-        run: .\.venv\Scripts\python.exe tools/engine_check.py compile --cc g++
+        shell: msys2 {0}
+        run: .venv/Scripts/python.exe tools/engine_check.py compile --cc g++
 
   # Кириллица в путях и кодировки — типичный источник боли на Windows.
   encoding:
