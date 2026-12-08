@@ -67,7 +67,8 @@ def gh_annotation(level: str, message: str, title: str = "") -> None:
         return
     text = " ".join(message.split())[:900]
     msg = text.replace("%", "%25")
-    head = f"title={title}::" if title else "::"
+    # синтаксис: ::error <пробел> или ::error title=X::
+    head = f" title={title}::" if title else "::"
     print(f"::{level}{head}{msg}", flush=True)
 
 
