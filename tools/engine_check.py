@@ -192,7 +192,10 @@ def _flags_for(family: str) -> list[str]:
     common = ["-std=c++20", "-fsyntax-only", "-Wall", "-Wconversion", "-Werror",
               "-Wno-unused-parameter"]
     if family == "clang":
-        return [*common, "-Wno-unknown-warning-option", "-Wno-deprecated-declarations"]
+        # -isystem у clang не глушит предупреждения из шаблонов vendored
+        # библиотек, поэтому старые версии rapidjson/Tempest ругаются на себе же.
+        return [*common, "-Wno-unknown-warning-option", "-Wno-deprecated-declarations",
+                "-Wno-template-body"]
     if family == "gcc":
         return [*common, "-Wno-class-memaccess"]
     return common
