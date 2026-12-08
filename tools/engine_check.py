@@ -65,9 +65,10 @@ def gh_annotation(level: str, message: str, title: str = "") -> None:
     """
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
-    msg = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    text = " ".join(message.split())[:900]
+    msg = text.replace("%", "%25")
     head = f"title={title}::" if title else "::"
-    print(f"::{level}{head}{msg[:900]}")
+    print(f"::{level}{head}{msg}", flush=True)
 
 
 def run(cmd: list[str], cwd: pathlib.Path | None = None, check: bool = False) -> subprocess.CompletedProcess:
@@ -135,6 +136,8 @@ def cmd_check(args: argparse.Namespace) -> int:
                 print(f"  {'ok  ' if has else 'НЕТ '}цель {t}")
             print(f"  rapidjson в дереве: {'да' if (UPSTREAM_DIR / 'lib' / 'rapidjson').exists() else 'нет'}")
 
+    gh_annotation("notice", f"python {sys.version.split()[0]} @ {sys.executable} "
+                            f"platform={sys.platform}", title="engine env")
     print("== окружение ==")
     print(f"  shell: {os.environ.get('SHELL', '-')}  MSYSTEM: {os.environ.get('MSYSTEM', '-')}")
     print(f"  python: {sys.version.split()[0]}  платформа: {sys.platform}")
@@ -278,7 +281,17 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("pin")
     p.set_defaults(func=cmd_pin)
     args = ap.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 — диагностика важнее формы
+        import traceback
+        traceback.print_exc()
+        gh_annotation("error", f"{type(exc).__name__}: {exc}", title=f"engine {args.cmd}")
+        for ln in traceback.format_exc().splitlines()[-6:]:
+            gh_annotation("error", ln, title=f"engine {args.cmd} trace")
+        return 3
 
 
 if __name__ == "__main__":
