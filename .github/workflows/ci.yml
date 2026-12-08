@@ -93,9 +93,11 @@ jobs:
         shell: pwsh
         run: .\.venv\Scripts\python.exe tools/engine_check.py check --upstream
 
+      # Компилятор задаём явно: в MINGW64 `clang++` может быть не компилятором,
+      # а шимом, и тогда падение выглядит как «process exited with code 1».
       - name: Наша точка интеграции компилируется
         shell: pwsh
-        run: .\.venv\Scripts\python.exe tools/engine_check.py compile
+        run: .\.venv\Scripts\python.exe tools/engine_check.py compile --cc g++
 
   # Кириллица в путях и кодировки — типичный источник боли на Windows.
   encoding:

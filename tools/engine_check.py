@@ -158,11 +158,39 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
-def _find_compiler() -> list[str] | None:
-    for cand in (["clang++"], ["g++"], ["c++"]):
-        if shutil.which(cand[0]):
-            return cand
+def _find_compiler(preferred: str | None = None) -> tuple[list[str], str] | None:
+    """Возвращает (argv, семейство). Проверяем не «есть в PATH», а что запускается.
+
+    В MSYS2 `shutil.which("clang++")` может найти файл, который не компилятор
+    (шим, битый симлинк). Лечится пробным `--version`: ошибка видна сразу, а не
+    как «process exited with code 1» без вывода.
+    """
+    candidates = [preferred] if preferred else ["g++", "clang++", "c++"]
+    for name in candidates:
+        if not name:
+            continue
+        path = shutil.which(name)
+        if not path:
+            continue
+        probe = run([path, "--version"])
+        if probe.returncode != 0:
+            print(f"  {name}: найден в {path}, но не запускается — пропускаю")
+            continue
+        out = probe.stdout.lower()
+        family = "clang" if "clang" in out else ("gcc" if "gcc" in out or "g++" in out else "unknown")
+        return [path], family
     return None
+
+
+def _flags_for(family: str) -> list[str]:
+    """Флаги под семейство: gcc-специфичные опции ломают clang и наоборот."""
+    common = ["-std=c++20", "-fsyntax-only", "-Wall", "-Wconversion", "-Werror",
+              "-Wno-unused-parameter"]
+    if family == "clang":
+        return [*common, "-Wno-unknown-warning-option", "-Wno-deprecated-declarations"]
+    if family == "gcc":
+        return [*common, "-Wno-class-memaccess"]
+    return common
 
 
 def cmd_compile(args: argparse.Namespace) -> int:
@@ -170,10 +198,14 @@ def cmd_compile(args: argparse.Namespace) -> int:
     if not (UPSTREAM_DIR / "common").exists():
         print("нет исходников upstream — сначала `check --upstream`")
         return 2
-    cc = _find_compiler()
-    if cc is None:
-        print("нет компилятора C++ (g++/clang++)")
+    found = _find_compiler(preferred=args.cc)
+    if found is None:
+        msg = "нет рабочего компилятора C++ (g++/clang++); в MSYS2: pacman -S mingw-w64-x86_64-gcc"
+        print(msg)
+        gh_annotation("error", msg, title="engine compile")
         return 2
+    cc, family = found
+    print(f"компилятор: {' '.join(cc)} (семейство: {family})")
 
     includes = [
         "-I", str(UPSTREAM_DIR / "common"),
@@ -181,9 +213,7 @@ def cmd_compile(args: argparse.Namespace) -> int:
         "-I", str(UPSTREAM_DIR / "lib" / "edd-dbg" / "include"),
     ]
     # Флаги как в CMakeLists upstream: ошибки обязаны быть ошибками.
-    # -Wno-class-memaccess — сам rapidjson (vendored), не наш код.
-    cmd = [*cc, "-std=c++20", "-fsyntax-only", "-Wall", "-Wconversion", "-Werror",
-           "-Wno-class-memaccess", "-Wno-unused-parameter",
+    cmd = [*cc, *_flags_for(family),
            # библиотеки внутри дерева движка (rapidjson, Tempest) — не наш код;
            # их предупреждения не должны маскировать наши ошибки
            "-isystem", str(UPSTREAM_DIR / "lib" / "rapidjson" / "include"),
@@ -237,6 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--upstream", action="store_true", help="клонировать/обновить upstream")
     c.set_defaults(func=cmd_check)
     cc = sub.add_parser("compile")
+    cc.add_argument("--cc", default=None, help="конкретный компилятор (g++, clang++)")
     cc.set_defaults(func=cmd_compile)
     p = sub.add_parser("pin")
     p.set_defaults(func=cmd_pin)
