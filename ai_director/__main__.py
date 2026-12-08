@@ -82,23 +82,46 @@ def cmd_sim(args: argparse.Namespace) -> int:
 
 
 def cmd_ingest(args: argparse.Namespace) -> int:
+    """Слить картотеки миров в базу.
+
+    Читаем **рекурсивно**: картотека одного мира лежит в своей папке
+    (`worlds/valley_of_mines/waypoints.json`), потому что рядом появятся
+    NPC, сундуки и прочая статика — и всё это тоже ключуется по `world_name`.
+    Два формата файлов равноправны:
+
+    * ручной `scripts_tools/worlds/*.json` — `world_name` + `display` + заметки;
+    * машинный `worlds/<локация>/waypoints.json` от `tools/zen_waypoints.py` —
+      `schema_version` + только имена и координаты.
+    """
+    from .models import Vec3
     from .worldstate import WorldStateStore
+
     store = WorldStateStore(args.db)
     root = pathlib.Path(args.worlds_dir)
-    files = sorted(root.glob("*.json"))
+    files = sorted(root.rglob("*.json"))
     if not files:
         print(f"нет картотек в {root}")
         return 1
+    seen: dict[str, int] = {}
     for f in files:
         data = json.loads(f.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or "world_name" not in data:
+            print(f"  пропуск {f.relative_to(root)}: нет world_name")
+            continue
         world = str(data["world_name"]).upper()
         store.add_world(world, str(data.get("display", world)), str(data.get("mod_source", "")))
+        added = 0
         for wp in data.get("waypoints", []):
             pos = wp.get("pos") or [0, 0, 0]
-            from .models import Vec3
-            store.add_waypoint(world, str(wp["name"]), Vec3(*pos))
-        print(f"{world}: {len(data.get('waypoints', []))} вейпоинтов, "
-              f"{len(data.get('npc_templates', []))} шаблонов NPC")
+            store.add_waypoint(world, str(wp["name"]).upper(), Vec3(*pos))
+            added += 1
+        # один мир может быть описан несколькими файлами (ручная картотека +
+        # машинный импорт) — суммируем, а не затираем счётчик
+        seen[world] = seen.get(world, 0) + added
+        extra = f", {len(data.get('npc_templates', []))} шаблонов NPC" if data.get("npc_templates") else ""
+        print(f"  {f.relative_to(root)}: {world} +{added} вейпоинтов{extra}")
+    for world, count in sorted(seen.items()):
+        print(f"{world}: {count} вейпоинтов, в базе {store.waypoint_count(world)}")
     print(f"итого миров: {len(store.worlds())}")
     return 0
 

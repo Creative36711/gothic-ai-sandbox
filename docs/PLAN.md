@@ -20,21 +20,24 @@
 | Читатель VDF | `tools/vdf.py` | прогон на реальных `.vdf` (см. `docs/ENVIRONMENT.md`) |
 | WS-дым-тест без движка | `tools/ws_smoke.py` | `python -m ai_director serve --fake` + `tools/ws_smoke.py` |
 | Картотеки трёх миров | `scripts_tools/worlds/*.json` | `python -m ai_director ingest` |
+| Импорт WayNet из настоящего `.zen` | `tools/zen_waypoints.py` | `tools/tests/test_zen_waypoints.py`, `worlds/valley_of_mines/waypoints.json` |
 
-Проверка: `python -m ai_director selftest` (43 теста, без сети и ключей).
+Проверка: `python -m ai_director selftest` (45 тестов) и `python -m unittest discover -s tools/tests -t .` (26 тестов) — без сети и ключей.
 
 Дополнительно к этапу 0: GitHub Actions (`docs/CI.md`) проверяет ядро,
 протокол и **совместимость нашего C++-слоя с upstream OpenGothic** — без
 форка и без полной сборки движка (`docs/DECISIONS.md`).
 
-## Этап 1 — данные вместо заглушек (следующая сессия, ПК)
+## Этап 1 — данные вместо заглушек (начат, ПК)
 
 Без этого режиссёр играет в придуманную Долину, а не в вашу.
 
-1. **Импорт WayNet.** Из `G1_Worlds.mod` (или `worlds.VDF` G1) достать
-   `WORLD.ZEN` и вытащить имена вейпоинтов (`zCWaypoint`) → `scripts_tools/worlds/world_zen.json`.
-   То же для `NEWWORLD.ZEN`, `ADDONWORLD.ZEN` из G2.
-   Уже сейчас можно взять имена из `AI/`-скриптов: `WP_*` строки.
+1. ✅ **Импорт WayNet.** Сделано на реальных файлах: `worlds.VDF` G1 →
+   `WORLD.ZEN` → 2784 вейпоинта и 3500 связей через ZenKit
+   (`tools/zen_waypoints.py`). В картотеку вошли 342 ориентира без
+   путей/спавнов — `worlds/valley_of_mines/waypoints.json`, и 340 из них
+   дописаны с настоящими координатами в `scripts_tools/worlds/world_zen.json`.
+   Осталось: тот же прогон для `NEWWORLD.ZEN` (2792 точки) и `ADDONWORLD.ZEN`.
 2. **Картотека NPC.** Из скриптов G1-on-G2: `NPC/*.d` → инстансы с
    `name`, `guild`, `Rtn_Start_*`, стартовый вейпоинт. Отдаём в
    `worlds/*.json` (`npc_templates`).

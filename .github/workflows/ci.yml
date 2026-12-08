@@ -42,6 +42,9 @@ jobs:
       - name: Картотеки миров импортируются
         run: python -m ai_director ingest --db /tmp/w.sqlite3
 
+      - name: Картотека Долины построена из waynet (координаты, ключи, типы)
+        run: python -m unittest discover -s tools/tests -t . -v
+
       - name: Мост поднимается и отвечает по WS
         run: |
           python -m ai_director serve --host 127.0.0.1 --port 8770 --fake &

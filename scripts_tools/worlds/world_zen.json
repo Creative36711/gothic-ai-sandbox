@@ -1,146 +1,3215 @@
 {
-  "world_name": "WORLD.ZEN",
-  "display": "Долина Рудников",
-  "mod_source": "Gothic 1 (worlds.VDF) / G1onG2",
-  "upstream": {
-    "worlds_vdf": "C:/Games/Gothic/Data/worlds.VDF",
-    "zen_size_kb": 27493,
-    "unique_names_scanned": 8355
+ "world_name": "WORLD.ZEN",
+ "display": "Долина Рудников",
+ "mod_source": "Gothic 1 (worlds.VDF) / G1onG2",
+ "upstream": {
+  "worlds_vdf": "C:/Games/Gothic/Data/worlds.VDF",
+  "zen_size_kb": 27493,
+  "unique_names_scanned": 8355
+ },
+ "note": "Точки с координатами — импорт из настоящего WORLD.ZEN (waynet, 2784 вейпоинта; здесь 340 ориентиров без путей/спавнов). Остальные записи без координат — заглушки для будущих карточек: реальные берутся тем же импортом.",
+ "waypoints": [
+  {
+   "name": "OC_GATE_GUARD",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "ворота Старого лагеря, у поста"
   },
-  "note": "Координаты — заглушки-заполнители: реальные берутся из zCWaypoint при импорте .zen.",
-  "waypoints": [
-    {
-      "name": "OC_GATE_GUARD",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "ворота Старого лагеря, у поста"
-    },
-    {
-      "name": "OC_MARKET",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "торговые ряды"
-    },
-    {
-      "name": "OC_SMITHY",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "кузница"
-    },
-    {
-      "name": "OC_BAR",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "таверна/трактир"
-    },
-    {
-      "name": "OC_OLDSAWHOUSE",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "старая пилорама (реальный префикс OC_OLDSAWHOUSE_V1_*)"
-    },
-    {
-      "name": "OCC_GATE",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "замок, ворота (реальный префикс OCC_GATE_TRIGGER)"
-    },
-    {
-      "name": "OCC_BARONS_GREATHALL",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "зал баронов"
-    },
-    {
-      "name": "OCR_MAINGATE",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "главные ворота орков (OCR_MAINGATE_TRIGGER)"
-    },
-    {
-      "name": "OW_ARENA",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "арена у орков (OW_ARENA_FENCE)"
-    },
-    {
-      "name": "PSI_STEGESIDE_01",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "болотный лагерь, мостки (PSI_STEGESIDE_01)"
-    },
-    {
-      "name": "PC_CAMP",
-      "pos": [
-        0.0,
-        0.0,
-        0.0
-      ],
-      "note": "лагерь людей"
-    }
-  ],
-  "name_prefixes": {
-    "OC_": "Старый лагерь",
-    "OCC_": "замок/бароны",
-    "OCR_": "лагерь орков",
-    "OW_": "мир/арена",
-    "PSI_": "болотный лагерь",
-    "NC_": "поселение новичков",
-    "FMC_": "заброшенные шахты",
-    "FP_": "free point — точки интереса",
-    "PATH_": "маршруты",
-    "SPAWN_": "точки респауна",
-    "LOCATION_": "геометрия мира",
-    "PC_": "прочие лагеря",
-    "EVT_": "событийные объекты",
-    "CASTLE_": "замковая геометрия"
+  {
+   "name": "OC_MARKET",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "торговые ряды"
   },
-  "npc_templates": [
-    {
-      "script_name": "SLD_101_Diego",
-      "display": "Диего",
-      "guild": "SLD"
-    },
-    {
-      "script_name": "OC_1201_THORUS",
-      "display": "Торус",
-      "guild": "OC"
-    },
-    {
-      "script_name": "OC_1202_FISK",
-      "display": "Фиск",
-      "guild": "OC",
-      "trader": true
-    }
-  ]
+  {
+   "name": "OC_SMITHY",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "кузница"
+  },
+  {
+   "name": "OC_BAR",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "таверна/трактир"
+  },
+  {
+   "name": "OC_OLDSAWHOUSE",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "старая пилорама (реальный префикс OC_OLDSAWHOUSE_V1_*)"
+  },
+  {
+   "name": "OCC_GATE",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "замок, ворота (реальный префикс OCC_GATE_TRIGGER)"
+  },
+  {
+   "name": "OCC_BARONS_GREATHALL",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "зал баронов"
+  },
+  {
+   "name": "OCR_MAINGATE",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "главные ворота орков (OCR_MAINGATE_TRIGGER)"
+  },
+  {
+   "name": "OW_ARENA",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "арена у орков (OW_ARENA_FENCE)"
+  },
+  {
+   "name": "PSI_STEGESIDE_01",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "болотный лагерь, мостки (PSI_STEGESIDE_01)"
+  },
+  {
+   "name": "PC_CAMP",
+   "pos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "note": "лагерь людей"
+  },
+  {
+   "name": "BRIDGE_CASTLE_TO_PLATEAU",
+   "pos": [
+    6714.0,
+    7774.0,
+    -22688.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "BRIDGE_PLATEAU_CASTLE",
+   "pos": [
+    8534.0,
+    7221.0,
+    -24225.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "BRIDGE_PLATEAU_TO_CASTLE",
+   "pos": [
+    10022.0,
+    7261.0,
+    -25283.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "CASTLE",
+   "pos": [
+    5158.0,
+    8218.0,
+    -21768.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "CASTLE_TOWER_TOP",
+   "pos": [
+    1863.0,
+    9680.0,
+    -20822.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "DT_MAINGATE",
+   "pos": [
+    -11328.0,
+    1980.0,
+    -34855.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_ENTRANCE",
+   "pos": [
+    -48642.0,
+    5207.0,
+    -15695.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_FM_ENTRANCE",
+   "pos": [
+    -47964.0,
+    3355.0,
+    -17670.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT01_IN",
+   "pos": [
+    -48055.0,
+    4896.0,
+    -18087.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT01_OUT",
+   "pos": [
+    -47863.0,
+    4903.0,
+    -17824.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT02_IN",
+   "pos": [
+    -48308.0,
+    5106.0,
+    -15197.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT02_OUT",
+   "pos": [
+    -47963.0,
+    5096.0,
+    -15500.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT03_IN",
+   "pos": [
+    -47315.0,
+    4930.0,
+    -18522.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT03_OUT",
+   "pos": [
+    -47355.0,
+    4922.0,
+    -18133.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT04_IN",
+   "pos": [
+    -44642.0,
+    5194.0,
+    -18007.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT04_OUT",
+   "pos": [
+    -45011.0,
+    5201.0,
+    -17802.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT05_IN",
+   "pos": [
+    -44337.0,
+    5194.0,
+    -17334.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT05_OUT",
+   "pos": [
+    -44756.0,
+    5192.0,
+    -17332.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT06_IN",
+   "pos": [
+    -44069.0,
+    5985.0,
+    -17232.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT06_OUT",
+   "pos": [
+    -44349.0,
+    5983.0,
+    -17156.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT07_IN",
+   "pos": [
+    -44299.0,
+    5585.0,
+    -14985.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT07_OUT",
+   "pos": [
+    -44700.0,
+    5604.0,
+    -15240.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT08_IN",
+   "pos": [
+    -45045.0,
+    4934.0,
+    -15192.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT08_OUT",
+   "pos": [
+    -45005.0,
+    4908.0,
+    -15608.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT09_IN",
+   "pos": [
+    -46033.0,
+    4357.0,
+    -14714.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT09_OUT",
+   "pos": [
+    -46269.0,
+    4320.0,
+    -14970.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT10_IN",
+   "pos": [
+    -48178.0,
+    4652.0,
+    -16504.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT10_OUT",
+   "pos": [
+    -47783.0,
+    4667.0,
+    -16504.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT11_IN",
+   "pos": [
+    -45363.0,
+    4095.0,
+    -16275.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT11_OUT",
+   "pos": [
+    -45801.0,
+    4117.0,
+    -16344.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT12_OUT",
+   "pos": [
+    -45554.0,
+    4300.0,
+    -17698.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT13_IN",
+   "pos": [
+    -48144.0,
+    3540.0,
+    -16353.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT13_OUT",
+   "pos": [
+    -47882.0,
+    3520.0,
+    -16588.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT14_IN",
+   "pos": [
+    -47313.0,
+    3512.0,
+    -15566.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT14_OUT",
+   "pos": [
+    -47369.0,
+    3504.0,
+    -15842.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT15_IN",
+   "pos": [
+    -47328.0,
+    4450.0,
+    -14905.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT15_OUT",
+   "pos": [
+    -46916.0,
+    4426.0,
+    -15179.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT16_IN",
+   "pos": [
+    -44588.0,
+    6053.0,
+    -18302.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FMC_HUT16_OUT",
+   "pos": [
+    -44869.0,
+    6053.0,
+    -18330.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FOGTOWER_IN",
+   "pos": [
+    30572.0,
+    496.0,
+    14492.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "FOGTOWER_OUT",
+   "pos": [
+    30176.0,
+    500.0,
+    13964.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "GAME_START",
+   "pos": [
+    8152.0,
+    8164.0,
+    46764.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "GOBBO_MASTERCAVE",
+   "pos": [
+    20220.0,
+    1135.0,
+    -25667.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "MAGICTOWER_04A",
+   "pos": [
+    11256.0,
+    3510.0,
+    -37755.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "MAGICTOWER_COR",
+   "pos": [
+    10892.0,
+    3234.0,
+    -32484.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "MAGICTOWER_SAT",
+   "pos": [
+    9238.0,
+    3234.0,
+    -33481.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "MAGICTOWER_STAIRS",
+   "pos": [
+    9965.0,
+    3234.0,
+    -32821.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "MAGICTOWER_X",
+   "pos": [
+    11281.0,
+    3644.0,
+    -36224.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_DAM",
+   "pos": [
+    -49132.0,
+    2637.0,
+    10785.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_DAM_BOTTOM",
+   "pos": [
+    -48206.0,
+    1639.0,
+    11064.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_ENTRANCE_WP",
+   "pos": [
+    -55327.0,
+    2257.0,
+    6985.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT01_IN",
+   "pos": [
+    -56029.0,
+    2500.0,
+    5623.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT01_OUT",
+   "pos": [
+    -56292.0,
+    2480.0,
+    5971.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT02_IN",
+   "pos": [
+    -57787.0,
+    3270.0,
+    7660.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT02_OUT",
+   "pos": [
+    -57980.0,
+    3248.0,
+    7249.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT03_IN",
+   "pos": [
+    -58595.0,
+    3220.0,
+    7910.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT03_IN_B",
+   "pos": [
+    -58404.0,
+    3320.0,
+    7903.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT03_OUT",
+   "pos": [
+    -58618.0,
+    3225.0,
+    7529.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT04_IN",
+   "pos": [
+    -59309.0,
+    3370.0,
+    6823.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT04_OUT",
+   "pos": [
+    -58800.0,
+    3312.0,
+    6867.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT05_IN",
+   "pos": [
+    -59789.0,
+    3755.0,
+    6684.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT05_OUT",
+   "pos": [
+    -59386.0,
+    3689.0,
+    6458.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT06_07_OUT",
+   "pos": [
+    -57706.0,
+    2474.0,
+    5207.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT06_IN",
+   "pos": [
+    -58012.0,
+    2490.0,
+    4813.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT06_OUT",
+   "pos": [
+    -57691.0,
+    2478.0,
+    5023.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT07_IN",
+   "pos": [
+    -57818.0,
+    2490.0,
+    5631.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT08_IN",
+   "pos": [
+    -58613.0,
+    3024.0,
+    5676.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT08_OUT",
+   "pos": [
+    -58336.0,
+    3011.0,
+    5268.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT09_IN",
+   "pos": [
+    -59050.0,
+    2924.0,
+    5236.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT09_OUT",
+   "pos": [
+    -58668.0,
+    2952.0,
+    4964.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT10_IN",
+   "pos": [
+    -59084.0,
+    2772.0,
+    4466.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT10_OUT",
+   "pos": [
+    -58648.0,
+    2909.0,
+    4751.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT11_IN",
+   "pos": [
+    -58054.0,
+    2820.0,
+    3319.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT11_OUT",
+   "pos": [
+    -57708.0,
+    2754.0,
+    3239.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT12_IN",
+   "pos": [
+    -57172.0,
+    2730.0,
+    1780.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT12_OUT",
+   "pos": [
+    -57023.0,
+    2701.0,
+    2056.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT13_IN",
+   "pos": [
+    -56458.0,
+    2590.0,
+    1708.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT13_OUT",
+   "pos": [
+    -56334.0,
+    2643.0,
+    2109.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT14_IN",
+   "pos": [
+    -55511.0,
+    2590.0,
+    1749.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT14_OUT",
+   "pos": [
+    -55834.0,
+    2593.0,
+    2216.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT15_IN",
+   "pos": [
+    -54751.0,
+    2560.0,
+    1830.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT15_OUT",
+   "pos": [
+    -55140.0,
+    2565.0,
+    2107.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT16_IN",
+   "pos": [
+    -54838.0,
+    2550.0,
+    2524.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT16_OUT",
+   "pos": [
+    -55151.0,
+    2547.0,
+    2439.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT17_IN",
+   "pos": [
+    -54464.0,
+    2510.0,
+    3049.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT17_OUT",
+   "pos": [
+    -54642.0,
+    2497.0,
+    3403.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT18_IN",
+   "pos": [
+    -54210.0,
+    2430.0,
+    3856.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT18_OUT",
+   "pos": [
+    -54584.0,
+    2419.0,
+    4068.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT19_IN",
+   "pos": [
+    -53751.0,
+    2210.0,
+    4266.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT19_OUT",
+   "pos": [
+    -53916.0,
+    2239.0,
+    4618.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT20_IN",
+   "pos": [
+    -53653.0,
+    2310.0,
+    4788.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT20_OUT",
+   "pos": [
+    -53823.0,
+    2248.0,
+    4659.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT21_IN",
+   "pos": [
+    -52859.0,
+    2470.0,
+    5267.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT22_IN",
+   "pos": [
+    -51852.0,
+    2550.0,
+    5263.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT22_OUT",
+   "pos": [
+    -52201.0,
+    2589.0,
+    5322.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT23_IN",
+   "pos": [
+    -52107.0,
+    2650.0,
+    4467.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT23_OUT",
+   "pos": [
+    -52450.0,
+    2653.0,
+    4738.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT23_OUT_GUARD",
+   "pos": [
+    -52610.0,
+    2707.0,
+    4562.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT24_IN",
+   "pos": [
+    -52787.0,
+    2750.0,
+    4121.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT24_OUT",
+   "pos": [
+    -53059.0,
+    2765.0,
+    4253.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT25_IN",
+   "pos": [
+    -53433.0,
+    2890.0,
+    3519.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT25_OUT",
+   "pos": [
+    -53562.0,
+    2877.0,
+    3880.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT26_IN",
+   "pos": [
+    -53919.0,
+    2810.0,
+    2833.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT26_OUT",
+   "pos": [
+    -54259.0,
+    2839.0,
+    3169.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT27_IN",
+   "pos": [
+    -54387.0,
+    2870.0,
+    1778.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT27_OUT",
+   "pos": [
+    -54952.0,
+    2940.0,
+    1811.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT28_IN",
+   "pos": [
+    -54843.0,
+    2970.0,
+    1274.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT28_OUT",
+   "pos": [
+    -54863.0,
+    2932.0,
+    1573.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT29_IN",
+   "pos": [
+    -55526.0,
+    2950.0,
+    947.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT29_OUT",
+   "pos": [
+    -55412.0,
+    2967.0,
+    1200.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT30_IN",
+   "pos": [
+    -56397.0,
+    3110.0,
+    892.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT30_OUT",
+   "pos": [
+    -56382.0,
+    3076.0,
+    1198.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT31_IN",
+   "pos": [
+    -57262.0,
+    3030.0,
+    1303.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT31_OUT",
+   "pos": [
+    -56947.0,
+    3033.0,
+    1224.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT32_IN",
+   "pos": [
+    -57823.0,
+    3151.0,
+    1578.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_HUT32_OUT",
+   "pos": [
+    -57678.0,
+    3120.0,
+    1808.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_KDW_CAVE_CENTER",
+   "pos": [
+    -60535.0,
+    3962.0,
+    2025.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_KDW_CAVE_ENTRANCE",
+   "pos": [
+    -60359.0,
+    4125.0,
+    2817.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_KDW_CAVE_STAIRS",
+   "pos": [
+    -60595.0,
+    3962.0,
+    2252.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_KDW_CAVE_TO_PIT",
+   "pos": [
+    -60062.0,
+    3902.0,
+    1587.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_LOWER_CAVE_POOL",
+   "pos": [
+    -57554.0,
+    1212.0,
+    -55.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_MAINGATE_VWHEEL",
+   "pos": [
+    -49094.0,
+    3139.0,
+    14178.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_SMALL_CAVE_CENTER",
+   "pos": [
+    -60863.0,
+    3991.0,
+    7762.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_SMALL_CAVE_ENTRANCE",
+   "pos": [
+    -60354.0,
+    4100.0,
+    6922.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_SMALL_CAVE_ENTRANCE_GUARD",
+   "pos": [
+    -60432.0,
+    4105.0,
+    6778.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_SMALL_CAVE_READBOOK",
+   "pos": [
+    -60447.0,
+    4002.0,
+    7750.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_SMALL_CAVE_STAIRS",
+   "pos": [
+    -60895.0,
+    4062.0,
+    7151.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_BAR",
+   "pos": [
+    -52863.0,
+    2650.0,
+    12573.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_IN",
+   "pos": [
+    -52608.0,
+    2650.0,
+    11773.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_LEFT",
+   "pos": [
+    -52785.0,
+    2650.0,
+    11567.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_MORDRAG_SHRIKE",
+   "pos": [
+    -53058.0,
+    2650.0,
+    12075.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_MOVE",
+   "pos": [
+    -51568.0,
+    2573.0,
+    12814.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_OUT",
+   "pos": [
+    -52214.0,
+    2612.0,
+    11068.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_OUT_GUARD",
+   "pos": [
+    -52493.0,
+    2646.0,
+    11498.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_SIDE_WOOD",
+   "pos": [
+    -54876.0,
+    2594.0,
+    12252.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_SIT",
+   "pos": [
+    -52966.0,
+    2650.0,
+    13497.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_TAVERN_STAIRS_TOP",
+   "pos": [
+    -52719.0,
+    3150.0,
+    13861.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "NC_WATERFALL_BOTTOM",
+   "pos": [
+    -58399.0,
+    2660.0,
+    11686.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_BARONS_ENTRANCE_DOWNSTAIRS",
+   "pos": [
+    -1999.0,
+    74.0,
+    -488.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_BARONS_ENTRANCE_UPSTAIRS",
+   "pos": [
+    -1999.0,
+    96.0,
+    -696.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_CELLAR_WELL_ENTRANCE",
+   "pos": [
+    2213.0,
+    -942.0,
+    -311.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_CHAPEL_ENTRANCE",
+   "pos": [
+    994.0,
+    270.0,
+    -1197.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_BEHIND_RIGHT_TOWER",
+   "pos": [
+    -3283.0,
+    -298.0,
+    1060.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_INSIDE",
+   "pos": [
+    -2654.0,
+    -252.0,
+    1122.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_INSIDE_SMALLTALK",
+   "pos": [
+    -2317.0,
+    -117.0,
+    579.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_LEFT_GUARD",
+   "pos": [
+    -2934.0,
+    -466.0,
+    2018.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_LEFT_GUARD_CHANGE",
+   "pos": [
+    -2784.0,
+    -401.0,
+    1726.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_OUTSIDE",
+   "pos": [
+    -3263.0,
+    -509.0,
+    2121.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_RIGHT_GUARD",
+   "pos": [
+    -3397.0,
+    -449.0,
+    1800.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_RIGHT_GUARD_CHANGE",
+   "pos": [
+    -3304.0,
+    -377.0,
+    1531.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GATE_VWHEEL",
+   "pos": [
+    -3061.0,
+    790.0,
+    1746.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_GREATTOWER_2NDSTORE",
+   "pos": [
+    -4909.0,
+    740.0,
+    -3155.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_LEFT_TOWER_GANGWAY",
+   "pos": [
+    -1920.0,
+    200.0,
+    2346.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_LEFT_TOWER_LOWER_ROOM",
+   "pos": [
+    -2474.0,
+    199.0,
+    2055.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_LEFT_TOWER_UPPER_ROOM",
+   "pos": [
+    -2376.0,
+    700.0,
+    2025.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_MAINGATE_TALK",
+   "pos": [
+    -1982.0,
+    -98.0,
+    796.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_MAINGATE_VWHEEL",
+   "pos": [
+    -7217.0,
+    -1172.0,
+    4328.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_MERCS_ENTRANCE",
+   "pos": [
+    -405.0,
+    182.0,
+    526.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RIGHT_TOWER",
+   "pos": [
+    -3905.0,
+    199.0,
+    1492.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RIGHT_TOWER_GANGWAY",
+   "pos": [
+    -4440.0,
+    209.0,
+    914.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RIGHT_TOWER_LADDER_BOTTOM",
+   "pos": [
+    -3657.0,
+    199.0,
+    1161.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RIGHT_TOWER_LADDER_TOP",
+   "pos": [
+    -3750.0,
+    700.0,
+    1175.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RIGHT_TOWER_UPPER_ROOM",
+   "pos": [
+    -3787.0,
+    700.0,
+    1380.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RUIN_ENTRANCE",
+   "pos": [
+    -4375.0,
+    -200.0,
+    -449.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RUIN_FRONT",
+   "pos": [
+    -4831.0,
+    -200.0,
+    -307.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RUIN_LADDER_BOTTOM",
+   "pos": [
+    -4680.0,
+    -200.0,
+    192.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RUIN_LADDER_TOP",
+   "pos": [
+    -4608.0,
+    210.0,
+    405.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RUIN_LEFT",
+   "pos": [
+    -5226.0,
+    119.0,
+    -1358.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RUIN_PRACTICE",
+   "pos": [
+    -5045.0,
+    -200.0,
+    219.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_RUIN_PRACTICE_LEADER",
+   "pos": [
+    -5213.0,
+    -200.0,
+    -150.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_STABLE_ENTRANCE",
+   "pos": [
+    2222.0,
+    200.0,
+    239.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_STABLE_ENTRANCE_INSERT",
+   "pos": [
+    2322.0,
+    200.0,
+    -162.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_TOWERRUIN_TOP",
+   "pos": [
+    3457.0,
+    599.0,
+    -2373.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_TOWER_PLATFORM",
+   "pos": [
+    -2684.0,
+    1430.0,
+    1951.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_TOWER_PLATFORM_GUARD_LEFT",
+   "pos": [
+    -3341.0,
+    1430.0,
+    1778.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_TOWER_PLATFORM_GUARD_RIGHT",
+   "pos": [
+    -3004.0,
+    1430.0,
+    1940.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCC_UP_TOWER_PLATFORM",
+   "pos": [
+    -2857.0,
+    790.0,
+    1932.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENABATTLE",
+   "pos": [
+    4009.0,
+    -1422.0,
+    3395.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENABATTLE_BENCH",
+   "pos": [
+    3488.0,
+    -1414.0,
+    2122.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENABATTLE_INSIDE",
+   "pos": [
+    4083.0,
+    -1482.0,
+    2574.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENABATTLE_LEVER",
+   "pos": [
+    3570.0,
+    -1484.0,
+    2644.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENABATTLE_OUTSIDE",
+   "pos": [
+    4035.0,
+    -1490.0,
+    1869.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENABATTLE_TRAIN",
+   "pos": [
+    4134.0,
+    -1422.0,
+    3588.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENA_BARONS_HUT",
+   "pos": [
+    4722.0,
+    -964.0,
+    2505.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENA_BARONS_HUT_ROOFTOP",
+   "pos": [
+    4811.0,
+    -660.0,
+    2747.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENA_BARONS_HUT_STAIRS",
+   "pos": [
+    5021.0,
+    -905.0,
+    2275.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENA_BARONS_HUT_STAIRS_UP",
+   "pos": [
+    5292.0,
+    -659.0,
+    2643.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENA_TO_SMITH",
+   "pos": [
+    5759.0,
+    -920.0,
+    2872.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_ARENA_VWHEEL",
+   "pos": [
+    3388.0,
+    -1484.0,
+    2866.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_GATE_SQUARE",
+   "pos": [
+    -3405.0,
+    -574.0,
+    2473.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_HUT_43B",
+   "pos": [
+    3075.0,
+    -1275.0,
+    -4394.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_HUT_68_BACK",
+   "pos": [
+    -7475.0,
+    -640.0,
+    -3184.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_HUT_6_STRAW",
+   "pos": [
+    -5392.0,
+    -930.0,
+    4900.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_HUT_77_STRAW",
+   "pos": [
+    -7898.0,
+    -660.0,
+    3115.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_HUT_Z5_SIT",
+   "pos": [
+    5421.0,
+    -1414.0,
+    -2877.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_MAINGATE_GUARDROOM",
+   "pos": [
+    -7466.0,
+    -1110.0,
+    3542.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_MAINGATE_GUARDROOM_OUT",
+   "pos": [
+    -7061.0,
+    -1102.0,
+    3779.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_MAINGATE_INSIDE",
+   "pos": [
+    -6770.0,
+    -1165.0,
+    4314.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_MAINGATE_LEFT_GUARD",
+   "pos": [
+    -7175.0,
+    -1296.0,
+    5523.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_MAINGATE_OUTSIDE",
+   "pos": [
+    -7370.0,
+    -1286.0,
+    5353.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_MAINGATE_RIGHT_GUARD",
+   "pos": [
+    -7621.0,
+    -1296.0,
+    5276.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_MAINGATE_SQUARE",
+   "pos": [
+    -6186.0,
+    -1030.0,
+    3545.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_MARKETPLACE_SCAVENGER",
+   "pos": [
+    -743.0,
+    -1420.0,
+    -5427.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE",
+   "pos": [
+    4300.0,
+    -789.0,
+    -5298.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_ADVANCE",
+   "pos": [
+    4508.0,
+    -836.0,
+    -5780.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_LEFT_GUARD",
+   "pos": [
+    4203.0,
+    -803.0,
+    -5479.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_LEFT_GUARD_CHANGE",
+   "pos": [
+    4261.0,
+    -817.0,
+    -5601.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_OUTSIDE_DOOR",
+   "pos": [
+    4356.0,
+    -802.0,
+    -5423.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_RAMP_ATOP",
+   "pos": [
+    4125.0,
+    -803.0,
+    -4934.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_RAMP_BELOW",
+   "pos": [
+    3431.0,
+    -1365.0,
+    -3375.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_RIGHT_GUARD",
+   "pos": [
+    4522.0,
+    -800.0,
+    -5397.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_RIGHT_GUARD_CHANGE",
+   "pos": [
+    4554.0,
+    -806.0,
+    -5468.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_NORTHGATE_VWHEEL",
+   "pos": [
+    3910.0,
+    -813.0,
+    -5166.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_ARENA",
+   "pos": [
+    4972.0,
+    -955.0,
+    4243.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_ARENA_BARONS_HUT",
+   "pos": [
+    5153.0,
+    -931.0,
+    3231.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_24_COOK",
+   "pos": [
+    4358.0,
+    -915.0,
+    4960.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_43B",
+   "pos": [
+    2775.0,
+    -1309.0,
+    -4043.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_4_INSERT",
+   "pos": [
+    -5911.0,
+    -961.0,
+    1606.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_55_BENCH",
+   "pos": [
+    -153.0,
+    -1412.0,
+    -5126.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_63_COOK",
+   "pos": [
+    -6669.0,
+    -287.0,
+    -5560.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_63_SMALLTALK",
+   "pos": [
+    -5869.0,
+    -426.0,
+    -5377.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_68_BENCH",
+   "pos": [
+    -7111.0,
+    -654.0,
+    -2567.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_77_INSERT",
+   "pos": [
+    -6961.0,
+    -651.0,
+    2642.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_SMALLTALK_A_CAMPFIRE_D",
+   "pos": [
+    -6842.0,
+    -287.0,
+    -5238.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_SMALLTALK_A_OC_ARENA",
+   "pos": [
+    3910.0,
+    -1488.0,
+    2215.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_TO_HUT_51_SMALLTALK",
+   "pos": [
+    1651.0,
+    -559.0,
+    -5316.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_TO_MAINGATE",
+   "pos": [
+    -5474.0,
+    -910.0,
+    3322.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OCR_TO_MAINGATE_INSERT",
+   "pos": [
+    -5663.0,
+    -838.0,
+    2974.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_ABYSS_ENTRANCE",
+   "pos": [
+    20072.0,
+    -1369.0,
+    17780.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_ABYSS_TO_CAVE_MOVE",
+   "pos": [
+    14872.0,
+    -1910.0,
+    19916.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_COAST_SHIPWRECK_WARAN",
+   "pos": [
+    35737.0,
+    -3686.0,
+    11502.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_FOGTOWER_TOP",
+   "pos": [
+    30781.0,
+    1500.0,
+    14270.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_MONSTER_NAVIGATE",
+   "pos": [
+    18703.0,
+    -95.0,
+    20581.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_OM_ENTRANCE02_WHEEL",
+   "pos": [
+    -25167.0,
+    245.0,
+    27567.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_OM_ENTRANCE02_WHEEL_USE",
+   "pos": [
+    -25226.0,
+    319.0,
+    27226.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_ORCBRIDGE",
+   "pos": [
+    -18643.0,
+    2577.0,
+    -20487.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_ORCBRIDGE_END",
+   "pos": [
+    -20387.0,
+    2458.0,
+    -20073.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_ORC_BRIDGE_GUARD",
+   "pos": [
+    -20843.0,
+    2460.0,
+    -20425.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_RUIN_TROLL",
+   "pos": [
+    20196.0,
+    2387.0,
+    27840.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_SLEEPERENTRANCE",
+   "pos": [
+    -33918.0,
+    2635.0,
+    -29078.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_VM_ENTRANCE",
+   "pos": [
+    4827.0,
+    5965.0,
+    26795.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "OW_WATERFALL_GOBBO",
+   "pos": [
+    21239.0,
+    -95.0,
+    -21751.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_10_HUT_EX",
+   "pos": [
+    45886.0,
+    -3764.0,
+    -8953.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_10_HUT_IN",
+   "pos": [
+    46112.0,
+    -3750.0,
+    -8932.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_10_HUT_IN_BED",
+   "pos": [
+    46402.0,
+    -3750.0,
+    -8631.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_11_HUT_EX",
+   "pos": [
+    47057.0,
+    -3741.0,
+    -10137.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_11_HUT_IN",
+   "pos": [
+    46818.0,
+    -3799.0,
+    -9617.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_12_HUT_EX",
+   "pos": [
+    47111.0,
+    -3725.0,
+    -10753.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_12_HUT_EX_TEACH",
+   "pos": [
+    46775.0,
+    -3787.0,
+    -10672.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_12_HUT_IN",
+   "pos": [
+    47370.0,
+    -3689.0,
+    -10743.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_12_HUT_IN_BED",
+   "pos": [
+    47442.0,
+    -3689.0,
+    -10854.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_13_HUT_EX",
+   "pos": [
+    46637.0,
+    -3808.0,
+    -10677.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_13_HUT_IN",
+   "pos": [
+    45983.0,
+    -3819.0,
+    -10482.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_14_HUT_EX",
+   "pos": [
+    46495.0,
+    -3730.0,
+    -11668.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_14_HUT_IN",
+   "pos": [
+    46725.0,
+    -3711.0,
+    -11760.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_15_HUT_EX",
+   "pos": [
+    47900.0,
+    -3236.0,
+    -13045.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_15_HUT_IN",
+   "pos": [
+    47949.0,
+    -3236.0,
+    -12680.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_16_HUT_EX",
+   "pos": [
+    47099.0,
+    -3236.0,
+    -12852.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_16_HUT_IN",
+   "pos": [
+    47260.0,
+    -3236.0,
+    -12461.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_17_HUT_EX",
+   "pos": [
+    48565.0,
+    -2976.0,
+    -11610.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_17_HUT_IN",
+   "pos": [
+    48936.0,
+    -2975.0,
+    -11394.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_18_HUT_EX",
+   "pos": [
+    49643.0,
+    -3321.0,
+    -12844.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_18_HUT_IN",
+   "pos": [
+    49742.0,
+    -3320.0,
+    -13175.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_19_HUT_EX",
+   "pos": [
+    49984.0,
+    -2974.0,
+    -11276.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_19_HUT_IN",
+   "pos": [
+    49823.0,
+    -2976.0,
+    -10996.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_1_HUT_EX",
+   "pos": [
+    44085.0,
+    -3817.0,
+    -10710.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_1_HUT_IN",
+   "pos": [
+    44457.0,
+    -3819.0,
+    -11046.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_20_HUT_EX",
+   "pos": [
+    51390.0,
+    -2759.0,
+    -7506.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_20_HUT_IN",
+   "pos": [
+    51269.0,
+    -2764.0,
+    -7909.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_21_HUT_EX",
+   "pos": [
+    50782.0,
+    -2761.0,
+    -7362.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_21_HUT_IN",
+   "pos": [
+    50347.0,
+    -2783.0,
+    -7184.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_22_HUT_EX",
+   "pos": [
+    48566.0,
+    -3292.0,
+    -8334.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_22_HUT_EX_GUARD",
+   "pos": [
+    48626.0,
+    -3295.0,
+    -8135.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_22_HUT_IN",
+   "pos": [
+    48165.0,
+    -3292.0,
+    -8433.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_23_HUT_EX",
+   "pos": [
+    52276.0,
+    -3379.0,
+    -9594.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_23_HUT_IN",
+   "pos": [
+    52333.0,
+    -3384.0,
+    -9857.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_24_HUT_EX",
+   "pos": [
+    54523.0,
+    -3695.0,
+    -13671.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_24_HUT_EX_SMALLTALK",
+   "pos": [
+    53954.0,
+    -3670.0,
+    -13518.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_24_HUT_IN",
+   "pos": [
+    54613.0,
+    -3650.0,
+    -13332.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_24_HUT_IN_BED",
+   "pos": [
+    54603.0,
+    -3623.0,
+    -13040.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_25_HUT_EX",
+   "pos": [
+    55059.0,
+    -3552.0,
+    -14959.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_25_HUT_IN",
+   "pos": [
+    55400.0,
+    -3488.0,
+    -14914.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_26_HUT_EX",
+   "pos": [
+    55699.0,
+    -3569.0,
+    -11534.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_26_HUT_IN",
+   "pos": [
+    55262.0,
+    -3543.0,
+    -11461.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_27_HUT_EX",
+   "pos": [
+    56321.0,
+    -3594.0,
+    -14113.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_27_HUT_IN",
+   "pos": [
+    56352.0,
+    -3525.0,
+    -14468.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_28_HUT_EX",
+   "pos": [
+    57279.0,
+    -3686.0,
+    -12073.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_28_HUT_IN",
+   "pos": [
+    57999.0,
+    -3661.0,
+    -11314.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_29_HUT_EX",
+   "pos": [
+    50989.0,
+    -3543.0,
+    -7609.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_29_HUT_IN",
+   "pos": [
+    50719.0,
+    -3538.0,
+    -7714.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_2_HUT_EX",
+   "pos": [
+    44022.0,
+    -3803.0,
+    -10337.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_2_HUT_IN",
+   "pos": [
+    43920.0,
+    -3799.0,
+    -9738.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_30_HUT_EX",
+   "pos": [
+    50127.0,
+    -3604.0,
+    -8819.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_30_HUT_IN",
+   "pos": [
+    50495.0,
+    -3555.0,
+    -8780.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_31_HUT_EX",
+   "pos": [
+    54043.0,
+    -3592.0,
+    -7891.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_31_HUT_IN",
+   "pos": [
+    54075.0,
+    -3580.0,
+    -7610.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_32_HUT_EX",
+   "pos": [
+    54414.0,
+    -3622.0,
+    -8340.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_32_HUT_IN",
+   "pos": [
+    54569.0,
+    -3599.0,
+    -8629.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_33_HUT_EX",
+   "pos": [
+    51653.0,
+    -2882.0,
+    -17673.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_33_HUT_IN",
+   "pos": [
+    51746.0,
+    -2905.0,
+    -17225.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_34_HUT_EX",
+   "pos": [
+    52018.0,
+    -2869.0,
+    -17809.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_34_HUT_IN",
+   "pos": [
+    52238.0,
+    -2867.0,
+    -17984.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_3_HUT_EX",
+   "pos": [
+    46462.0,
+    -3799.0,
+    -14199.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_3_HUT_IN",
+   "pos": [
+    46430.0,
+    -3798.0,
+    -14563.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_4_HUT_EX",
+   "pos": [
+    47044.0,
+    -3799.0,
+    -14130.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_4_HUT_IN",
+   "pos": [
+    47064.0,
+    -3798.0,
+    -14595.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_5_HUT_EX",
+   "pos": [
+    47699.0,
+    -3668.0,
+    -13163.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_5_HUT_IN",
+   "pos": [
+    47215.0,
+    -3615.0,
+    -12894.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_6_HUT_EX",
+   "pos": [
+    48701.0,
+    -3761.0,
+    -13835.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_6_HUT_IN",
+   "pos": [
+    49280.0,
+    -3739.0,
+    -14041.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_7_HUT_EX",
+   "pos": [
+    52183.0,
+    -3745.0,
+    -16521.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_7_HUT_IN",
+   "pos": [
+    52685.0,
+    -3680.0,
+    -16998.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_8_HUT_EX",
+   "pos": [
+    51347.0,
+    -3756.0,
+    -17816.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_8_HUT_IN",
+   "pos": [
+    51144.0,
+    -3724.0,
+    -17394.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_9_HUT_EX",
+   "pos": [
+    51980.0,
+    -3698.0,
+    -18140.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_9_HUT_IN",
+   "pos": [
+    52170.0,
+    -3725.0,
+    -18666.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_ENTRANCE",
+   "pos": [
+    43296.0,
+    -3769.0,
+    -7833.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_HUT_3_WAIT",
+   "pos": [
+    46284.0,
+    -3796.0,
+    -14197.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_MEETING_BRIDGE",
+   "pos": [
+    51594.0,
+    -3175.0,
+    -14779.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_SIT_AT_1_HUT",
+   "pos": [
+    44344.0,
+    -3793.0,
+    -10653.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_SMITH_GUARD",
+   "pos": [
+    54963.0,
+    -3652.0,
+    -10471.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_SMITH_IN",
+   "pos": [
+    55876.0,
+    -3937.0,
+    -9878.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_SMITH_TALK",
+   "pos": [
+    56119.0,
+    -3939.0,
+    -9470.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_START",
+   "pos": [
+    42207.0,
+    -3881.0,
+    -6388.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TALK_AT_11_HUT",
+   "pos": [
+    45987.0,
+    -3773.0,
+    -9298.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_COURT_GURU",
+   "pos": [
+    49276.0,
+    -3882.0,
+    -4873.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_ENTRANCE_LEFT",
+   "pos": [
+    46095.0,
+    -2835.0,
+    -1846.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_IN",
+   "pos": [
+    45667.0,
+    -2825.0,
+    -705.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_LEFTCORNER",
+   "pos": [
+    44271.0,
+    -2944.0,
+    -1289.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_LEFT_GUARD",
+   "pos": [
+    46924.0,
+    -2831.0,
+    -1926.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_NOVIZE_PR",
+   "pos": [
+    48230.0,
+    -3940.0,
+    -4173.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_RIGHTCORNER",
+   "pos": [
+    46474.0,
+    -2944.0,
+    562.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_RIGHT_GUARD",
+   "pos": [
+    46604.0,
+    -2839.0,
+    -2203.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_ROOMS",
+   "pos": [
+    43728.0,
+    -2897.0,
+    1144.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_ROOMS_IN",
+   "pos": [
+    42952.0,
+    -2834.0,
+    1079.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_SITTING_PRIEST",
+   "pos": [
+    43748.0,
+    -2862.0,
+    1543.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_STAIRS_LEFT",
+   "pos": [
+    48130.0,
+    -3434.0,
+    -3322.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_STAIRS_RIGHT",
+   "pos": [
+    47842.0,
+    -3427.0,
+    -3588.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "PSI_TEMPLE_STAIRS_TOP",
+   "pos": [
+    46883.0,
+    -2865.0,
+    -2221.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  },
+  {
+   "name": "WATERFALL_TOP",
+   "pos": [
+    11597.0,
+    5050.0,
+    -21442.0
+   ],
+   "note": "импорт из WORLD.ZEN (waynet)"
+  }
+ ],
+ "name_prefixes": {
+  "OC_": "Старый лагерь",
+  "OCC_": "замок/бароны",
+  "OCR_": "лагерь орков",
+  "OW_": "мир/арена",
+  "PSI_": "болотный лагерь",
+  "NC_": "поселение новичков",
+  "FMC_": "заброшенные шахты",
+  "FP_": "free point — точки интереса",
+  "PATH_": "маршруты",
+  "SPAWN_": "точки респауна",
+  "LOCATION_": "геометрия мира",
+  "PC_": "прочие лагеря",
+  "EVT_": "событийные объекты",
+  "CASTLE_": "замковая геометрия"
+ },
+ "npc_templates": [
+  {
+   "script_name": "SLD_101_Diego",
+   "display": "Диего",
+   "guild": "SLD"
+  },
+  {
+   "script_name": "OC_1201_THORUS",
+   "display": "Торус",
+   "guild": "OC"
+  },
+  {
+   "script_name": "OC_1202_FISK",
+   "display": "Фиск",
+   "guild": "OC",
+   "trader": true
+  }
+ ],
+ "import": {
+  "tool": "tools/zen_waypoints.py",
+  "source": "C:/Games/Gothic/Data/worlds.VDF → _WORK/DATA/WORLDS/WORLD.ZEN",
+  "waynet_points_total": 2784,
+  "waynet_edges_total": 3500,
+  "anchors_imported": 351,
+  "filter": "без PATH/SPAWN/MOVEMENT/LOCATION/TRIGGER/ROUND и хвостовых цифр",
+  "per_world_index": "worlds/valley_of_mines/waypoints.json (342 точки, полный набор ориентиров)"
+ }
 }
