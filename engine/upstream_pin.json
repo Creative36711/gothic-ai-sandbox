@@ -1,0 +1,19 @@
+{
+  "repo": "https://github.com/Try/OpenGothic",
+  "branch": "master",
+  "commit": "7bb31a36c86188a7021759b7cf0dbe87e242fe06",
+  "commit_date": "2026-12-08T01:01:13+01:00",
+  "commit_subject": "move debug counters away from vsm/surf-gi",
+  "sparse": [
+    "common",
+    "game",
+    "lib",
+    "CMakeLists.txt",
+    ".github"
+  ],
+  "targets": [
+    "Gothic2Notr",
+    "Spacer"
+  ],
+  "checked_at": "2026-12-08T16:59:22+00:00"
+}

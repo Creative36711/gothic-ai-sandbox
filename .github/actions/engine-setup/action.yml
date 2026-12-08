@@ -1,0 +1,65 @@
+name: Setup OpenGothic engine sources
+description: >-
+  Клонирует upstream OpenGothic без форка (sparse checkout нужных каталогов) и
+  готовит Vulkan SDK — тем же способом, что и официальный CI OpenGothic.
+
+inputs:
+  upstream:
+    description: Репозиторий движка
+    required: false
+    default: https://github.com/Try/OpenGothic.git
+  dir:
+    description: Куда клонировать
+    required: false
+    default: engine/upstream
+  vk-sdk:
+    description: Версия Vulkan SDK
+    required: false
+    default: '1.4.357.0'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Vulkan SDK
+      id: cache-vulkan
+      uses: actions/cache@v4
+      with:
+        path: ${{ github.workspace }}/VulkanSDK/${{ inputs.vk-sdk }}/
+        key: vulkan-${{ runner.os }}-${{ inputs.vk-sdk }}-v0
+
+    - name: Install Vulkan SDK
+      if: steps.cache-vulkan.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/${{ inputs.vk-sdk }}/windows/vulkansdk-windows-X64-${{ inputs.vk-sdk }}.exe" -OutFile VulkanSDK.exe
+        ./VulkanSDK.exe --accept-licenses --default-answer --confirm-command install --root "${{ github.workspace }}/VulkanSDK/${{ inputs.vk-sdk }}/x86_64" 1>$null
+
+    - name: Setup Vulkan SDK
+      shell: pwsh
+      run: |
+        $env:VULKAN_SDK = "${{ github.workspace }}/VulkanSDK/${{ inputs.vk-sdk }}/x86_64"
+        echo "VULKAN_SDK=$env:VULKAN_SDK" >> $env:GITHUB_ENV
+        echo "$env:VULKAN_SDK/Bin" >> $env:GITHUB_PATH
+
+    # Форк не нужен: клонируем upstream только на нужную глубину и только
+    # те каталоги, которые нам интересны. Полный клон не тянем.
+    - name: Clone upstream (sparse)
+      shell: pwsh
+      run: |
+        git clone --depth 1 --filter=blob:none --no-checkout `
+          --branch master ${{ inputs.upstream }} ${{ inputs.dir }}
+        Push-Location ${{ inputs.dir }}
+        git sparse-checkout init --cone
+        git sparse-checkout set common game lib CMakeLists.txt .github
+        git submodule update --init --depth 1 lib/Tempest lib/ZenKit lib/TinySoundFont lib/bullet3 lib/dmusic
+        Pop-Location
+
+    - name: Report versions
+      shell: pwsh
+      run: |
+        Push-Location ${{ inputs.dir }}
+        Write-Host "upstream: $(git log -1 --format='%h %ci %s')"
+        Pop-Location
+        cmake --version | Select-Object -First 1
+        g++ --version | Select-Object -First 1
+        ninja --version

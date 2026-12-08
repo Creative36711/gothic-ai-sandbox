@@ -32,7 +32,16 @@ tools/
   vdf.py                 читатель .vdf/.mod (проверен на реальных архивах)
 launcher/
   launcher.py            ключи (DPAPI), пресеты, doctor, probe
+tools/engine_check.py    сверка с upstream OpenGothic без форка
 docs/PLAN.md             порядок работ и почему так
+docs/BUILD.md            сборка движка: инкрементальность, тулчейн, чек-лист
+docs/CI.md               что и зачем проверяет GitHub Actions
+docs/DECISIONS.md        клонировать или форкать (и три уровня интеграции)
+docs/ENVIRONMENT.md      что найдено на рабочей машине
+engine/
+  integration/           наш C++-слой, компилируется рядом с upstream
+  upstream_pin.json      коммит OpenGothic, на котором проверялись
+.github/workflows/ci.yml CI: тесты, протокол, совместимость с движком
 ```
 
 ## Быстрый старт (без игры и без ключей)
@@ -61,6 +70,20 @@ python -m ai_director serve --port 8770           # мост для движка
 Ключи хранятся в `%LOCALAPPDATA%\GothicAI\secrets.bin` под DPAPI
 (Linux/macOS — `~/.config/gothic-ai/secrets.json`, 0600) и в репозиторий не
 попадают. `launcher/config.json` — единственный файл настроек.
+
+## Движок: без форка
+
+OpenGothic не форкается. Нужные каталоги клонируются sparse-клоном (~9 МБ),
+наш C++-слой лежит отдельно и компилируется вместе с их заголовками в CI:
+
+```bash
+python tools/engine_check.py check --upstream   # сверить API
+python tools/engine_check.py compile            # -Wall -Wconversion -Werror
+python tools/engine_check.py pin                # зафиксировать коммит
+```
+
+Подробно — `docs/DECISIONS.md` (три уровня интеграции и когда форк всё-таки
+понадобится) и `docs/BUILD.md` (что значит «инкрементально», MinGW vs MSVC).
 
 ## Принципы, которые не обсуждаются
 

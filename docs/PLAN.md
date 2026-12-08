@@ -21,7 +21,11 @@
 | WS-дым-тест без движка | `tools/ws_smoke.py` | `python -m ai_director serve --fake` + `tools/ws_smoke.py` |
 | Картотеки трёх миров | `scripts_tools/worlds/*.json` | `python -m ai_director ingest` |
 
-Проверка: `python -m ai_director selftest` (40 тестов, без сети и ключей).
+Проверка: `python -m ai_director selftest` (43 теста, без сети и ключей).
+
+Дополнительно к этапу 0: GitHub Actions (`docs/CI.md`) проверяет ядро,
+протокол и **совместимость нашего C++-слоя с upstream OpenGothic** — без
+форка и без полной сборки движка (`docs/DECISIONS.md`).
 
 ## Этап 1 — данные вместо заглушек (следующая сессия, ПК)
 

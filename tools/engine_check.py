@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Проверка совместимости с upstream OpenGothic — без форка.
+
+Зачем: мы не форкаем движок, а клонируем нужные каталоги и держим свои
+изменения отдельным слоем. Значит нужен способ узнать, что upstream не уехал
+из-под нас: не переименовали заголовок, не сменили стандарт C++, не сломали
+цели сборки.
+
+Команды:
+    python tools/engine_check.py check            # локально/CI: версия, цели, тулчейн
+    python tools/engine_check.py check --upstream  # + сравнение с пиннутым коммитом
+    python tools/engine_check.py compile           # собрать нашу точку интеграции
+    python tools/engine_check.py pin               # обновить engine/upstream_pin.json
+
+Пин хранит commit SHA, на котором мы проверялись. Если upstream ушёл вперёд —
+это не ошибка, это сигнал: прогнать `compile` и обновить пин.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+ANCHOR = ROOT / "engine" / "integration" / "engine_bridge.cpp"
+PIN = ROOT / "engine" / "upstream_pin.json"
+UPSTREAM_DIR = ROOT / "engine" / "upstream"
+
+# Файлы, на которые опирается наш слой. Если хоть один исчез — интеграция сломана.
+REQUIRED_HEADERS = [
+    "common/world/objects/npc.h",
+    "common/world/world.h",
+    "common/gothic.h",
+    "common/game/gamescript.h",
+    "common/game/gamesession.h",
+]
+# Каталоги/файлы, которые мы клонируем (sparse checkout).
+SPARSE = ["common", "game", "lib", "CMakeLists.txt", ".github"]
+# Цели сборки, которыми пользуется официальный CI.
+TARGETS = ["Gothic2Notr", "Spacer"]
+
+
+def run(cmd: list[str], cwd: pathlib.Path | None = None, check: bool = False) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True,
+                          text=True, check=check, shell=False)
+
+
+def git(args: list[str], cwd: pathlib.Path) -> str:
+    p = run(["git", *args], cwd=cwd)
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def clone_sparse(dest: pathlib.Path, upstream: str = "https://github.com/Try/OpenGothic.git") -> None:
+    """Клон без форка: только нужные каталоги, без истории."""
+    if dest.exists() and (dest / ".git").exists():
+        print(f"  уже есть: {dest}")
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    print(f"  clone --depth 1 --filter=blob:none -> {dest}")
+    run(["git", "clone", "--depth", "1", "--filter=blob:none", "--no-checkout",
+         "--branch", "master", upstream, str(dest)], check=True)
+    run(["git", "sparse-checkout", "init", "--cone"], cwd=dest, check=True)
+    run(["git", "sparse-checkout", "set", *SPARSE], cwd=dest, check=True)
+    run(["git", "checkout"], cwd=dest, check=True)
+    # сабмодули движка нужны для сборки, но не для проверки заголовков
+    if shutil.which("git"):
+        run(["git", "submodule", "update", "--init", "--depth", "1",
+             "lib/Tempest", "lib/ZenKit", "lib/rapidjson", "lib/TinySoundFont"], cwd=dest)
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    ok = True
+    if args.upstream:
+        clone_sparse(UPSTREAM_DIR)
+
+    print("== upstream ==")
+    if not (UPSTREAM_DIR / ".git").exists():
+        print("  нет локальной копии (запустите с --upstream)")
+    else:
+        sha = git(["rev-parse", "HEAD"], UPSTREAM_DIR)
+        info = git(["log", "-1", "--format=%ci %s"], UPSTREAM_DIR)
+        print(f"  {sha[:12]} {info}")
+        if PIN.exists():
+            pinned = json.loads(PIN.read_text(encoding="utf-8"))
+            same = pinned.get("commit", "").startswith(sha[:12]) or sha.startswith(pinned.get("commit", "")[:12])
+            print(f"  пин: {pinned.get('commit', '?')[:12]} — "
+                  f"{'совпадает' if same else 'upstream ушёл вперёд!'}")
+            ok &= True   # расхождение — сигнал, не ошибка
+        for h in REQUIRED_HEADERS:
+            exists = (UPSTREAM_DIR / h).exists()
+            ok &= exists
+            print(f"  {'ok  ' if exists else 'НЕТ '}{h}")
+
+        cmake_txt = UPSTREAM_DIR / "CMakeLists.txt"
+        if cmake_txt.exists():
+            text = cmake_txt.read_text(encoding="utf-8", errors="replace")
+            std = re.search(r"CMAKE_CXX_STANDARD\s+(\d+)", text)
+            print(f"  C++ стандарт: {std.group(1) if std else '?'}")
+            if std and std.group(1) != "20":
+                print("  ! стандарт изменился — наш слой писался под C++20")
+                ok = False
+            for t in TARGETS:
+                has = bool(re.search(rf"add_executable\({t}\)|add_library\({t}", text))
+                ok &= has
+                print(f"  {'ok  ' if has else 'НЕТ '}цель {t}")
+            print(f"  rapidjson в дереве: {'да' if (UPSTREAM_DIR / 'lib' / 'rapidjson').exists() else 'нет'}")
+
+    print("== тулчейн ==")
+    for exe, args in (("cmake", ["--version"]), ("g++", ["--version"]),
+                      ("clang++", ["--version"]), ("ninja", ["--version"])):
+        path = shutil.which(exe)
+        if not path:
+            print(f"  {exe}: нет")
+            continue
+        out = run([exe, *args]).stdout.splitlines()
+        print(f"  {exe}: {out[0].strip() if out else path}")
+    if os.environ.get("VULKAN_SDK"):
+        print(f"  VULKAN_SDK: {os.environ['VULKAN_SDK']}")
+    else:
+        print("  VULKAN_SDK: не задан")
+
+    print("== наш слой ==")
+    print(f"  {ANCHOR.relative_to(ROOT)}: {'есть' if ANCHOR.exists() else 'НЕТ'}")
+    ok &= ANCHOR.exists()
+    return 0 if ok else 1
+
+
+def _find_compiler() -> list[str] | None:
+    for cand in (["clang++"], ["g++"], ["c++"]):
+        if shutil.which(cand[0]):
+            return cand
+    return None
+
+
+def cmd_compile(args: argparse.Namespace) -> int:
+    """Компилируем нашу точку интеграции теми же флагами, что upstream."""
+    if not (UPSTREAM_DIR / "common").exists():
+        print("нет исходников upstream — сначала `check --upstream`")
+        return 2
+    cc = _find_compiler()
+    if cc is None:
+        print("нет компилятора C++ (g++/clang++)")
+        return 2
+
+    includes = [
+        "-I", str(UPSTREAM_DIR / "common"),
+        "-I", str(UPSTREAM_DIR / "game"),
+        "-I", str(UPSTREAM_DIR / "lib" / "edd-dbg" / "include"),
+    ]
+    # Флаги как в CMakeLists upstream: ошибки обязаны быть ошибками.
+    # -Wno-class-memaccess — сам rapidjson (vendored), не наш код.
+    cmd = [*cc, "-std=c++20", "-fsyntax-only", "-Wall", "-Wconversion", "-Werror",
+           "-Wno-class-memaccess", "-Wno-unused-parameter",
+           # библиотеки внутри дерева движка (rapidjson, Tempest) — не наш код;
+           # их предупреждения не должны маскировать наши ошибки
+           "-isystem", str(UPSTREAM_DIR / "lib" / "rapidjson" / "include"),
+           "-isystem", str(UPSTREAM_DIR / "lib" / "Tempest" / "Engine" / "include"),
+           "-isystem", str(UPSTREAM_DIR / "lib" / "ZenKit" / "include"),
+           *includes, str(ANCHOR)]
+    print(" ".join(cmd))
+    p = run(cmd)
+    if p.stdout:
+        print(p.stdout)
+    if p.stderr:
+        print(p.stderr)
+    if p.returncode != 0:
+        print("СБОРКА НЕ ПРОШЛА")
+        return p.returncode
+    print("ok: наша точка интеграции компилируется под заголовками upstream")
+    return 0
+
+
+def cmd_pin(args: argparse.Namespace) -> int:
+    if not (UPSTREAM_DIR / ".git").exists():
+        print("нет локальной копии upstream")
+        return 2
+    payload = {
+        "repo": "https://github.com/Try/OpenGothic",
+        "branch": "master",
+        "commit": git(["rev-parse", "HEAD"], UPSTREAM_DIR),
+        "commit_date": git(["log", "-1", "--format=%cI"], UPSTREAM_DIR),
+        "commit_subject": git(["log", "-1", "--format=%s"], UPSTREAM_DIR),
+        "sparse": SPARSE,
+        "targets": TARGETS,
+        "checked_at": __import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc).isoformat(timespec="seconds"),
+    }
+    PIN.parent.mkdir(parents=True, exist_ok=True)
+    PIN.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"пин обновлён: {PIN.relative_to(ROOT)} -> {payload['commit'][:12]}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Совместимость с upstream OpenGothic")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("--upstream", action="store_true", help="клонировать/обновить upstream")
+    c.set_defaults(func=cmd_check)
+    cc = sub.add_parser("compile")
+    cc.set_defaults(func=cmd_compile)
+    p = sub.add_parser("pin")
+    p.set_defaults(func=cmd_pin)
+    args = ap.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
