@@ -1,0 +1,997 @@
+{
+  "$comment": "Сгенерировано scripts_tools/gen_tools.py — не править руками.",
+  "schema_version": "0.1-draft",
+  "protocol": "0.1",
+  "tools": [
+    {
+      "type": "function",
+      "x-group": "communication",
+      "x-writes-world": true,
+      "function": {
+        "name": "npc_say",
+        "description": "NPC произносит реплику игроку вслух. Основной инструмент диалога.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "text": {
+              "type": "string",
+              "description": "Реплика, 1-2 предложения, без ремарок"
+            },
+            "emotion_anim": {
+              "type": "string",
+              "enum": [
+                "NEUTRAL",
+                "FRIENDLY",
+                "ANGRY",
+                "SUSPICIOUS",
+                "AFRAID",
+                "MOCKING",
+                "TIRED",
+                "THREAT"
+              ],
+              "description": "Эмоция; маппится в анимацию и в TTS emotion_tag"
+            }
+          },
+          "required": [
+            "npc_id",
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "communication",
+      "x-writes-world": true,
+      "function": {
+        "name": "npc_whisper_or_shout",
+        "description": "Реплика с управляемой слышимостью: шёпот не слышат соседние NPC, крик слышат все в радиусе.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "text": {
+              "type": "string"
+            },
+            "radius": {
+              "type": "number",
+              "description": "Метры; <3 — шёпот, >15 — крик"
+            },
+            "emotion_anim": {
+              "type": "string",
+              "enum": [
+                "NEUTRAL",
+                "FRIENDLY",
+                "ANGRY",
+                "SUSPICIOUS",
+                "AFRAID",
+                "MOCKING",
+                "TIRED",
+                "THREAT"
+              ],
+              "description": "Эмоция; маппится в анимацию и в TTS emotion_tag"
+            }
+          },
+          "required": [
+            "npc_id",
+            "text",
+            "radius"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "communication",
+      "x-writes-world": true,
+      "function": {
+        "name": "npc_emote",
+        "description": "Проиграть эмоцию/жест без реплики (смех, угроза, отступить).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "emotion_anim": {
+              "type": "string",
+              "enum": [
+                "NEUTRAL",
+                "FRIENDLY",
+                "ANGRY",
+                "SUSPICIOUS",
+                "AFRAID",
+                "MOCKING",
+                "TIRED",
+                "THREAT"
+              ],
+              "description": "Эмоция; маппится в анимацию и в TTS emotion_tag"
+            },
+            "duration_ms": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "npc_id",
+            "emotion_anim"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "communication",
+      "x-writes-world": true,
+      "function": {
+        "name": "dialog_choice",
+        "description": "Показать игроку варианты ответа. Использовать, когда нужен выбор без свободного ввода.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "maxItems": 4,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "npc_id",
+            "options"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "diagnostics",
+      "x-writes-world": false,
+      "function": {
+        "name": "log_thought",
+        "description": "Записать рассуждение режиссёра в лог. Не влияет на мир и не тратит ход игрока.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "inventory",
+      "x-writes-world": true,
+      "function": {
+        "name": "transfer_item",
+        "description": "Передать предметы между игроком и NPC. Меняет суммы золота, если item_code = ITMI_GOLD.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "from_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "to_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "item_code": {
+              "type": "string",
+              "description": "Код предмета Daedalus, например ITAROCK или ITMW_1H_SWORD"
+            },
+            "count": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "from_id",
+            "to_id",
+            "item_code",
+            "count"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "inventory",
+      "x-writes-world": true,
+      "function": {
+        "name": "open_trade_window",
+        "description": "Открыть у игрока окно торговли с NPC; multiplier масштабирует закупочные цены.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "multiplier": {
+              "type": "number",
+              "description": "0.5 — щедро, 2.0 — грабёж"
+            }
+          },
+          "required": [
+            "npc_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "inventory",
+      "x-writes-world": true,
+      "function": {
+        "name": "equip_item",
+        "description": "Надеть/взять в руки предмет NPC или игрока.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "item_code": {
+              "type": "string",
+              "description": "Код предмета Daedalus, например ITAROCK или ITMW_1H_SWORD"
+            },
+            "slot": {
+              "type": "string",
+              "enum": [
+                "melee",
+                "ranged",
+                "armor",
+                "torch",
+                "unequip"
+              ]
+            }
+          },
+          "required": [
+            "npc_id",
+            "item_code",
+            "slot"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "inventory",
+      "x-writes-world": true,
+      "function": {
+        "name": "spawn_item",
+        "description": "Положить предмет в мир или в сундук по вейпоинту.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "waypoint_name": {
+              "type": "string",
+              "description": "Вейпоинт внутри указанного мира, например OC_GATE_GUARD"
+            },
+            "item_code": {
+              "type": "string",
+              "description": "Код предмета Daedalus, например ITAROCK или ITMW_1H_SWORD"
+            },
+            "count": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "world_name",
+            "waypoint_name",
+            "item_code",
+            "count"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "relations",
+      "x-writes-world": true,
+      "function": {
+        "name": "set_attitude",
+        "description": "Изменить отношение NPC к цели: FRIEND / NEUTRAL / HOSTILE / FEAR.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "target_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "FRIEND",
+                "NEUTRAL",
+                "HOSTILE",
+                "FEAR"
+              ]
+            }
+          },
+          "required": [
+            "npc_id",
+            "target_id",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "relations",
+      "x-writes-world": true,
+      "function": {
+        "name": "set_guild_relation",
+        "description": "Изменить отношение между фракциями (лагеря, гильдии).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "guild_a": {
+              "type": "string"
+            },
+            "guild_b": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string",
+              "enum": [
+                "ALLY",
+                "NEUTRAL",
+                "HOSTILE"
+              ]
+            }
+          },
+          "required": [
+            "guild_a",
+            "guild_b",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "relations",
+      "x-writes-world": true,
+      "function": {
+        "name": "start_combat",
+        "description": "Начать бой. lethal=false — до нокаута (без смерти), true — до смерти.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "target_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "lethal": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "npc_id",
+            "target_id",
+            "lethal"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "relations",
+      "x-writes-world": true,
+      "function": {
+        "name": "stop_combat",
+        "description": "Остановить бой и убрать оружие у NPC.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            }
+          },
+          "required": [
+            "npc_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "relations",
+      "x-writes-world": true,
+      "function": {
+        "name": "flee_from",
+        "description": "NPC убегает от цели (страх, отступление, паника).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "from_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            }
+          },
+          "required": [
+            "npc_id",
+            "from_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "movement",
+      "x-writes-world": true,
+      "function": {
+        "name": "move_to_waypoint",
+        "description": "Идти к вейпоинту. Ключ (world_name, waypoint_name) обязателен — миры разные.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "waypoint_name": {
+              "type": "string",
+              "description": "Вейпоинт внутри указанного мира, например OC_GATE_GUARD"
+            },
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "run": {
+              "type": "boolean",
+              "description": "true — бегом"
+            }
+          },
+          "required": [
+            "world_name",
+            "waypoint_name",
+            "npc_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "movement",
+      "x-writes-world": true,
+      "function": {
+        "name": "move_to_pos",
+        "description": "Идти в точку с координатами в указанном мире.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "pos": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            }
+          },
+          "required": [
+            "world_name",
+            "pos",
+            "npc_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "movement",
+      "x-writes-world": true,
+      "function": {
+        "name": "follow_target",
+        "description": "Сопровождать цель, держа дистанцию.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "target_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "distance": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "npc_id",
+            "target_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "movement",
+      "x-writes-world": true,
+      "function": {
+        "name": "change_routine",
+        "description": "Сменить суточный распорядок NPC (Rtn_Start_*), например поставить стражника в патруль.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "routine": {
+              "type": "string",
+              "description": "Имя Daedalus-функции, например Rtn_Start_2"
+            },
+            "from_hour": {
+              "type": "integer"
+            },
+            "to_hour": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "npc_id",
+            "routine"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "movement",
+      "x-writes-world": true,
+      "function": {
+        "name": "play_anim",
+        "description": "Проиграть анимацию (стоит, сидит, куёт, молится, обыск трупа).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "anim": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "npc_id",
+            "anim"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "director",
+      "x-writes-world": true,
+      "function": {
+        "name": "spawn_entity",
+        "description": "Создать NPC/монстра по шаблону Daedalus у вейпоинта.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "template_code": {
+              "type": "string",
+              "description": "Например SLD_101_Diego или ORC_WARRIOR"
+            },
+            "waypoint_name": {
+              "type": "string",
+              "description": "Вейпоинт внутри указанного мира, например OC_GATE_GUARD"
+            },
+            "count": {
+              "type": "integer"
+            },
+            "attitude": {
+              "type": "string",
+              "enum": [
+                "FRIEND",
+                "NEUTRAL",
+                "HOSTILE"
+              ]
+            }
+          },
+          "required": [
+            "world_name",
+            "template_code",
+            "waypoint_name"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "director",
+      "x-writes-world": true,
+      "function": {
+        "name": "despawn_entity",
+        "description": "Убрать NPC из мира (уход, побег в туман, смерть без трупа).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            }
+          },
+          "required": [
+            "npc_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "director",
+      "x-writes-world": true,
+      "function": {
+        "name": "set_world_flag",
+        "description": "Поставить флаг мира — моделирует ход интриги/глав без скриптовых квестов.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "flag": {
+              "type": "string"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "world_name",
+            "flag",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "director",
+      "x-writes-world": true,
+      "function": {
+        "name": "set_weather",
+        "description": "Погода мира: SUNNY / RAIN / STORM / FOG / NIGHT_FOG.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "weather": {
+              "type": "string",
+              "enum": [
+                "SUNNY",
+                "RAIN",
+                "STORM",
+                "FOG",
+                "NIGHT_FOG"
+              ]
+            }
+          },
+          "required": [
+            "world_name",
+            "weather"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "director",
+      "x-writes-world": true,
+      "function": {
+        "name": "set_time",
+        "description": "Перевести игровое время (смена фазы, скачок на утро).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "hour": {
+              "type": "integer"
+            },
+            "day": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "world_name",
+            "hour"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "director",
+      "x-writes-world": true,
+      "function": {
+        "name": "play_sound_at",
+        "description": "Проиграть звук/шум в точке мира (шаги за спиной, крик в тумане).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "waypoint_name": {
+              "type": "string",
+              "description": "Вейпоинт внутри указанного мира, например OC_GATE_GUARD"
+            },
+            "sound": {
+              "type": "string"
+            },
+            "radius": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "world_name",
+            "waypoint_name",
+            "sound"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "director",
+      "x-writes-world": true,
+      "function": {
+        "name": "spawn_particles",
+        "description": "Визуальный эффект в точке (пыль, искры, магия).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "waypoint_name": {
+              "type": "string",
+              "description": "Вейпоинт внутри указанного мира, например OC_GATE_GUARD"
+            },
+            "fx": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "world_name",
+            "waypoint_name",
+            "fx"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "progress",
+      "x-writes-world": true,
+      "function": {
+        "name": "set_quest_state",
+        "description": "Состояние квеста/интриги: OPEN / RUNNING / DONE / FAILED.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "quest_code": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "RUNNING",
+                "DONE",
+                "FAILED"
+              ]
+            }
+          },
+          "required": [
+            "quest_code",
+            "state"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "progress",
+      "x-writes-world": true,
+      "function": {
+        "name": "give_xp",
+        "description": "Начислить опыт (награда за сцену, красноречие, разоблачение).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            },
+            "amount": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "npc_id",
+            "amount"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "progress",
+      "x-writes-world": true,
+      "function": {
+        "name": "reveal_map_area",
+        "description": "Открыть часть карты мира (выдал карту, слух о месте).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "area": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "world_name",
+            "area"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "progress",
+      "x-writes-world": true,
+      "function": {
+        "name": "teleport_player",
+        "description": "Телепорт игрока к вейпоинту в конкретном мире.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "world_name": {
+              "type": "string",
+              "description": "Имя .zen, например WORLD.ZEN или NEWWORLD.ZEN"
+            },
+            "waypoint_name": {
+              "type": "string",
+              "description": "Вейпоинт внутри указанного мира, например OC_GATE_GUARD"
+            }
+          },
+          "required": [
+            "world_name",
+            "waypoint_name"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "progress",
+      "x-writes-world": false,
+      "function": {
+        "name": "camera_hint",
+        "description": "Подсказка камере для сцены: LOOK_AT / SHAKE / SLOW_ORBIT.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "LOOK_AT",
+                "SHAKE",
+                "SLOW_ORBIT"
+              ]
+            },
+            "target_id": {
+              "type": "string",
+              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

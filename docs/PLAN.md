@@ -1,0 +1,83 @@
+# План: с чего начинаем и в каком порядке
+
+Состояние на 2026-12-08. Ниже — порядок работ, а не пожелания: каждый этап
+имеет проверяемый результат и не требует следующего.
+
+## Этап 0 — фундамент (сделано в этом коммите)
+
+| что | где | чем проверяется |
+|---|---|---|
+| Протокол моста C++ ⇄ Python | `protocols/bridge.md` | тесты `TestBridge` |
+| 31 примитив в формате function calling | `scripts_tools/gen_tools.py` → `tools.json` | `test_tools_file_is_valid` |
+| Мульти-локационное состояние (ключ = `world_name` + `waypoint_name`) | `ai_director/worldstate.py` | `TestMultiLocation` |
+| Валидатор галлюцинаций | `ai_director/validator.py` | `TestValidator` (12 тестов) |
+| Режиссёр + Prompt Caching | `ai_director/director.py`, `prompts.py` | `test_prompt_caching_prefix_is_stable` |
+| Векторная память NPC без внешних зависимостей | `ai_director/memory.py` | `test_memory_recall` |
+| TTS с трёхслойным кэшем | `ai_director/tts.py` | `test_three_layer_cache` |
+| Пресеты и роутинг моделей | `ai_director/presets.py` | `TestPresets` |
+| Мост (WS + HTTP) | `ai_director/bridge.py` | `TestBridge` |
+| Консольный мок движка | `ai_director/simulator.py` | `python -m ai_director.simulator` |
+| Читатель VDF | `tools/vdf.py` | прогон на реальных `.vdf` |
+
+Проверка: `python -m ai_director selftest` (40 тестов, без сети и ключей).
+
+## Этап 1 — данные вместо заглушек (следующая сессия, ПК)
+
+Без этого режиссёр играет в придуманную Долину, а не в вашу.
+
+1. **Импорт WayNet.** Из `G1_Worlds.mod` (или `worlds.VDF` G1) достать
+   `WORLD.ZEN` и вытащить имена вейпоинтов (`zCWaypoint`) → `scripts_tools/worlds/world_zen.json`.
+   То же для `NEWWORLD.ZEN`, `ADDONWORLD.ZEN` из G2.
+   Уже сейчас можно взять имена из `AI/`-скриптов: `WP_*` строки.
+2. **Картотека NPC.** Из скриптов G1-on-G2: `NPC/*.d` → инстансы с
+   `name`, `guild`, `Rtn_Start_*`, стартовый вейпоинт. Отдаём в
+   `worlds/*.json` (`npc_templates`).
+3. **Экстрактор голосов.** `Speech*.vdf` → 10-20-секундные чистые сэмплы
+   именных NPC для клонирования. Нужен маппинг `voice_id` → файл, он лежит в
+   `CutsceneLibrary` (`.DAT`) и в `Speech.vdf` по именам `*.WAV`.
+4. **Сборка `.mod`.** Убрать `Story/Dialoge/`, `Story/Missions/`, оставить
+   `AI/`, `NPC/`, `Items/`. Проверка: игра стартует, NPC ходят по распорядкам,
+   сюжетных диалогов нет.
+
+## Этап 2 — мост в движке (C++)
+
+Порядок минимальных изменений в форке OpenGothic:
+
+1. `common/game/bridge/` — новый каталог: WebSocket-клиент (или TCP+length-prefix,
+   чтобы не тащить TLS-зависимости), очередь кадров, JSON через уже подключённый `rapidjson`.
+2. `Gothic::onWorldLoaded` → `hello` + первый `world_snapshot`.
+3. Тик раз в 0.5 с: диф среза мира → `world_snapshot`, если изменился.
+4. Хуки событий: `Npc::onFocus`, `Npc::onDamage`, `World::onZoneEnter`,
+   открытие диалога, кража (`Interactive::onSteal`), `dialogs`.
+5. Исполнитель команд: `commands` → перебор `tool` → вызовы существующих
+   методов (`Npc::setPosition`, `Npc::changeRoutine`, `GameScript::spawnNpc`, …).
+   Неизвестный инструмент → `command_result: rejected/unknown_tool`.
+
+Компилятор и SDK на ПК есть (VS 2022 Community + BuildTools), `cmake`/`ninja`
+нужно поставить — это первое действие на ПК.
+
+## Этап 3 — лаунчер
+
+* Хранение ключей BYOK локально (Windows DPAPI / libsecret / Keychain), не в репозитории.
+* Выбор пресета, проверка ключа дешёвым запросом, счётчик расхода.
+* Установка игровой базы: распаковка `.mod`, проверка хешей, скачивание
+  «холодных паков» из GitHub Releases.
+
+## Этап 4 — экономика и краудсорсинг
+
+* S3-пул фраз + сервер-валидатор (`tools/vdf.py` уже даёт базу для работы с контейнерами).
+* Недельная упаковка в GitHub Releases.
+* Счётчик попаданий в кэш → витрина «сколько сэкономил сообществу».
+
+## Что решено и почему (коротко)
+
+* **OpenGothic, а не Union/Daedalus-плагины.** Нам нужен контроль над тиком мира
+  и доступ к NPC из C++; плагины Union дают только скриптовый слой.
+* **G2: НВ как база, G1-контент как `.mod`.** Union-плагины из `G1 in G2.zip`
+  не используются: они бинарные и закрывают нас в Windows-only.
+* **Свой WS-сервер на stdlib.** Игрок не должен ставить pip-пакеты, чтобы поиграть;
+  при росте трафика подменяется на uvicorn без изменения протокола.
+* **SQLite, а не Postgres, в клиенте.** Мир одного игрока — мегабайты. Postgres/Supabase
+  остаются для облачного пула фраз и краудсорсинга.
+* **Хешированные эмбеддинги по умолчанию.** Бесплатно и офлайн; интерфейс
+  `Embedder` позволяет переключиться на HTTP-эмбеддинги, когда качество станет узким местом.

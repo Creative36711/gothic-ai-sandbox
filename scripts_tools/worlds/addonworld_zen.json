@@ -1,0 +1,12 @@
+{
+  "world_name": "ADDONWORLD.ZEN",
+  "display": "Яркендар",
+  "mod_source": "G2: Ночь Ворона",
+  "upstream": {
+    "worlds_vdf": "C:/Games/Gothic II/Data/Worlds_Addon.vdf"
+  },
+  "note": "Третий мир. Пока только регистрация: вейпоинты появятся при импорте .zen.",
+  "waypoints": [],
+  "name_prefixes": {},
+  "npc_templates": []
+}

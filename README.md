@@ -1,2 +1,82 @@
-# gothic-ai-sandbox
+# Gothic AI Sandbox
 
+Песочница по вселенной «Готики» с ИИ-режиссёром: мир живёт по распорядкам,
+NPC говорят и действуют через LLM, реплики озвучиваются нейросетью, а всё
+состояние адресуется парами `(world_name, waypoint_name)` — поэтому Хоринис и
+Яркендар подключаются как данные, а не как переписывание ядра.
+
+> **Состояние: этап 0.** Работает Python-ядро режиссёра и консольный мок
+> движка. Мост в C++ не начат, игровая база (`.mod`) ещё не собрана.
+> Никаких ассетов THQ Nordic в репозитории нет и не будет.
+
+## Что уже есть
+
+```
+protocols/bridge.md      протокол C++ ⇄ Python (единственный контракт)
+scripts_tools/
+  gen_tools.py           31 примитив в формате OpenAI function calling
+  tools.json             сгенерированный справочник (не править руками)
+  worlds/                картотеки локаций (world_name → вейпоинты, шаблоны NPC)
+ai_director/
+  worldstate.py          SQLite: NPC, флаги, вейпоинты, диалоги, память
+  validator.py           отсев галлюцинаций: NPC, предметы, дистанция, права
+  director.py            ход: событие → LLM → валидация → команды
+  prompts.py             промпты с фиксированным кэшируемым префиксом
+  memory.py              RAG-память NPC (хешированные эмбеддинги, офлайн)
+  tts.py                 Fish Audio + трёхслойный кэш OGG/Opus
+  presets.py             «Путник» / «Наёмник» / «Маг Круга» / «Избранный»
+  bridge.py              WebSocket-мост (stdlib), /health, /metrics
+  simulator.py           мок движка: сценарий или ручной ввод
+  tests/                 40 тестов без сети и без ключей
+tools/
+  vdf.py                 читатель .vdf/.mod (проверен на реальных архивах)
+launcher/
+  launcher.py            ключи (DPAPI), пресеты, doctor, probe
+docs/PLAN.md             порядок работ и почему так
+```
+
+## Быстрый старт (без игры и без ключей)
+
+```bash
+python -m ai_director selftest            # 40 тестов
+python -m ai_director.simulator           # сценарный прогон Долины
+python -m ai_director.simulator --interactive
+```
+
+Симулятор показывает и хорошие ходы, и отказы валидатора: модель «звонит»
+несуществующему NPC и посылает Диего в вейпоинт Хориниса — оба действия
+отклоняются с причиной, после чего ход перегенерируется.
+
+## С настоящей моделью
+
+```bash
+python launcher/launcher.py doctor
+python launcher/launcher.py key set --provider proxyapi
+python launcher/launcher.py preset naemnik
+python launcher/launcher.py probe                 # дешёвый запрос: жив ли ключ
+python -m ai_director sim --live                  # режиссёр на живой LLM
+python -m ai_director serve --port 8770           # мост для движка
+```
+
+Ключи хранятся в `%LOCALAPPDATA%\GothicAI\secrets.bin` под DPAPI
+(Linux/macOS — `~/.config/gothic-ai/secrets.json`, 0600) и в репозиторий не
+попадают. `launcher/config.json` — единственный файл настроек.
+
+## Принципы, которые не обсуждаются
+
+1. **Никакого кода на лету.** LLM вызывает только 31 заранее объявленный
+   примитив; всё, что не проходит валидатор, не доходит до движка.
+2. **Мир — это данные.** `(world_name, waypoint_name)` везде; новый `.zen`
+   добавляется JSON-картотекой.
+3. **Экономия на кэше.** Неизменяемые блоки промпта идут первыми и байт-в-байт
+   не меняются; в досье NPC нет полей, которые дрожат каждый ход.
+4. **Клиент ставится без pip.** Ядро на stdlib: сеть через `urllib`, сервер на
+   `socketserver`, БД — SQLite.
+
+## Документация
+
+| файл | о чём |
+|---|---|
+| `protocols/bridge.md` | кадры, поля, правила доставки команд |
+| `docs/PLAN.md` | этапы, что делаем на ПК в первую очередь |
+| `docs/ENVIRONMENT.md` | что найдено на рабочей машине (пути, архивы, пробелы) |

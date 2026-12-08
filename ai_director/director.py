@@ -1,0 +1,218 @@
+"""Режиссёр: из события и среза мира — в валидный набор команд.
+
+Цикл одного хода:
+    event + world_snapshot
+      → собрать промпт (кэшируемый префикс + меняющийся хвост)
+      → LLM с tools
+      → разобрать tool_calls
+      → провалидировать пакет (невалидные → отказы модели, один ретрай)
+      → применить к WorldState (флаги, отношения, память)
+      → вернуть Command[] для движка + реплики для экрана/TTS
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+from dataclasses import dataclass, field
+from typing import Any
+
+from .llm import ChatClient, LlmReply, ScriptedLlm, Usage, build_system_prompt
+from .memory import Memory
+from .models import Command, Event, ToolCall, WorldSnapshot
+from .prompts import (TOOL_GUIDE, WORLD_RULES, ask_directive, correction_block,
+                      event_block, npc_dossier_block, world_slice_block)
+from .validator import Validator
+from .worldstate import WorldStateStore
+
+TOOLS_FILE = pathlib.Path(__file__).resolve().parent.parent / "scripts_tools" / "tools.json"
+
+
+def load_tools_spec() -> list[dict[str, Any]]:
+    if not TOOLS_FILE.exists():
+        return []
+    payload = json.loads(TOOLS_FILE.read_text(encoding="utf-8"))
+    return [{"type": "function", "function": t["function"]} for t in payload.get("tools", [])]
+
+
+@dataclass
+class TurnResult:
+    commands: list[Command] = field(default_factory=list)
+    lines: list[dict[str, Any]] = field(default_factory=list)   # что сказать/озвучить
+    rejects: list[str] = field(default_factory=list)
+    thoughts: list[str] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
+    error: str = ""
+
+    def as_batch(self) -> dict[str, Any]:
+        return {"type": "commands", "cmd_batch_id": f"b-{len(self.commands)}",
+                "commands": [c.as_raw() for c in self.commands]}
+
+
+class Director:
+    def __init__(self, store: WorldStateStore, memory: Memory, client: ChatClient | ScriptedLlm,
+                *, validator: Validator | None = None, tools: list[dict[str, Any]] | None = None,
+                 max_tools_per_turn: int = 6):
+        self.store = store
+        self.memory = memory
+        self.client = client
+        self.validator = validator or Validator(store)
+        self.tools = tools if tools is not None else load_tools_spec()
+        self.max_tools = max_tools_per_turn
+        self.log: list[str] = []
+
+    # ------------------------------------------------------------------
+    def build_messages(self, *, slot: str, event: Event | None, world_name: str,
+                       extra_dynamic: list[str] | None = None,
+                       rejects: list[str] | None = None) -> list[dict[str, Any]]:
+        frozen = [WORLD_RULES, TOOL_GUIDE]
+        dossiers = npc_dossier_block(self.store.npcs(world_name))
+        if dossiers:
+            frozen.append(dossiers)
+
+        snap = self.store.snapshot(world_name)
+        moving = [world_slice_block(snap)]
+        if event is not None:
+            extra: list[str] = []
+            npc_id = str(event.payload.get("npc_id") or "")
+            if npc_id:
+                ctx = self.memory.context_block(npc_id, event.payload.get("text", "") or event.kind,
+                                                name=str(event.payload.get("display_name", "")))
+                if ctx:
+                    extra.append(ctx)
+                recent = self.store.recent_dialogues(npc_id, 4)
+                if recent:
+                    extra.append("Последние реплики:\n" + "\n".join(
+                        f"- {'NPC' if r['speaker'] == 'npc' else 'Игрок'}: {r['text']}" for r in reversed(recent)))
+            moving.append(event_block(event.kind, event.payload, extra))
+        moving.append(ask_directive(slot=slot, npc_name=str((event.payload.get("display_name") if event else "") or "")))
+        if rejects:
+            moving.append(correction_block(rejects))
+        if extra_dynamic:
+            moving.extend(extra_dynamic)
+        return build_system_prompt(frozen, moving)
+
+    # ------------------------------------------------------------------
+    def handle(self, *, slot: str, world_name: str, event: Event | None = None,
+               extra_dynamic: list[str] | None = None) -> TurnResult:
+        result = TurnResult()
+        rejects: list[str] = []       # отказы текущей попытки — уходят модели
+        all_rejects: list[str] = []   # копятся для отчёта: видно, что модель лечилась
+        calls: list[ToolCall] = []
+
+        for attempt in range(2):
+            messages = self.build_messages(slot=slot, event=event, world_name=world_name,
+                                          extra_dynamic=extra_dynamic, rejects=rejects)
+            reply: LlmReply = self.client.complete(messages, tools=self.tools)
+            result.usage.add(reply.usage)
+            if not reply.ok:
+                result.error = reply.error
+                return result
+            if reply.text.strip():
+                result.thoughts.append(reply.text.strip())
+            calls = [ToolCall.from_raw(tc) for tc in reply.tool_calls]
+            if not calls:
+                break
+            good, bad = self.validator.filter_batch(calls, world_name)
+            rejects = [msg for _, msg in bad]
+            all_rejects.extend(rejects)
+            if bad and attempt == 0:
+                continue                       # дали модели шанс исправиться
+            calls = good if good else calls    # вторую попытку не режем дважды
+            break
+
+        if len(calls) > self.max_tools:
+            calls = calls[: self.max_tools]
+        for c in calls:
+            cmd, line = self._materialize(c, world_name)
+            if cmd:
+                result.commands.append(cmd)
+            if line:
+                result.lines.append(line)
+        result.rejects = all_rejects
+        return result
+
+    # ------------------------------------------------------------------
+    def _materialize(self, call: ToolCall, world_name: str) -> tuple[Command | None, dict[str, Any] | None]:
+        """Применяем побочные эффекты в базе и строим команду для движка."""
+        tool, args = call.tool, dict(call.args)
+        line = None
+
+        if tool == "log_thought":
+            self.log.append(str(args.get("text", "")))
+            return None, None
+
+        if tool == "set_attitude":
+            self.store.set_attitude(str(args["npc_id"]), str(args["value"]), world_name)
+        elif tool == "set_world_flag":
+            self.store.set_flag(str(args["world_name"]), str(args["flag"]), bool(args["value"]))
+        elif tool == "set_quest_state":
+            self.store.set_flag(world_name, f"quest:{args['quest_code']}", str(args["state"]))
+
+        if tool == "npc_say":
+            line = {"kind": "say", "npc_id": args["npc_id"], "text": args["text"],
+                    "emotion": args.get("emotion_anim", "NEUTRAL")}
+            self.store.log_dialogue(str(args["npc_id"]), "npc", str(args["text"]), world_name)
+        elif tool == "npc_whisper_or_shout":
+            line = {"kind": "say", "npc_id": args["npc_id"], "text": args["text"],
+                    "emotion": args.get("emotion_anim", "NEUTRAL"),
+                    "radius": args.get("radius", 5)}
+            self.store.log_dialogue(str(args["npc_id"]), "npc", str(args["text"]), world_name)
+        elif tool == "dialog_choice":
+            line = {"kind": "choice", "npc_id": args["npc_id"],
+                    "prompt": args.get("prompt", ""), "options": args.get("options", [])}
+
+        return Command(tool=tool, args=args, delay_ms=int(args.pop("_delay_ms", 0) or 0)), line
+
+    # ------------------------------------------------------------------
+    def remember_turn(self, world_name: str, lines: list[dict[str, Any]],
+                      event: Event | None = None) -> None:
+        """После хода — в долговременную память. Важное, не всё подряд."""
+        for ln in lines:
+            if ln["kind"] != "say":
+                continue
+            npc_id = str(ln["npc_id"])
+            text = str(ln["text"])
+            importance = 0.8 if event and event.kind in ("death", "theft", "damage") else 0.4
+            self.memory.remember(npc_id, f"Сказал игроку: «{text}»", world_name=world_name,
+                                 kind="speech", importance=importance)
+        if event and event.kind in ("death", "theft", "damage", "zone_enter"):
+            for npc in self.store.npcs(world_name)[:20]:
+                self.memory.remember(str(npc["npc_id"]),
+                                     f"Свидетелем события {event.summary()}",
+                                     world_name=world_name, kind="witness", importance=0.7)
+
+
+class Balancer:
+    """Пакетная генерация фона: 10-15 слухов одним вызовом, раз в N игровых часов."""
+
+    def __init__(self, director: Director):
+        self.director = director
+
+    def crowd_batch(self, world_name: str, n: int = 12) -> list[str]:
+        res = self.director.handle(slot="crowd", world_name=world_name,
+                                   extra_dynamic=[f"Нужно ровно {n} реплик."])
+        text = "\n".join(res.thoughts + [l.get("text", "") for l in res.lines])
+        return [ln.strip(" -—•") for ln in text.splitlines() if ln.strip()][:n]
+
+    def summarize(self, world_name: str, npc_id: str) -> str:
+        res = self.director.handle(slot="summary", world_name=world_name,
+                                   event=Event(kind="summarize", payload={"npc_id": npc_id}))
+        return "\n".join(res.thoughts)
+
+
+def estimate_cost(usage: Usage, *, preset_price_10h: int, hours: float = 10.0) -> dict[str, Any]:
+    """Грубая проверка пресета: сколько токенов ушло и на сколько это часов.
+
+    Цифры пресетов — ориентир, а не биллинг. Смысл функции: поймать момент,
+    когда пресет «Путник» вдруг жрёт как «Избранный» (например, кэш промпта
+    перестал попадать).
+    """
+    total = usage.prompt_tokens + usage.completion_tokens
+    per_hour = total / hours if hours else 0
+    return {
+        "usage": usage.as_dict(),
+        "cache_hit_rate": round(usage.cache_hit_rate(), 3),
+        "tokens_per_hour": int(per_hour),
+        "preset_price_10h": preset_price_10h,
+        "budget_tokens_10h": int(per_hour * 10),
+    }

@@ -1,0 +1,83 @@
+# Окружение: что реально есть на рабочей машине
+
+Проверено через мост (`supabase-local-bridge`) 2026-12-08. Это не пожелания,
+а факты — на них опирается `docs/PLAN.md`.
+
+## Железо и ОС
+
+| | |
+|---|---|
+| Хост | `DESKTOP-SSQ5QLF` (Windows 10 Pro 10.0.18362) |
+| CPU | AMD FX-8320E, 8 ядер |
+| RAM | 16 ГБ |
+| GPU | NVIDIA GeForce GTX 1050 Ti |
+| Диск C: | 207 ГБ свободно |
+
+## Что установлено
+
+| инструмент | статус |
+|---|---|
+| Visual Studio 2022 Community + BuildTools (MSBuild) | **есть** |
+| `git` | есть (`C:\Program Files\Git`) |
+| `python` 3.12 | есть |
+| `node` | есть |
+| `cmake`, `ninja` | **нет** — нужны для сборки OpenGothic |
+| `ffmpeg`/`ffprobe` | нет — нужны для замера длительности TTS (сейчас проверка опциональна) |
+
+`Gothic2Notr.exe` (OpenGothic, 498 МБ) уже собран и запускается: в
+`log.txt` видно загрузку мира, `WayNet`, NPC и `LEAVE_GAME` по действию предмета.
+То есть запуск игры через OpenGothic на этой машине **уже работает** — это
+снимает главный риск.
+
+## Игровые данные
+
+```
+C:\Games\Gothic II\          1.5 ГБ данных, System/G2 MDK на месте
+  Data\Worlds.vdf             96 МБ   NEWWORLD, OLDWORLD, DRAGONISLAND
+  Data\Worlds_Addon.vdf      129 МБ   ADDONWORLD (Яркендар)
+  Data\Speech1.vdf           428 МБ   15 497 WAV
+  Data\Speech_Addon.vdf      145 МБ
+C:\Games\Gothic\             G1 целиком
+  Data\worlds.VDF             64 МБ   WORLD.ZEN — 27 МБ, ~8 300 уникальных имён
+  Data\speech.vdf            639 МБ   7 344 WAV
+C:\Games\OpenGothic\         сборка движка + Gothic.ini
+C:\Users\Creative\Downloads\Gothic\
+  G1 in G2.zip               860 МБ   G1_Anims/Scripts/Worlds/Sounds/Textures .mod
+                                      + System/Plugin.dll (Union) — не используем
+  Gothic II.zip             1 446 МБ
+```
+
+`Data/modvdf/` в `Gothic II` пуст: G1-on-G2 пока лежит только в архиве.
+Мод-файлы внутри `G1 in G2.zip` — это VDF-контейнеры (тот же формат `.mod`),
+их читает `tools/vdf.py` без распаковки на диск.
+
+## Что это значит для протокола
+
+1. **Мульти-локационность подтверждена данными.** В `WORLD.ZEN` — префиксы
+   `OC_`, `OCC_`, `OCR_`, `OW_`, `FP_`, `LOCATION_`, `SPAWN_`, `PC_`, `CASTLE_`;
+   в `NEWWORLD.ZEN` — `NW_`, `BNW_`, `SHIP_`, `MOBNAME_`. Пространства имён
+   вейпоинтов не пересекаются по смыслу, но пересекаются по строке — поэтому
+   ключ обязан быть парой. Это уже реализовано и покрыто тестом.
+2. **Картотеку вейпоинтов можно строить автоматически.** Из `.zen` достаются
+   имена; координаты — из `zCWaypoint`-объектов. Скрипт-импортёр — следующий шаг.
+3. **Голоса для клонирования есть в достатке.** 22 800 WAV на двух играх;
+   имена файлов кодируют NPC и эмоцию: `B_GRAVO_HELPATTITUDE_ANGRY_04_00.WAV`,
+   `B_ABUYIN_WEISSAGUNG_13_01.WAV` — по ним строится `voice_id` → модель.
+4. **`G1 in G2.zip` содержит две `.mod`-сборки мира** (`G1_Worlds.mod` 129 МБ),
+   но `Data/modvdf` пуст — при установке мода нужен только скриптовый слой
+   и миры, без `Plugin.dll`/`Union.patch` (они бинарные и Windows-only).
+
+## Риски, которые видны уже сейчас
+
+* **GTX 1050 Ti + mesh shaders.** OpenGothic рассчитан на современные GPU;
+  запуск идёт, но на тяжёлых сценах возможны просадки. Для разработки это не
+  блокер, для «играбельно у игрока» — надо мерить FPS на Долине.
+* **FX-8320E.** Компиляция OpenGothic (MSVC, тяжёлые шаблоны Tempest) на 8
+  старых ядрах — это десятки минут и много RAM. Сборку лучше ставить на ночь,
+  инкрементально.
+* **Нет `cmake`/`ninja`.** Первое действие на ПК: `winget install Kitware.CMake`,
+  `winget install Ninja-build.Ninja` (или сборка через `CMakeSettings.json` в VS).
+* **G1-on-G2 под G2: НВ без Union.** Проверять надо на реальном `.mod`, а не
+  на предположениях: часть миров может требовать движковых расширений Union.
+  Если мир не загрузится в ванильном OpenGothic — план Б: `WORLD.ZEN` из
+  оригинальной G1 (у нас есть) как отдельный мир, а не через порт.

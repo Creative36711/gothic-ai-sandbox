@@ -1,0 +1,48 @@
+{
+  "world_name": "NEWWORLD.ZEN",
+  "display": "Хоринис",
+  "mod_source": "G2: Ночь Ворона (Worlds_Addon.vdf перекрывает Worlds.vdf)",
+  "upstream": {
+    "worlds_vdf": "C:/Games/Gothic II/Data/Worlds_Addon.vdf",
+    "zen_size_kb": 67123,
+    "unique_names_scanned": 9240
+  },
+  "note": "Подключение с первого дня: состояние живёт в той же БД, ключ — (NEWWORLD.ZEN, waypoint).",
+  "waypoints": [
+    {
+      "name": "NW_CITY_ENTRANCE",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "городские ворота"
+    },
+    {
+      "name": "NW_HARBOR",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "порт (SHIP_*)"
+    },
+    {
+      "name": "NW_TAVERN",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "таверна"
+    }
+  ],
+  "name_prefixes": {
+    "NW_": "мир Хориниса",
+    "BNW_": "город и монастырь",
+    "SHIP_": "корабль/порт",
+    "MOBNAME_": "подписи интерактивных объектов",
+    "EVT_": "события"
+  },
+  "npc_templates": []
+}

@@ -1,0 +1,311 @@
+"""Мост: WebSocket-сервер, который слушает движок.
+
+Реализация на stdlib (RFC 6455, только текст, без расширений) — намеренно:
+игрок не должен ставить `pip install websockets`, чтобы поиграть.
+Для прод-нагрузки тот же интерфейс подключается к `uvicorn`+`websockets`,
+но контракт (`protocols/bridge.md`) не меняется.
+
+Эндпоинты:
+  WS  /ws        — основной канал (движок → director → движок)
+  GET /health    — проверка живости
+  GET /metrics   — usage, кэш TTS, состояние мира (без секретов)
+  POST /event    — HTTP-фолбэк для отладки, отвечает батчем команд
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import socket
+import socketserver
+import struct
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from .director import Director
+from .memory import Memory
+from .models import Event, WorldSnapshot
+from .tts import TtsEngine
+from .worldstate import WorldStateStore
+
+GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+# Какой слот модели брать под какое событие.
+SLOT_FOR_EVENT = {
+    "npc_focus": "dialog",
+    "dialog_open": "dialog",
+    "player_line": "dialog",
+    "trade_open": "dialog",
+    "theft": "director",
+    "damage": "director",
+    "death": "director",
+    "zone_enter": "director",
+    "world_transition": "chapter",
+    "time_of_day": "crowd",
+    "weapon_drawn": "crowd",
+    "item_taken": "crowd",
+    "item_given": "crowd",
+}
+
+
+def slot_for(kind: str) -> str:
+    return SLOT_FOR_EVENT.get(kind, "dialog")
+
+
+@dataclass
+class Session:
+    """Одно подключение движка."""
+    sock: socket.socket
+    addr: tuple[str, int]
+    connected_at: float = field(default_factory=time.time)
+    world_name: str = "WORLD.ZEN"
+    profile_id: str = ""
+    sent_frames: int = 0
+    recv_frames: int = 0
+    turn_ms: list[int] = field(default_factory=list)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def send_text(self, payload: dict[str, Any]) -> None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        header = bytearray([0x81])
+        n = len(data)
+        if n < 126:
+            header.append(n)
+        elif n < 1 << 16:
+            header.append(126)
+            header += struct.pack(">H", n)
+        else:
+            header.append(127)
+            header += struct.pack(">Q", n)
+        with self.lock:
+            self.sock.sendall(bytes(header) + data)
+            self.sent_frames += 1
+
+
+def _read_exact(sock: socket.socket, n: int) -> bytes:
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("peer closed")
+        buf += chunk
+    return buf
+
+
+def read_frame(sock: socket.socket) -> tuple[int, bytes]:
+    """Читает один кадр клиента (маскирование обязательно по RFC)."""
+    b1, b2 = _read_exact(sock, 2)
+    opcode = b1 & 0x0F
+    masked = bool(b2 & 0x80)
+    length = b2 & 0x7F
+    if length == 126:
+        length = struct.unpack(">H", _read_exact(sock, 2))[0]
+    elif length == 127:
+        length = struct.unpack(">Q", _read_exact(sock, 8))[0]
+    mask = _read_exact(sock, 4) if masked else b"\x00" * 4
+    data = bytearray(_read_exact(sock, length))
+    if masked:
+        for i in range(length):
+            data[i] ^= mask[i % 4]
+    return opcode, bytes(data)
+
+
+def handshake(sock: socket.socket, request: str) -> bool:
+    headers = {}
+    for line in request.split("\r\n")[1:]:
+        if ":" in line:
+            k, v = line.split(":", 1)
+            headers[k.strip().lower()] = v.strip()
+    key = headers.get("sec-websocket-key")
+    if not key or headers.get("upgrade", "").lower() != "websocket":
+        return False
+    accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
+    sock.sendall(
+        ("HTTP/1.1 101 Switching Protocols\r\n"
+         "Upgrade: websocket\r\n"
+         "Connection: Upgrade\r\n"
+         f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode())
+    return True
+
+
+class Bridge:
+    """Транспорт-независимое ядро: кадр пришёл → кадры ушли.
+
+    Держим его отдельно от сокетов, чтобы тесты гоняли протокол без сети.
+    """
+
+    def __init__(self, store: WorldStateStore, director: Director, tts: TtsEngine,
+                 memory: Memory, send: Callable[[dict[str, Any]], None]):
+        self.store = store
+        self.director = director
+        self.tts = tts
+        self.memory = memory
+        self.send = send
+        self.seq = 0
+        self.stats = {"frames_in": 0, "frames_out": 0, "events": 0, "turns": 0, "errors": 0}
+
+    # ------------------------------------------------------------------
+    def feed(self, frame: dict[str, Any]) -> None:
+        """Один кадр от движка. Сериализуем: SQLite-соединение одно на процесс,
+        а подключений может быть несколько (кооп, отладка)."""
+        with self.store.lock:
+            self._feed(frame)
+
+    def _feed(self, frame: dict[str, Any]) -> None:
+        self.stats["frames_in"] += 1
+        kind = frame.get("type")
+        if kind == "hello":
+            self._on_hello(frame)
+        elif kind == "world_snapshot":
+            self._on_snapshot(frame)
+        elif kind == "event":
+            self._on_event(frame)
+        elif kind == "ack":
+            return
+        elif kind == "bye":
+            raise ConnectionError(str(frame.get("reason", "bye")))
+        else:
+            self._out({"type": "error", "reason": "unknown_frame", "detail": str(kind)})
+
+    # ------------------------------------------------------------------
+    def _on_hello(self, frame: dict[str, Any]) -> None:
+        self.store.set_setting("profile_id", str(frame.get("profile_id", "")))
+        caps = set(frame.get("capabilities") or [])
+        if caps:
+            self.store.set_setting("engine_capabilities", json.dumps(sorted(caps)))
+        worlds = [w.get("world_name") for w in frame.get("worlds", []) if w.get("world_name")]
+        if worlds:
+            self.store.set_setting("engine_worlds", json.dumps(sorted(worlds)))
+        self._out({"type": "hello_ack", "protocol": "0.1",
+                   "tools": [t["function"]["name"] for t in self.director.tools]})
+
+    def _on_snapshot(self, frame: dict[str, Any]) -> None:
+        snap = WorldSnapshot.from_raw(frame)
+        self.store.apply_snapshot(snap)
+        self._out({"type": "ack", "seq": snap.seq})
+
+    def _on_event(self, frame: dict[str, Any]) -> None:
+        ev = Event.from_raw(frame)
+        world = str(frame.get("world_name") or self.store.active_world())
+        self.store.log_event(ev, world_name=world)
+        self.stats["events"] += 1
+
+        slot = slot_for(ev.kind)
+        t0 = time.perf_counter()
+        res = self.director.handle(slot=slot, world_name=world, event=ev)
+        self.stats["turn_ms"] = int((time.perf_counter() - t0) * 1000)  # type: ignore[assignment]
+
+        if res.error:
+            self.stats["errors"] += 1
+            self._out({"type": "error", "reason": "director", "detail": res.error})
+            return
+
+        self.stats["turns"] += 1
+        if res.commands:
+            self._out(res.as_batch())
+        for ln in res.lines:
+            if ln["kind"] == "say":
+                self._out({"type": "dialog_line", "npc_id": ln["npc_id"], "text": ln["text"],
+                           "emotion": ln.get("emotion", "NEUTRAL"), "anim": "TALK"})
+            elif ln["kind"] == "choice":
+                self._out({"type": "dialog_choice", "npc_id": ln["npc_id"],
+                           "prompt": ln.get("prompt", ""), "options": ln.get("options", [])})
+        self.director.remember_turn(world, res.lines, ev)
+
+    # ------------------------------------------------------------------
+    def _out(self, payload: dict[str, Any]) -> None:
+        self.stats["frames_out"] += 1
+        self.send(payload)
+
+    def metrics(self) -> dict[str, Any]:
+        usage = getattr(self.director.client, "usage", None)
+        files, size = self.tts.cache_size()
+        return {
+            "stats": self.stats,
+            "llm_usage": usage.as_dict() if usage else {},
+            "tts": {**self.tts.stats.as_dict(), "files": files, "disk_kb": round(size / 1024, 1)},
+            "worlds": [w["world_name"] for w in self.store.worlds()],
+            "active_world": self.store.active_world(),
+        }
+
+
+class BridgeServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, addr: tuple[str, int], make_bridge: Callable[[Callable], Bridge]):
+        self.make_bridge = make_bridge
+        self.bridge: Bridge | None = None
+        super().__init__(addr, _Handler)
+
+    def bridge_for(self, send: Callable[[dict[str, Any]], None]) -> Bridge:
+        return self.make_bridge(send)
+
+
+class _Handler(socketserver.BaseRequestHandler):
+    server: BridgeServer
+
+    def handle(self) -> None:
+        sock: socket.socket = self.request
+        sock.settimeout(240)
+        try:
+            head = sock.recv(4096).decode("latin-1")
+        except OSError:
+            return
+        if not head.startswith("GET"):
+            self._http(head, sock)
+            return
+        if "upgrade: websocket" not in head.lower():
+            self._http(head, sock)      # /health, /metrics обычным GET
+            return
+        if not handshake(sock, head):
+            return
+        session = Session(sock=sock, addr=self.client_address)
+        bridge = self.server.bridge_for(session.send_text)
+        self.server.bridge = bridge
+        try:
+            while True:
+                opcode, data = read_frame(sock)
+                if opcode == 0x8:
+                    break
+                if opcode == 0x9:      # ping
+                    with session.lock:
+                        sock.sendall(bytes([0x8A, len(data)]) + data)
+                    continue
+                if opcode not in (0x1, 0x2):
+                    continue
+                frame = json.loads(data.decode("utf-8"))
+                bridge.feed(frame)
+        except (ConnectionError, OSError, json.JSONDecodeError):
+            pass
+        finally:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def _http(self, head: str, sock: socket.socket) -> None:
+        line = head.split("\r\n", 1)[0]
+        path = line.split(" ")[1] if " " in line else "/"
+        bridge = self.server.bridge
+        if path.startswith("/health"):
+            body = json.dumps({"ok": True, "ts": time.time()}).encode()
+            ctype = "application/json"
+        elif path.startswith("/metrics") and bridge is not None:
+            body = json.dumps(bridge.metrics(), ensure_ascii=False).encode()
+            ctype = "application/json"
+        else:
+            body = b'{"ok":false,"detail":"use GET /health or WS /ws"}'
+            ctype = "application/json"
+        sock.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: " + ctype.encode()
+                     + b"\r\nContent-Length: " + str(len(body)).encode()
+                     + b"\r\nConnection: close\r\n\r\n" + body)
+
+
+def serve(store: WorldStateStore, director: Director, tts: TtsEngine, memory: Memory,
+          host: str = "127.0.0.1", port: int = 8770) -> BridgeServer:
+    server = BridgeServer((host, port), lambda send: Bridge(store, director, tts, memory, send))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server

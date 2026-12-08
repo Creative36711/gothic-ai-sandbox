@@ -1,0 +1,146 @@
+{
+  "world_name": "WORLD.ZEN",
+  "display": "Долина Рудников",
+  "mod_source": "Gothic 1 (worlds.VDF) / G1onG2",
+  "upstream": {
+    "worlds_vdf": "C:/Games/Gothic/Data/worlds.VDF",
+    "zen_size_kb": 27493,
+    "unique_names_scanned": 8355
+  },
+  "note": "Координаты — заглушки-заполнители: реальные берутся из zCWaypoint при импорте .zen.",
+  "waypoints": [
+    {
+      "name": "OC_GATE_GUARD",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "ворота Старого лагеря, у поста"
+    },
+    {
+      "name": "OC_MARKET",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "торговые ряды"
+    },
+    {
+      "name": "OC_SMITHY",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "кузница"
+    },
+    {
+      "name": "OC_BAR",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "таверна/трактир"
+    },
+    {
+      "name": "OC_OLDSAWHOUSE",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "старая пилорама (реальный префикс OC_OLDSAWHOUSE_V1_*)"
+    },
+    {
+      "name": "OCC_GATE",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "замок, ворота (реальный префикс OCC_GATE_TRIGGER)"
+    },
+    {
+      "name": "OCC_BARONS_GREATHALL",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "зал баронов"
+    },
+    {
+      "name": "OCR_MAINGATE",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "главные ворота орков (OCR_MAINGATE_TRIGGER)"
+    },
+    {
+      "name": "OW_ARENA",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "арена у орков (OW_ARENA_FENCE)"
+    },
+    {
+      "name": "PSI_STEGESIDE_01",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "болотный лагерь, мостки (PSI_STEGESIDE_01)"
+    },
+    {
+      "name": "PC_CAMP",
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "note": "лагерь людей"
+    }
+  ],
+  "name_prefixes": {
+    "OC_": "Старый лагерь",
+    "OCC_": "замок/бароны",
+    "OCR_": "лагерь орков",
+    "OW_": "мир/арена",
+    "PSI_": "болотный лагерь",
+    "NC_": "поселение новичков",
+    "FMC_": "заброшенные шахты",
+    "FP_": "free point — точки интереса",
+    "PATH_": "маршруты",
+    "SPAWN_": "точки респауна",
+    "LOCATION_": "геометрия мира",
+    "PC_": "прочие лагеря",
+    "EVT_": "событийные объекты",
+    "CASTLE_": "замковая геометрия"
+  },
+  "npc_templates": [
+    {
+      "script_name": "SLD_101_Diego",
+      "display": "Диего",
+      "guild": "SLD"
+    },
+    {
+      "script_name": "OC_1201_THORUS",
+      "display": "Торус",
+      "guild": "OC"
+    },
+    {
+      "script_name": "OC_1202_FISK",
+      "display": "Фиск",
+      "guild": "OC",
+      "trader": true
+    }
+  ]
+}
