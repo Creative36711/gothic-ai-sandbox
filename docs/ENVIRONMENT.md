@@ -145,8 +145,10 @@ gzip с `mtime=0` — 60 КБ вместо 273 КБ и байт-в-байт во
 
 * `C:\Games\OpenGothic\Gothic2Notr.exe` (v1.0.3756) стартует с `-g "C:\Games\Gothic II"`;
 * меню, загрузка Хориниса и мир сняты через `PrintWindow(hwnd, PW_RENDERFULLCONTENT)`;
-* лог `log.txt` пишется рядом с exe и содержит то, что нужно для NPC-картотеки:
-  `addNpc: 11069 (MIL_302_TORWACHE) has invalid spawnpoint (NW_CITY_ENTRANCE_01)`.
+* лог `log.txt` пишется рядом с exe, но **полного списка NPC в нём нет**:
+  `addNpc` печатает только сломанные точки спавна
+  (`addNpc: 11069 (MIL_302_TORWACHE) has invalid spawnpoint (...)`), а успешные
+  постановки в мир молчат. Полная картотека берётся из сохранения — см. ниже.
 
 Две ловушки, обе стоили по кругу:
 
@@ -164,6 +166,50 @@ gzip с `mtime=0` — 60 КБ вместо 273 КБ и байт-в-байт во
 Всё это завёрнуто в `tools/game_shot.ps1`:
 `-Action launch -Keys '{ENTER}' -Wait 20 -After 40 -Name intro` даёт два кадра
 (меню и мир) в `C:\Temp\gothic\shots`.
+
+## Картотека NPC из сохранения (проверено)
+
+`F5` в игре кладёт `C:\Games\OpenGothic\save_slot_0.sav` (7 643 274 Б) —
+это обычный zip. Внутри по файлу на каждого NPC: `worlds/<мир>/npc/<id>/data`.
+Там лежит сериализованный `zenkit::INpc` целиком, то есть именно те поля,
+которых нет в `GOTHIC.DAT`: отображаемое имя, гильдия, уровень, waypoint,
+позиция. Имена инстансов (`HERO`, `ORG_829_ORGANISATOR`) берутся из
+`game/daedalus` — это таблица `u8 вид=1 → str имя + u32 id NPC`.
+
+Что получилось на живой игре (Хоринис, `world.zen` = `WORLD.ZEN`):
+
+| | |
+|---|---|
+| записей NPC в сейве | 1026 |
+| с отображаемым именем | 1026 |
+| с именем инстанса из `GOTHIC.DAT` | 440 |
+| монстров и спавн-юнитов без инстанса | 586 |
+| битых записей | 0 |
+
+Проверка на согласованность с уже упакованным waynet'ом:
+
+* `world.zen` = `WORLD.ZEN` → **1019 из 1026** waypoint'ов NPC нашлись в
+  `worlds/valley_of_mines/waynet.txt.gz`; в `NEWWORLD`/`ADDONWORLD` — 1 и 0
+  соответственно. Мир определён однозначно.
+* медиана расстояния от NPC до его waypoint'а — **338 игровых единиц**.
+  То есть точка спавна и координата описывают одно и то же место, а не
+  случайную пару.
+
+У монстров инстанса нет не из-за потери данных: они порождаются спавном мира
+и в таблицу символов не попадают. Поэтому в картотеке они помечены отдельно,
+а не выброшены.
+
+```
+python tools/save_npc.py stats --save google_drive/save_slot_0.sav
+python tools/save_npc.py dump  --save google_drive/save_slot_0.sav --compact \
+    --out worlds/npc_horinis_from_save.json
+python tools/world_log.py check --log google_drive/logrun.txt \
+    --index worlds/npc_instances.json --waynet worlds/valley_of_mines/waynet.txt.gz
+```
+
+Патч движка, который печатал бы каждого поставленного NPC в `log.txt`, лежит в
+`engine/patches/npc-log-line.patch`. Он **не применялся**: на машине нет
+`cmake`/`ninja`, собрать OpenGothic нечем, а сейв даёт те же данные без сборки.
 
 ## Риски, которые видны уже сейчас
 
