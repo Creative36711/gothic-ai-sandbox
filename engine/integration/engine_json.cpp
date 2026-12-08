@@ -1,10 +1,10 @@
-// Точка интеграции моста в OpenGothic.
+// Кадры протокола (protocols/bridge.md) на rapidjson — он уже лежит в lib/ движка.
 //
-// Это НЕ форк движка: файл проверяет, что наш код совместим с публичными
-// заголовками upstream и компилируется теми же флагами (C++20, -Wall
-// -Wconversion -Werror, как в CMakeLists OpenGothic). Проверка автоматическая:
-// `python tools/engine_check.py compile`, в CI — job `engine`.
-// В дерево движка подключается добавлением одного исходника в CMakeLists.
+// Это НЕ форк движка: файл живёт отдельно и подключается в CMakeLists одним
+// исходником. Компилируется без -Werror намеренно: rapidjson в дереве движка
+// старый, и его собственные предупреждения при -Werror становятся ошибками
+// (см. docs/BUILD.md). Наш код здесь проверяется -Wall -Wconversion, а строгий
+// -Werror применяется к engine_types.cpp, где нет внешних библиотек.
 //
 // Что здесь есть:
 //   1. кадры протокола (protocols/bridge.md) на rapidjson — уже лежит в lib/ движка;
@@ -16,9 +16,6 @@
 //   Npc::takeDamage(...)    -> event damage / death
 //   активация NPC игроком   -> event npc_focus
 //   тик                     -> применение Command через Npc::setPosition и пр.
-
-#include "world/objects/npc.h"
-#include "world/world.h"
 
 #include <rapidjson/document.h>
 #include <rapidjson/stringbuffer.h>

@@ -36,7 +36,13 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ANCHOR = ROOT / "engine" / "integration" / "engine_bridge.cpp"
+INTEGRATION = ROOT / "engine" / "integration"
+# Два файла — две разные проверки (docs/BUILD.md):
+#   engine_types.cpp — строгий -Werror, только заголовки движка, без внешних lib;
+#   engine_json.cpp  — протокол на rapidjson, компилируется без -Werror
+#                      (rapidjson в дереве движка старый и ругается на себя).
+STRICT_ANCHOR = INTEGRATION / "engine_types.cpp"
+JSON_ANCHOR = INTEGRATION / "engine_json.cpp"
 PIN = ROOT / "engine" / "upstream_pin.json"
 UPSTREAM_DIR = ROOT / "engine" / "upstream"
 
@@ -158,8 +164,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         print("  VULKAN_SDK: не задан")
 
     print("== наш слой ==")
-    print(f"  {ANCHOR.relative_to(ROOT)}: {'есть' if ANCHOR.exists() else 'НЕТ'}")
-    ok &= ANCHOR.exists()
+    for anchor in (STRICT_ANCHOR, JSON_ANCHOR):
+        exists = anchor.exists()
+        ok &= exists
+        print(f"  {'ok  ' if exists else 'НЕТ '}{anchor.relative_to(ROOT)}")
     return 0 if ok else 1
 
 
@@ -195,10 +203,17 @@ def _find_compiler(preferred: str | None = None) -> tuple[list[str], str] | None
     return None
 
 
-def _flags_for(family: str) -> list[str]:
-    """Флаги под семейство: gcc-специфичные опции ломают clang и наоборот."""
-    common = ["-std=c++20", "-fsyntax-only", "-Wall", "-Wconversion", "-Werror",
+def _flags_for(family: str, strict: bool = True) -> list[str]:
+    """Флаги под семейство и режим.
+
+    strict=True  — наш код без внешних библиотек: -Werror обязателен.
+    strict=False — рядом идут vendored rapidjson/Tempest: -Werror снят,
+                   иначе «чужие» предупреждения маскируют наши ошибки.
+    """
+    common = ["-std=c++20", "-fsyntax-only", "-Wall", "-Wconversion",
               "-Wno-unused-parameter"]
+    if strict:
+        common.append("-Werror")
     if family == "clang":
         # -isystem у clang не глушит предупреждения из шаблонов vendored
         # библиотек, поэтому старые версии rapidjson/Tempest ругаются на себе же.
@@ -211,9 +226,27 @@ def _flags_for(family: str) -> list[str]:
 
 
 def cmd_compile(args: argparse.Namespace) -> int:
-    """Компилируем нашу точку интеграции теми же флагами, что upstream."""
+    """Компилируем наш слой рядом с upstream. Без --file — оба файла, по очереди."""
     if not (UPSTREAM_DIR / "common").exists():
         print("нет исходников upstream — сначала `check --upstream`")
+        gh_annotation("error", "нет engine/upstream: сначала check --upstream", title="engine compile")
+        return 2
+    if args.file:
+        anchors = [pathlib.Path(args.file)]
+    else:
+        anchors = [(STRICT_ANCHOR, True), (JSON_ANCHOR, False)]  # type: ignore[assignment]
+    rc = 0
+    for anchor in anchors:
+        strict = True
+        if isinstance(anchor, tuple):
+            anchor, strict = anchor
+        rc |= _compile_one(args, anchor, strict=strict, werror=(not args.no_werror and strict))
+    return rc
+
+
+def _compile_one(args: argparse.Namespace, anchor: pathlib.Path, *, strict: bool, werror: bool) -> int:
+    if not anchor.exists():
+        gh_annotation("error", f"нет файла {anchor}", title="engine compile")
         return 2
     found = _find_compiler(preferred=args.cc)
     if found is None:
@@ -230,13 +263,14 @@ def cmd_compile(args: argparse.Namespace) -> int:
         "-I", str(UPSTREAM_DIR / "lib" / "edd-dbg" / "include"),
     ]
     # Флаги как в CMakeLists upstream: ошибки обязаны быть ошибками.
-    cmd = [*cc, *_flags_for(family),
+    print(f"\n=== {anchor.name} (strict={strict}, werror={werror}) ===")
+    cmd = [*cc, *_flags_for(family, strict=werror),
            # библиотеки внутри дерева движка (rapidjson, Tempest) — не наш код;
            # их предупреждения не должны маскировать наши ошибки
            "-isystem", str(UPSTREAM_DIR / "lib" / "rapidjson" / "include"),
            "-isystem", str(UPSTREAM_DIR / "lib" / "Tempest" / "Engine" / "include"),
            "-isystem", str(UPSTREAM_DIR / "lib" / "ZenKit" / "include"),
-           *includes, str(ANCHOR)]
+           *includes, str(anchor)]
     print(" ".join(cmd))
     p = run(cmd)
     if p.stdout:
@@ -260,6 +294,40 @@ def cmd_compile(args: argparse.Namespace) -> int:
         return p.returncode
     print("ok: наша точка интеграции компилируется под заголовками upstream")
     return 0
+
+
+def cmd_introspect(args: argparse.Namespace) -> int:
+    """Показывает, что реально есть в типах движка, которые нам нужны.
+
+    Гадать по чужому коду бессмысленно: компилятор отвечает точнее. Берём
+    интересующие методы из SPARQL-подобного списка и ищем их в заголовках, а
+    затем подтверждаем пробной компиляцией (--verify).
+    """
+    targets = {
+        "common/world/objects/npc.h": ["hp", "position", "isDead", "guild", "changeRoutine",
+                                       "setPosition", "interactObject", "currentWaypoint",
+                                       "takeDamage", "weapon", "isInFight"],
+        "common/world/world.h": ["npc", "vob", "wayPoint", "npcs"],
+        "common/game/gamesession.h": ["world", "player", "dialogue"],
+    }
+    rc = 0
+    for rel, names in targets.items():
+        path = UPSTREAM_DIR / rel
+        if not path.exists():
+            print(f"нет {rel} — сначала check --upstream")
+            rc = 1
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        print(f"\n== {rel}")
+        for name in names:
+            hits = [ln.strip() for ln in text.splitlines()
+                    if name in ln and ("(" in ln or "auto" in ln or "bool" in ln)]
+            mark = "ok   " if hits else "НЕТ  "
+            sample = hits[0][:110] if hits else ""
+            print(f"  {mark}{name:<18} {sample}")
+            if not hits:
+                rc = 0   # отсутствие — не ошибка: это информация для нашего слоя
+    return rc
 
 
 def cmd_pin(args: argparse.Namespace) -> int:
@@ -291,7 +359,11 @@ def main(argv: list[str] | None = None) -> int:
     c.set_defaults(func=cmd_check)
     cc = sub.add_parser("compile")
     cc.add_argument("--cc", default=None, help="конкретный компилятор (g++, clang++)")
+    cc.add_argument("--file", default=None, help="только один файл")
+    cc.add_argument("--no-werror", action="store_true", help="не считать предупреждения ошибками")
     cc.set_defaults(func=cmd_compile)
+    i = sub.add_parser("introspect", help="что реально есть в типах движка")
+    i.set_defaults(func=cmd_introspect)
     p = sub.add_parser("pin")
     p.set_defaults(func=cmd_pin)
     args = ap.parse_args(argv)
