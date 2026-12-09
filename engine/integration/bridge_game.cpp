@@ -138,12 +138,19 @@ auto buildWorldSnapshot() -> std::string {
     hasHero = true;
     rows.reserve(kNearbyLimit);
     const auto center = pl->position();
-    w->detectNpc(center, kNearbyRadius, [&](Npc& n) {
-      if(&n == pl || rows.size() >= kNearbyLimit)
-        return;
-      rows.push_back(npcRow(*w, n));
-      known.emplace_back(npcIdOf(*w, n), &n);
-      });
+    auto collect = [&](float radius) {
+      w->detectNpc(center, radius, [&](Npc& n) {
+        if(&n == pl || rows.size() >= kNearbyLimit)
+          return;
+        rows.push_back(npcRow(*w, n));
+        known.emplace_back(npcIdOf(*w, n), &n);
+        });
+      };
+    // Сначала ближний радиус; если рядом никого не нашлось (герой стоит в
+    // стороне от людей), берём шире — режиссёру нужен хоть кто-то адресуемый.
+    collect(kNearbyRadius);
+    if(rows.empty())
+      collect(kNearbyRadius * 4.f);
     }
 
   const auto t = w->time();
@@ -364,6 +371,9 @@ void bridgeOnTick() {
   auto snap = buildWorldSnapshot();
   if(snap.empty())
     return;
+  if(s.seq % 10 == 1)
+    Tempest::Log::i("[bridge] snapshot #", s.seq, ", npcs=", int(s.nearby.size()),
+                    ", len=", int(snap.size()));
   // seq монотонный: режиссёр отбрасывает устаревшие снимки.
   s.seq++;
   const auto insertAt = snap.find("{\"type\":\"world_snapshot\"");
