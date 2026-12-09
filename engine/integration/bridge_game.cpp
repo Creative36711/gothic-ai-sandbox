@@ -129,11 +129,14 @@ auto buildWorldSnapshot() -> std::string {
     return {};
 
   std::vector<NpcRow> rows;
-  auto& known = st().nearby;
+  NpcRow hero;
+  bool   hasHero = false;
+  auto&  known   = st().nearby;
   known.clear();
   if(Npc* pl = w->player()) {
-    rows.reserve(1 + kNearbyLimit);
-    rows.push_back(npcRow(*w, *pl));
+    hero    = npcRow(*w, *pl);
+    hasHero = true;
+    rows.reserve(kNearbyLimit);
     const auto center = pl->position();
     w->detectNpc(center, kNearbyRadius, [&](Npc& n) {
       if(&n == pl || rows.size() >= kNearbyLimit)
@@ -146,7 +149,7 @@ auto buildWorldSnapshot() -> std::string {
   const auto t = w->time();
   const int32_t minutes = int32_t(t.hour() * 60 + t.minute());
   return buildSnapshot(toUtf8(w->name()), minutes, int32_t(t.day()),
-                       "SUNNY", rows);
+                       "SUNNY", rows, hasHero ? &hero : nullptr);
   }
 
 // ------------------------------------------------------------------ команды

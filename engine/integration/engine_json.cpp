@@ -141,8 +141,11 @@ inline auto buildHello(std::string_view profileId, std::string_view build,
 
 // Снимок мира. Принимает уже подготовленные строки: функция обязана быть
 // тестируемой без VDF с игрой (в CI игровых данных нет и не будет).
+// Игрок передаётся отдельным полем `player`: если он попадал в npcs_nearby,
+// режиссёр адресовал реплики самому герою (NPC:0).
 inline auto buildSnapshot(std::string_view worldName, int32_t gameTime, int32_t day,
-                          std::string_view weather, const std::vector<NpcRow>& npcs) -> std::string {
+                          std::string_view weather, const std::vector<NpcRow>& npcs,
+                          const NpcRow* player = nullptr) -> std::string {
   Frame f;
   auto& a = f.alloc();
 
@@ -165,6 +168,20 @@ inline auto buildSnapshot(std::string_view worldName, int32_t gameTime, int32_t 
     pos.PushBack(n.pos.z, a);
     o.AddMember(jkey("pos"), pos, a);
     arr.PushBack(o, a);
+    }
+
+  if(player != nullptr) {
+    rapidjson::Value o(rapidjson::kObjectType);
+    o.AddMember(jkey("npc_id"),       jstr(player->npcId, a),       a);
+    o.AddMember(jkey("display_name"), jstr(player->displayName, a), a);
+    o.AddMember(jkey("guild"),        jstr(player->guild, a),       a);
+    o.AddMember(jkey("hp"),           player->hp,                   a);
+    rapidjson::Value pos(rapidjson::kArrayType);
+    pos.PushBack(player->pos.x, a);
+    pos.PushBack(player->pos.y, a);
+    pos.PushBack(player->pos.z, a);
+    o.AddMember(jkey("pos"), pos, a);
+    f.raw("player", std::move(o));
     }
 
   f.str("type", "world_snapshot");
