@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "bridge_game.h"
 #include "gothic.h"
 #include "world/world.h"
 #include "world/waypoint.h"
@@ -111,6 +112,7 @@ void parse(const std::vector<std::string>& a) {
 // снимок кадра через device.readPixels, а GPU-вызовы из чужого потока
 // роняют процесс.
 void afterWorldLoaded() {
+  bridgeOnWorldLoaded();
   state().armed = true;
   state().start = std::chrono::steady_clock::now();
   if(!cfg().teleport.empty())
@@ -174,6 +176,8 @@ bool writeReadyMarker(std::string_view path) {
   }
 
 void onTick() {
+  bridgeOnTick();
+
   auto& st = state();
   if(!st.armed)
     return;
@@ -197,6 +201,7 @@ void initFromCommandLine() {
   initDone() = true;
 
   parse(commandLine());
+  bridgeInitFromCommandLine();
   Gothic::inst().onWorldLoaded.bind(&hook(), &WorldHook::onLoaded);
   }
 

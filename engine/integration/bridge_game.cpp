@@ -1,0 +1,363 @@
+#include "bridge_game.h"
+
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <Tempest/Log>
+
+#include "bridge_net.h"
+#include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
+
+#include "gothic.h"
+#include "world/world.h"
+#include "world/waypoint.h"
+#include "world/objects/npc.h"
+#include "game/constants.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace GothicAi {
+namespace {
+
+// Ближе этого NPC попадают в снимок: мост адресует разговор только тех,
+// кого игрок реально видит рядом.
+constexpr float kNearbyRadius = 2500.f;   // игровые единицы (~25 м)
+constexpr size_t kNearbyLimit = 10;
+constexpr int64_t kSnapshotMs = 500;
+constexpr int64_t kReconnectMs = 5000;
+
+struct State {
+  bool     enabled   = false;
+  std::string host   = "127.0.0.1";
+  uint16_t port      = 8770;
+  std::string addr;
+
+  WebSocketClient ws;
+  bool     helloDone = false;
+  int64_t  nextConnectMs = 0;
+  int64_t  lastSnapshotMs = 0;
+  int32_t  seq = 0;
+  std::string worldName;
+  // Кого видели в последнем снимке: по этому списку находим адресата реплики,
+  // не перебирая весь мир.
+  std::vector<std::pair<std::string, Npc*>> nearby;
+  bool     eventSent = false;
+  };
+
+State& st() {
+  static State s;
+  return s;
+  }
+
+int64_t nowMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+  }
+
+std::vector<std::string> argvUtf8() {
+  std::vector<std::string> out;
+#ifdef _WIN32
+  int     argc = 0;
+  LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+  if(argv == nullptr)
+    return out;
+  for(int i = 0; i < argc; ++i) {
+    const int need = WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string s(size_t(need > 0 ? need - 1 : 0), '\0');
+    if(need > 1)
+      WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, s.data(), need, nullptr, nullptr);
+    out.emplace_back(std::move(s));
+    }
+  LocalFree(argv);
+#endif
+  return out;
+  }
+
+// ------------------------------------------------------------------ снимок
+
+auto npcIdOf(World& w, const Npc& n) -> std::string {
+  return "NPC:" + std::to_string(w.npcId(&n));
+  }
+
+auto npcRow(World& w, const Npc& n) -> NpcRow {
+  NpcRow row;
+  row.npcId       = npcIdOf(w, n);
+  row.scriptName  = row.npcId;
+  row.displayName = std::string(n.displayName());
+  row.guild       = std::to_string(int(n.guild()));
+  row.hp          = n.attribute(ATR_HITPOINTS);
+  row.dead        = n.isDead();
+  const auto p    = n.position();
+  row.pos         = Vec3d{double(p.x), double(p.y), double(p.z)};
+  if(const WayPoint* wp = n.currentWayPoint())
+    row.waypoint = wp->name;
+  return row;
+  }
+
+auto buildWorldSnapshot() -> std::string {
+  auto* w = Gothic::inst().world();
+  if(w == nullptr)
+    return {};
+
+  std::vector<NpcRow> rows;
+  auto& known = st().nearby;
+  known.clear();
+  if(Npc* pl = w->player()) {
+    rows.reserve(1 + kNearbyLimit);
+    rows.push_back(npcRow(*w, *pl));
+    const auto center = pl->position();
+    w->detectNpc(center, kNearbyRadius, [&](Npc& n) {
+      if(&n == pl || rows.size() >= kNearbyLimit)
+        return;
+      rows.push_back(npcRow(*w, n));
+      known.emplace_back(npcIdOf(*w, n), &n);
+      });
+    }
+
+  const auto t = w->time();
+  const int32_t minutes = int32_t(t.hour() * 60 + t.minute());
+  return buildSnapshot(std::string(w->name()), minutes, int32_t(t.day()),
+                       "SUNNY", rows);
+  }
+
+// ------------------------------------------------------------------ команды
+
+auto commandResult(std::string_view cmdId, std::string_view status,
+                   std::string_view reason = {}, std::string_view detail = {}) -> std::string {
+  std::string out = "{\"type\":\"command_result\",\"cmd_id\":\"";
+  out += cmdId;
+  out += "\",\"status\":\"";
+  out += status;
+  out += "\"";
+  if(!reason.empty()) { out += ",\"reason\":\"";  out += reason;  out += "\""; }
+  if(!detail.empty()) { out += ",\"detail\":\"";  out += detail;  out += "\""; }
+  out += "}";
+  return out;
+  }
+
+// Достаёт строковое поле из args-объекта (уже сериализованного rapidjson'ом).
+auto argString(std::string_view argsJson, std::string_view key) -> std::string {
+  rapidjson::Document d;
+  d.Parse(argsJson.data(), static_cast<size_t>(argsJson.size()));
+  if(d.HasParseError() || !d.IsObject())
+    return {};
+  auto it = d.FindMember(rapidjson::StringRef(key.data(), static_cast<rapidjson::SizeType>(key.size())));
+  if(it == d.MemberEnd() || !it->value.IsString())
+    return {};
+  return std::string(it->value.GetString(), it->value.GetStringLength());
+  }
+
+void executeSay(const Command& cmd) {
+  const auto text = argString(cmd.argsJson, "text");
+  const auto id   = argString(cmd.argsJson, "npc_id");
+  auto* w = Gothic::inst().world();
+  if(text.empty() || w == nullptr) {
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "empty_text"));
+    return;
+    }
+
+  std::string speaker;
+  for(const auto& it : st().nearby) {
+    if(it.first != id || it.second == nullptr)
+      continue;
+    speaker = std::string(it.second->displayName());
+    break;
+    }
+
+  // Субтитр: то же окно, куда игра печатает описания предметов и реплики.
+  std::string line = speaker.empty() ? text : (speaker + ": " + text);
+  Gothic::inst().onPrint(line);
+  st().ws.sendText(commandResult(cmd.cmdId, "ok"));
+  }
+
+void executeCommand(const Command& cmd) {
+  if(cmd.tool == "npc_say") {
+    executeSay(cmd);
+    return;
+    }
+  st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_tool"));
+  }
+
+// ------------------------------------------------------------------ кадры
+
+void handleFrame(const std::string& frame) {
+  rapidjson::Document d;
+  d.Parse(frame.data(), frame.size());
+  if(d.HasParseError() || !d.IsObject()) {
+    Tempest::Log::i("[bridge] bad frame");
+    return;
+    }
+
+  const auto typeIt = d.FindMember("type");
+  const std::string type = (typeIt != d.MemberEnd() && typeIt->value.IsString())
+                             ? std::string(typeIt->value.GetString(), typeIt->value.GetStringLength())
+                             : std::string();
+
+  if(type == "hello_ack") {
+    std::string tools = "?";
+    if(auto t = d.FindMember("tools"); t != d.MemberEnd() && t->value.IsArray()) {
+      tools.clear();
+      for(const auto& v : t->value.GetArray()) {
+        if(!v.IsString())
+          continue;
+        if(!tools.empty())
+          tools += ",";
+        tools += std::string(v.GetString(), v.GetStringLength());
+        }
+      }
+    Tempest::Log::i("[bridge] hello_ack, tools=", tools);
+    return;
+    }
+
+  if(type == "commands") {
+    const auto parsed = parseCommands(frame, {"npc_say"});
+    for(const auto& rej : parsed.rejected) {
+      const auto pos = rej.find(':');
+      st().ws.sendText(commandResult(std::string_view(rej).substr(0, pos), "rejected",
+                                     std::string_view(rej).substr(pos + 1)));
+      }
+    for(const auto& cmd : parsed.commands)
+      executeCommand(cmd);
+    return;
+    }
+
+  if(type == "dialog_line") {
+    const auto text = argString(frame, "text");
+    const auto npc  = argString(frame, "npc_id");
+    if(!text.empty())
+      Gothic::inst().onPrint(npc.empty() ? text : (npc + ": " + text));
+    return;
+    }
+
+  if(type == "error") {
+    Tempest::Log::i("[bridge] server error: ", frame);
+    return;
+    }
+  // ack и прочее молча игнорируем: это не событие мира.
+  }
+
+void tryConnect(int64_t now) {
+  auto& s = st();
+  if(now < s.nextConnectMs)
+    return;
+  s.nextConnectMs = now + kReconnectMs;
+  if(!s.ws.connect(s.host, s.port, "/ws", 400))
+    return;
+  s.helloDone = false;
+  Tempest::Log::i("[bridge] connected to ", s.addr);
+  }
+
+void sendHello() {
+  auto& s = st();
+  const auto world = s.worldName.empty() ? std::string("WORLD.ZEN") : s.worldName;
+  const auto hello = buildHello("gothic-ai-dev", "g1on2-engine", {world}, {"npc_say"});
+  s.ws.sendText(hello);
+  s.helloDone = true;
+  }
+
+} // namespace
+
+void bridgeInitFromCommandLine() {
+  auto& s = st();
+  const auto argv = argvUtf8();
+  for(size_t i = 1; i < argv.size(); ++i) {
+    if(argv[i] != "-bridge" || i + 1 >= argv.size())
+      continue;
+    const std::string& v = argv[i + 1];
+    const auto colon = v.rfind(':');
+    if(colon == std::string::npos) {
+      s.host = v;
+      } else {
+      s.host = v.substr(0, colon);
+      s.port = uint16_t(std::atoi(v.substr(colon + 1).c_str()));
+      }
+    s.addr   = s.host + ":" + std::to_string(s.port);
+    s.enabled = true;
+    Tempest::Log::i("[bridge] enabled, target=", s.addr);
+    }
+  }
+
+bool bridgeConnected() {
+  return st().ws.connected();
+  }
+
+std::string_view bridgeAddress() {
+  return st().addr;
+  }
+
+void bridgeOnWorldLoaded() {
+  auto& s = st();
+  if(!s.enabled)
+    return;
+  if(auto* w = Gothic::inst().world())
+    s.worldName = std::string(w->name());
+  // Соединение установится в ближайшем тике: здесь нельзя блокировать
+  // загрузку мира сетевым таймаутом.
+  s.nextConnectMs = 0;
+  if(s.ws.connected())
+    sendHello();
+  }
+
+void bridgeOnTick() {
+  auto& s = st();
+  if(!s.enabled)
+    return;
+
+  const int64_t now = nowMs();
+  if(!s.ws.connected()) {
+    tryConnect(now);
+    if(!s.ws.connected())
+      return;
+    }
+
+  if(!s.helloDone)
+    sendHello();
+
+  for(int i = 0; i < 8; ++i) {
+    std::string frame;
+    const auto r = s.ws.poll(frame, 0);
+    if(r != WebSocketClient::Result::Text)
+      break;
+    handleFrame(frame);
+    }
+
+  if(now - s.lastSnapshotMs < kSnapshotMs)
+    return;
+  s.lastSnapshotMs = now;
+
+  auto snap = buildWorldSnapshot();
+  if(snap.empty())
+    return;
+  // seq монотонный: режиссёр отбрасывает устаревшие снимки.
+  s.seq++;
+  const auto insertAt = snap.find("{\"type\":\"world_snapshot\"");
+  if(insertAt == 0) {
+    const auto pos = snap.find(',');
+    if(pos != std::string::npos)
+      snap.insert(pos + 1, "\"seq\":" + std::to_string(s.seq) + ",");
+    }
+  if(!s.eventSent) {
+    // Первое событие после снимка: без снимка режиссёр не знает NPC и
+    // отклоняет адресацию. Отсюда начинается «ход» — режиссёр отвечает
+    // пакетом команд.
+    s.eventSent = true;
+    std::string ev = "{\"type\":\"event\",\"kind\":\"session_started\",\"world_name\":\"";
+    ev += s.worldName;
+    ev += "\",\"text\":\"player entered the colony\"}";
+    s.ws.sendText(ev);
+    }
+
+  if(!s.ws.sendText(snap)) {
+    Tempest::Log::i("[bridge] send failed, reconnecting later");
+    s.ws.close();
+    s.nextConnectMs = now + kReconnectMs;
+    }
+  }
+
+} // namespace GothicAi
