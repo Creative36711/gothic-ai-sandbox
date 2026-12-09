@@ -104,6 +104,16 @@ jobs:
         shell: msys2 {0}
         run: .venv/Scripts/python.exe tools/engine_check.py compile --cc g++
 
+      # Проверка выше собирала только engine_probe/engine_json. Мост
+      # (bridge_game, bridge_net, gothic_ai_dev) — тот код, который реально
+      # едет в игру, и он до этого не компилировался ни разу.
+      - name: Файлы моста компилируются
+        shell: msys2 {0}
+        run: |
+          for f in bridge_game bridge_net gothic_ai_dev; do
+            .venv/Scripts/python.exe tools/engine_check.py compile --cc g++ --file "engine/integration/$f.cpp" || exit 1
+          done
+
   # Кириллица в путях и кодировки — типичный источник боли на Windows.
   encoding:
     runs-on: windows-latest

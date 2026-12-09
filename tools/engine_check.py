@@ -43,6 +43,12 @@ INTEGRATION = ROOT / "engine" / "integration"
 #                      (rapidjson в дереве движка старый и ругается на себя).
 STRICT_ANCHOR = INTEGRATION / "engine_probe.cpp"   # строгий: только заголовки движка
 JSON_ANCHOR = INTEGRATION / "engine_json.cpp"      # мягкий: рядом vendored rapidjson
+# Собственно мост: эти файлы копируются в common/ai/ и собираются в игру.
+BRIDGE_ANCHORS = (
+    INTEGRATION / "bridge_game.cpp",
+    INTEGRATION / "bridge_net.cpp",
+    INTEGRATION / "gothic_ai_dev.cpp",
+    )
 PIN = ROOT / "engine" / "upstream_pin.json"
 UPSTREAM_DIR = ROOT / "engine" / "upstream"
 
@@ -248,7 +254,11 @@ def cmd_compile(args: argparse.Namespace) -> int:
     if args.file:
         anchors: list = [pathlib.Path(args.file)]
     else:
-        anchors = [(STRICT_ANCHOR, True), (JSON_ANCHOR, False)]
+        # Мостовые файлы тоже строго: это наш код целиком, и до появления их
+        # в этом списке `bridge_game.cpp` не собирался нигде — CI был зелёным,
+        # а живая игра падала на компиляции.
+        anchors = [(STRICT_ANCHOR, True), (JSON_ANCHOR, False),
+                   *((f, True) for f in BRIDGE_ANCHORS)]
     gh_annotation("notice", "файлы: " + ", ".join(
         f"{a.name if isinstance(a, pathlib.Path) else a[0].name}"
         f"{'' if isinstance(a, pathlib.Path) else ('[strict]' if a[1] else '[soft]')}"
