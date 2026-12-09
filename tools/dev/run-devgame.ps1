@@ -15,6 +15,7 @@ param(
   [string]$World     = 'WORLD.ZEN',
   [string]$Teleport  = '',
   [int]   $DevSave   = 0,
+  [switch]$LoadQuick,
   [int]   $DevExit   = 0,
   [int]   $TimeoutSec = 240
 )
@@ -34,10 +35,11 @@ if(Test-Path $log) { Remove-Item $log -Force -ErrorAction SilentlyContinue }
 $argv = @(
   '-g', "`"$Game`"",
   "-game:`"$Game\System\Port.ini`"",
-  '-w', $World,
   '-window', '-nomenu',
   '-devready', "`"$ready`""
 )
+# -save q грузит save_slot_0.sav из CWD процесса — старт сразу после вступления
+if($LoadQuick) { $argv += @('-save','q') } else { $argv += @('-w',$World) }
 if($Teleport) { $argv += @('-devtp', $Teleport) }
 if($DevSave -gt 0) { $argv += @('-devsave', "$DevSave") }
 if($DevExit -gt 0) { $argv += @('-devexit', "$DevExit") }
