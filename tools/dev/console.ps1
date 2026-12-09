@@ -1,13 +1,13 @@
 # Инструменты быстрой итерации с игрой (Windows/PowerShell).
 #
 # Работает поверх уже запущенного окна Gothic2Notr.exe с ключом -devmode:
-#   F2  — консоль Marvin
-#   ввод — обычные клавиши (шлём VK-коды через keybd_event)
+#   F2  — консоль Marvin (не открывается во время диалога — сначала Esc)
+#   ввод — юникод-события keybd_event(KEYEVENTF_UNICODE)
 #
 # Пример:
 #   . C:\Users\Creative\gothic-ai-dev\dev\console.ps1
-#   Send-DevCommand 'goto waypoint OCC_GATE_OUTSIDE'
-#   Send-DevCommand 'cheat god'
+#   Invoke-DevTeleport 'OСС_GATE_OUTSIDE' -CloseDialog   # см. Invoke-DevTeleport
+#   Send-DevCommand 'cheat god' -CloseDialog
 #
 # Почему не SendKeys: он не доставляется в окно движка (проверено), а
 # keybd_event после BringWindowToTop/SetForegroundWindow — доставляется.
@@ -70,9 +70,15 @@ function Send-DevText {
 }
 
 function Send-DevCommand {
-  <# Открыть консоль Marvin (F2), набрать команду, нажать Enter. #>
-  param([string]$Command, [int]$OpenDelayMs = 400, [switch]$KeepOpen)
+  <# Открыть консоль Marvin (F2), набрать команду, нажать Enter.
+     Во время диалога F2 не открывает консоль — сначала закройте диалог
+     Esc (или -CloseDialog), иначе текст уйдёт в игру как хоткеи. #>
+  param([string]$Command, [int]$OpenDelayMs = 400, [switch]$KeepOpen, [switch]$CloseDialog)
   if (-not (Focus-Game)) { throw 'окно Gothic2Notr не найдено' }
+  if ($CloseDialog) {
+    [DevBridge]::Tap(0x1B); Start-Sleep -Milliseconds 600
+    [DevBridge]::Tap(0x1B); Start-Sleep -Milliseconds 600
+  }
   [DevBridge]::Tap(0x71)                       # F2 — консоль
   Start-Sleep -Milliseconds $OpenDelayMs
   Send-DevText $Command
