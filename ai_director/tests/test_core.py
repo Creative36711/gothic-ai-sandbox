@@ -154,6 +154,25 @@ class TestValidator(unittest.TestCase):
         self.assertFalse(r.ok)
         self.assertEqual(r.reason, "speech_has_markup")
 
+    def test_malformed_tool_arguments_are_rejected_not_crashed(self):
+        for args in ('[1, 2]', '{bad json', [1, 2]):
+            with self.subTest(args=args):
+                call = ToolCall.from_raw({"id": "bad", "function": {
+                    "name": "npc_say", "arguments": args}})
+                self.assertFalse(self.v.validate(call, world_name="WORLD.ZEN").ok)
+
+    def test_bool_and_nonfinite_numbers_are_not_valid_numeric_arguments(self):
+        for count in (True, False):
+            r = self.v.validate(ToolCall("bad", "transfer_item", {
+                "from_id": "PLAYER", "to_id": "NPC:2211", "item_code": "ITAROCK", "count": count}),
+                world_name="WORLD.ZEN")
+            self.assertEqual(r.reason, "type_error")
+        for value in (True, float("nan"), float("inf")):
+            r = self.v.validate(ToolCall("bad", "move_to_pos", {
+                "npc_id": "NPC:2211", "world_name": "WORLD.ZEN", "pos": [value, 0, 0]}),
+                world_name="WORLD.ZEN")
+            self.assertFalse(r.ok)
+
     def test_partial_batch(self):
         calls = [ToolCall("a", "npc_say", {"npc_id": "NPC:2211", "text": "Привет."}),
                  ToolCall("b", "npc_say", {"npc_id": "NPC:0000", "text": "Привет."})]
@@ -469,12 +488,14 @@ class TestBridge(unittest.TestCase):
             "name": "npc_say", "arguments": {"npc_id": "NPC:1", "text": "Стоять!"}}}])]
         self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN",
                           "npc_id": "NPC:1", "text": "пусти"})
-        kinds = {f["type"] for f in self.out}
-        self.assertIn("commands", kinds)
-        self.assertIn("dialog_line", kinds)
+        batch = next(f for f in self.out if f["type"] == "commands")
+        self.assertFalse(any(f["type"] == "dialog_line" for f in self.out))
+        self.bridge.feed({"type": "command_result", "cmd_id": batch["commands"][0]["cmd_id"],
+                          "status": "ok"})
+        self.assertTrue(any(f["type"] == "dialog_line" for f in self.out))
 
     def test_capabilities_filter_model_tools_and_block_unadvertised_calls(self):
-        self.bridge.feed({"type": "hello", "capabilities": ["npc_say"]})
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say"]})
         self.assertEqual(self.out[-1]["tools"], ["npc_say"])
         captured_tools = []
         original_complete = self.llm.complete
@@ -496,8 +517,8 @@ class TestBridge(unittest.TestCase):
         self.assertNotIn("CAP_TEST", self.store.flags("WORLD.ZEN"))
 
     def test_empty_capabilities_clear_previous_hello(self):
-        self.bridge.feed({"type": "hello", "capabilities": ["npc_say"]})
-        self.bridge.feed({"type": "hello", "capabilities": []})
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say"]})
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": []})
         self.assertEqual(self.out[-1]["tools"], [])
         self.assertEqual(self.store.get_setting("engine_capabilities"), "[]")
         self.llm.replies = [LlmReply(tool_calls=[{"id": "1", "function": {
@@ -505,6 +526,111 @@ class TestBridge(unittest.TestCase):
         self.out.clear()
         self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
         self.assertFalse(any(f["type"] in ("commands", "dialog_line") for f in self.out))
+
+    def test_results_are_idempotent_and_do_not_apply_rejected_commands(self):
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["set_world_flag", "npc_say"]})
+        calls = [
+            {"id": "1", "function": {"name": "set_world_flag", "arguments": {
+                "world_name": "WORLD.ZEN", "flag": "TEST_ACK", "value": True}}},
+            {"id": "2", "function": {"name": "npc_say", "arguments": {
+                "npc_id": "NPC:2211", "text": "Привет."}}},
+        ]
+        self.llm.replies = [LlmReply(tool_calls=calls)]
+        self.out.clear()
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
+        batch = next(f for f in self.out if f["type"] == "commands")
+        flag_id, speech_id = [c["cmd_id"] for c in batch["commands"]]
+        self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
+        self.assertEqual(self.store.recent_dialogues("NPC:2211"), [])
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
+        self.assertEqual(self.out[-1]["reason"], "pending_commands")
+        self.bridge.feed({"type": "command_result", "cmd_id": flag_id, "status": "rejected", "reason": "not_now"})
+        self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
+        self.bridge.feed({"type": "command_result", "cmd_id": speech_id, "status": "ok"})
+        self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
+        self.assertEqual(len([f for f in self.out if f["type"] == "dialog_line"]), 1)
+        self.bridge.feed({"type": "command_result", "cmd_id": speech_id, "status": "ok"})
+        self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
+        self.assertEqual(len([f for f in self.out if f["type"] == "dialog_line"]), 1)
+        self.bridge.feed({"type": "command_result", "cmd_id": flag_id, "status": "ok"})
+        self.assertEqual(self.out[-1]["reason"], "conflict_command_result")
+        self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
+        self.assertEqual(self.store.pending_commands("p1"), [])
+
+    def test_pending_survives_restart_and_is_scoped_to_profile(self):
+        command = {"cmd_id": "test-cmd", "tool": "set_world_flag", "args": {
+            "world_name": "WORLD.ZEN", "flag": "PERSISTED", "value": True}}
+        self.store.queue_commands("p1", "WORLD.ZEN", [command])
+        reopened = WorldStateStore(self.store.path)
+        try:
+            self.assertEqual(reopened.pending_commands("p1"), [command])
+            self.assertEqual(reopened.resolve_command("p2", "test-cmd", "ok")[0], "unknown")
+            self.assertIsNone(reopened.get_flag("WORLD.ZEN", "PERSISTED"))
+            self.assertEqual(reopened.resolve_command("p1", "test-cmd", "ok")[0], "applied")
+            self.assertIs(reopened.get_flag("WORLD.ZEN", "PERSISTED"), True)
+            self.assertEqual(reopened.resolve_command("p1", "test-cmd", "ok")[0], "duplicate")
+        finally:
+            reopened.close()
+
+    def test_concurrent_results_apply_only_once(self):
+        import threading
+        command = {"cmd_id": "concurrent", "tool": "npc_say", "args": {
+            "npc_id": "NPC:2211", "text": "Привет."}}
+        self.store.queue_commands("p1", "WORLD.ZEN", [command])
+        other = WorldStateStore(self.store.path)
+        barrier = threading.Barrier(2)
+        results = []
+        errors = []
+
+        def resolve(store):
+            try:
+                barrier.wait(timeout=5)
+                results.append(store.resolve_command("p1", "concurrent", "ok")[0])
+            except Exception as e:
+                errors.append(e)
+
+        threads = [threading.Thread(target=resolve, args=(s,)) for s in (self.store, other)]
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertFalse(any(t.is_alive() for t in threads))
+            self.assertEqual(errors, [])
+            self.assertCountEqual(results, ["applied", "duplicate"])
+            self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
+        finally:
+            other.close()
+
+    def test_transaction_failure_leaves_command_pending(self):
+        command = {"cmd_id": "bad-data", "tool": "set_world_flag", "args": {}}
+        self.store.queue_commands("p1", "WORLD.ZEN", [command])
+        with self.assertRaises(KeyError):
+            self.store.resolve_command("p1", "bad-data", "ok")
+        self.assertEqual(self.store.pending_commands("p1"), [command])
+        self.assertEqual(self.store.resolve_command("p1", "bad-data", "failed")[0], "applied")
+
+    def test_reconnect_reports_pending_without_unsafe_replay(self):
+        command = {"cmd_id": "recover-me", "tool": "npc_say", "args": {
+            "npc_id": "NPC:2211", "text": "Привет."}}
+        self.store.queue_commands("p1", "WORLD.ZEN", [command])
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say"]})
+        self.assertEqual(self.out[-1]["pending_cmd_ids"], ["recover-me"])
+        self.assertFalse(any(f["type"] == "commands" for f in self.out))
+        self.bridge.feed({"type": "command_result", "cmd_id": "recover-me", "status": "failed"})
+        self.assertEqual(self.store.pending_commands("p1"), [])
+        self.assertEqual(self.store.recent_dialogues("NPC:2211"), [])
+
+    def test_missing_profile_and_invalid_results_are_rejected(self):
+        self.bridge.feed({"type": "hello", "capabilities": ["npc_say"]})
+        self.assertEqual(self.out[-1]["reason"], "missing_profile_id")
+        self.bridge.feed({"type": "event", "kind": "player_line"})
+        self.assertEqual(self.out[-1]["reason"], "hello_required")
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": []})
+        self.bridge.feed({"type": "command_result", "cmd_id": "abc", "status": "maybe"})
+        self.assertEqual(self.out[-1]["reason"], "invalid_command_result")
+        self.bridge.feed({"type": "command_result", "cmd_id": "abc", "status": "ok"})
+        self.assertEqual(self.out[-1]["reason"], "unknown_command_result")
 
     def test_unknown_frame_is_survivable(self):
         self.bridge.feed({"type": "wat"})

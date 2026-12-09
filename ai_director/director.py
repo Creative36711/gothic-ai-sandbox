@@ -6,8 +6,8 @@
       → LLM с tools
       → разобрать tool_calls
       → провалидировать пакет (невалидные → отказы модели, один ретрай)
-      → применить к WorldState (флаги, отношения, память)
-      → вернуть Command[] для движка + реплики для экрана/TTS
+      → вернуть Command[] и предварительные реплики без изменения мира
+      → после command_result мост фиксирует подтверждённые эффекты
 """
 from __future__ import annotations
 
@@ -44,7 +44,8 @@ class TurnResult:
     error: str = ""
 
     def as_batch(self) -> dict[str, Any]:
-        return {"type": "commands", "cmd_batch_id": f"b-{len(self.commands)}",
+        from .models import new_id
+        return {"type": "commands", "cmd_batch_id": new_id("batch"),
                 "commands": [c.as_raw() for c in self.commands]}
 
 
@@ -140,7 +141,7 @@ class Director:
 
     # ------------------------------------------------------------------
     def _materialize(self, call: ToolCall, world_name: str) -> tuple[Command | None, dict[str, Any] | None]:
-        """Применяем побочные эффекты в базе и строим команду для движка."""
+        """Строим команду без изменения состояния: результат подтвердит движок."""
         tool, args = call.tool, dict(call.args)
         line = None
 
@@ -148,22 +149,13 @@ class Director:
             self.log.append(str(args.get("text", "")))
             return None, None
 
-        if tool == "set_attitude":
-            self.store.set_attitude(str(args["npc_id"]), str(args["value"]), world_name)
-        elif tool == "set_world_flag":
-            self.store.set_flag(str(args["world_name"]), str(args["flag"]), bool(args["value"]))
-        elif tool == "set_quest_state":
-            self.store.set_flag(world_name, f"quest:{args['quest_code']}", str(args["state"]))
-
         if tool == "npc_say":
             line = {"kind": "say", "npc_id": args["npc_id"], "text": args["text"],
                     "emotion": args.get("emotion_anim", "NEUTRAL")}
-            self.store.log_dialogue(str(args["npc_id"]), "npc", str(args["text"]), world_name)
         elif tool == "npc_whisper_or_shout":
             line = {"kind": "say", "npc_id": args["npc_id"], "text": args["text"],
                     "emotion": args.get("emotion_anim", "NEUTRAL"),
                     "radius": args.get("radius", 5)}
-            self.store.log_dialogue(str(args["npc_id"]), "npc", str(args["text"]), world_name)
         elif tool == "dialog_choice":
             line = {"kind": "choice", "npc_id": args["npc_id"],
                     "prompt": args.get("prompt", ""), "options": args.get("options", [])}

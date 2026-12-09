@@ -152,6 +152,7 @@ class Bridge:
         self.seq = 0
         # Возможности относятся к соединению, а не к общей базе/прошлой сессии.
         self.capabilities: set[str] = set()
+        self.profile_id = ""
         self.stats = {"frames_in": 0, "frames_out": 0, "events": 0, "turns": 0, "errors": 0}
 
     # ------------------------------------------------------------------
@@ -170,6 +171,8 @@ class Bridge:
             self._on_snapshot(frame)
         elif kind == "event":
             self._on_event(frame)
+        elif kind == "command_result":
+            self._on_command_result(frame)
         elif kind == "ack":
             return
         elif kind == "bye":
@@ -179,7 +182,14 @@ class Bridge:
 
     # ------------------------------------------------------------------
     def _on_hello(self, frame: dict[str, Any]) -> None:
-        self.store.set_setting("profile_id", str(frame.get("profile_id", "")))
+        profile_id = frame.get("profile_id")
+        if not isinstance(profile_id, str) or not profile_id.strip():
+            self.profile_id = ""
+            self.capabilities = set()
+            self._out({"type": "error", "reason": "missing_profile_id"})
+            return
+        self.profile_id = profile_id
+        self.store.set_setting("profile_id", profile_id)
         raw_caps = frame.get("capabilities")
         self.capabilities = {c for c in raw_caps if isinstance(c, str)} if isinstance(raw_caps, list) else set()
         self.store.set_setting("engine_capabilities", json.dumps(sorted(self.capabilities)))
@@ -188,7 +198,8 @@ class Bridge:
             self.store.set_setting("engine_worlds", json.dumps(sorted(worlds)))
         self._out({"type": "hello_ack", "protocol": "0.1",
                    "tools": [t["function"]["name"] for t in self.director.tools
-                             if t["function"]["name"] in self.capabilities]})
+                             if t["function"]["name"] in self.capabilities],
+                   "pending_cmd_ids": [c["cmd_id"] for c in self.store.pending_commands(profile_id)]})
 
     def _on_snapshot(self, frame: dict[str, Any]) -> None:
         snap = WorldSnapshot.from_raw(frame)
@@ -196,6 +207,12 @@ class Bridge:
         self._out({"type": "ack", "seq": snap.seq})
 
     def _on_event(self, frame: dict[str, Any]) -> None:
+        if not self.profile_id:
+            self._out({"type": "error", "reason": "hello_required"})
+            return
+        if self.store.pending_commands(self.profile_id):
+            self._out({"type": "error", "reason": "pending_commands"})
+            return
         ev = Event.from_raw(frame)
         world = str(frame.get("world_name") or self.store.active_world())
         self.store.log_event(ev, world_name=world)
@@ -214,15 +231,35 @@ class Bridge:
 
         self.stats["turns"] += 1
         if res.commands:
-            self._out(res.as_batch())
-        for ln in res.lines:
-            if ln["kind"] == "say":
-                self._out({"type": "dialog_line", "npc_id": ln["npc_id"], "text": ln["text"],
-                           "emotion": ln.get("emotion", "NEUTRAL"), "anim": "TALK"})
-            elif ln["kind"] == "choice":
-                self._out({"type": "dialog_choice", "npc_id": ln["npc_id"],
-                           "prompt": ln.get("prompt", ""), "options": ln.get("options", [])})
-        self.director.remember_turn(world, res.lines, ev)
+            batch = res.as_batch()
+            self.store.queue_commands(self.profile_id, world, batch["commands"])
+            self._out(batch)
+        # Событие произошло независимо от результата команд; реплики пока не факт.
+        self.director.remember_turn(world, [], ev)
+
+    def _on_command_result(self, frame: dict[str, Any]) -> None:
+        if not self.profile_id:
+            self._out({"type": "error", "reason": "hello_required"})
+            return
+        cmd_id, status = frame.get("cmd_id"), frame.get("status")
+        if not isinstance(cmd_id, str) or not cmd_id or status not in ("ok", "rejected", "failed"):
+            self._out({"type": "error", "reason": "invalid_command_result"})
+            return
+        result, command = self.store.resolve_command(
+            self.profile_id, cmd_id, status, str(frame.get("reason") or ""),
+            str(frame.get("detail") or ""))
+        if result in ("unknown", "conflict"):
+            self._out({"type": "error", "cmd_id": cmd_id, "reason": result + "_command_result"})
+        if result != "applied" or status != "ok" or command is None:
+            return
+        args, tool = command["args"], command["tool"]
+        if tool in ("npc_say", "npc_whisper_or_shout"):
+            self._out({"type": "dialog_line", "cmd_id": cmd_id, "npc_id": args["npc_id"],
+                       "text": args["text"], "emotion": args.get("emotion_anim", "NEUTRAL"),
+                       "anim": "TALK"})
+        elif tool == "dialog_choice":
+            self._out({"type": "dialog_choice", "cmd_id": cmd_id, "npc_id": args["npc_id"],
+                       "prompt": args.get("prompt", ""), "options": args.get("options", [])})
 
     # ------------------------------------------------------------------
     def _out(self, payload: dict[str, Any]) -> None:

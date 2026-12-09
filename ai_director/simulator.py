@@ -146,6 +146,14 @@ DEMO: list[tuple[str, dict[str, Any], list[LlmReply]]] = [
 ]
 
 
+def confirm_simulated_commands(store: WorldStateStore, world: str, commands) -> None:
+    """Мок считает каждую валидную команду исполненной, как command_result: ok."""
+    raw = [cmd.as_raw() for cmd in commands]
+    store.queue_commands("simulator", world, raw)
+    for command in raw:
+        store.resolve_command("simulator", command["cmd_id"], "ok")
+
+
 def run_demo(store: WorldStateStore, memory: Memory, client, out=sys.stdout) -> dict[str, Any]:
     director = Director(store, memory, client)
     tts = TtsEngine(cache_dir=pathlib.Path(".cache/tts"))
@@ -157,6 +165,7 @@ def run_demo(store: WorldStateStore, memory: Memory, client, out=sys.stdout) -> 
         ev = Event(kind=kind, payload=payload)
         store.log_event(ev, world_name="WORLD.ZEN")
         res = director.handle(slot="dialog", world_name="WORLD.ZEN", event=ev)
+        confirm_simulated_commands(store, "WORLD.ZEN", res.commands)
         director.remember_turn("WORLD.ZEN", res.lines, ev)
 
         print(f"\n=== событие: {kind} {json.dumps(payload, ensure_ascii=False)}", file=out)
@@ -205,6 +214,7 @@ def interactive(store: WorldStateStore, memory: Memory, client) -> None:
         ev = Event(kind="player_line", payload={"npc_id": "NPC:2211", "text": text, "display_name": "Диего"})
         store.log_event(ev, "WORLD.ZEN")
         res = director.handle(slot="dialog", world_name="WORLD.ZEN", event=ev)
+        confirm_simulated_commands(store, "WORLD.ZEN", res.commands)
         if res.error:
             print(f"! {res.error}")
         for ln in res.lines:

@@ -171,7 +171,9 @@ class ToolCall:
             try:
                 args = json.loads(args or "{}")
             except json.JSONDecodeError:
-                args = {}
+                args = {"__invalid_arguments__": args}
+        if not isinstance(args, dict):
+            args = {"__invalid_arguments__": args}
         return cls(
             call_id=str(raw.get("id") or new_id("c")),
             tool=str(fn.get("name", "")),
@@ -184,7 +186,7 @@ class Command:
     """Команда, готовая к отправке в движок."""
     tool: str
     args: dict[str, Any]
-    cmd_id: str = field(default_factory=lambda: new_id("cmd"))
+    cmd_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     delay_ms: int = 0
 
     def as_raw(self) -> dict[str, Any]:

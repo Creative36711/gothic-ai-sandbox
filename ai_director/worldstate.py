@@ -83,6 +83,20 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_recent ON events(ts DESC);
 
+-- Письмо в outbox фиксируется до отправки; результат и эффекты — одной транзакцией.
+CREATE TABLE IF NOT EXISTS command_outbox (
+  cmd_id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL,
+  world_name TEXT NOT NULL,
+  command_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reason TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL,
+  resolved_at REAL
+);
+CREATE INDEX IF NOT EXISTS command_outbox_pending ON command_outbox(profile_id, status, created_at);
+
 CREATE TABLE IF NOT EXISTS memories (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   npc_id     TEXT NOT NULL,
@@ -245,8 +259,6 @@ class WorldStateStore:
         w = (world_name or self.active_world()).upper()
         cur = self.db.execute(
             "UPDATE npcs SET attitude=? WHERE npc_id=? AND world_name=?", (value, npc_id, w))
-        if cur.rowcount == 0:
-            cur = self.db.execute("UPDATE npcs SET attitude=? WHERE npc_id=?", (value, npc_id))
         self.db.commit()
         if cur.rowcount and (s := self._snapshots.get(w)) and (n := s.npcs.get(npc_id)):
             n.attitude = value
@@ -324,6 +336,75 @@ class WorldStateStore:
     def recent_dialogues(self, npc_id: str, limit: int = 8) -> list[dict[str, Any]]:
         return [dict(r) for r in self.db.execute(
             "SELECT * FROM dialogues WHERE npc_id=? ORDER BY id DESC LIMIT ?", (npc_id, limit))]
+
+    # -- команды движка ----------------------------------------------------
+    def queue_commands(self, profile_id: str, world_name: str, commands: list[dict[str, Any]]) -> None:
+        """Сохранить весь пакет до отправки. cmd_id не переиспользуется."""
+        with self.db:
+            for command in commands:
+                self.db.execute(
+                    "INSERT INTO command_outbox(cmd_id, profile_id, world_name, command_json, created_at) "
+                    "VALUES(?,?,?,?,?)",
+                    (command["cmd_id"], profile_id, world_name.upper(),
+                     json.dumps(command, ensure_ascii=False), time.time()))
+
+    def pending_commands(self, profile_id: str) -> list[dict[str, Any]]:
+        return [json.loads(r["command_json"]) for r in self.db.execute(
+            "SELECT command_json FROM command_outbox WHERE profile_id=? AND status='pending' "
+            "ORDER BY rowid", (profile_id,))]
+
+    def resolve_command(self, profile_id: str, cmd_id: str, status: str,
+                        reason: str = "", detail: str = "") -> tuple[str, dict[str, Any] | None]:
+        """Первый результат фиксируется атомарно с локальными эффектами.
+
+        Возвращает applied / duplicate / conflict / unknown. Чужой профиль не
+        может подтвердить команду. Повтор не приводит к повторному эффекту.
+        """
+        if status not in {"ok", "rejected", "failed"}:
+            raise ValueError("invalid command status")
+        snapshot_update = None
+        with self.lock, self.db:
+            # SELECT не начинает транзакцию в sqlite3: берём write-lock до чтения,
+            # чтобы два процесса не подтвердили один cmd_id одновременно.
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute(
+                "SELECT * FROM command_outbox WHERE cmd_id=? AND profile_id=?",
+                (cmd_id, profile_id)).fetchone()
+            if row is None:
+                return "unknown", None
+            if row["status"] != "pending":
+                return ("duplicate" if row["status"] == status else "conflict"), None
+            cmd = json.loads(row["command_json"])
+            args = cmd["args"]
+            tool, world = cmd["tool"], row["world_name"]
+            if status == "ok":
+                if tool == "set_world_flag":
+                    target = str(args["world_name"]).upper()
+                    self.db.execute("INSERT OR REPLACE INTO flags(world_name,name,value) VALUES(?,?,?)",
+                                    (target, str(args["flag"]), json.dumps(args["value"], ensure_ascii=False)))
+                    snapshot_update = ("flag", target, str(args["flag"]), args["value"])
+                elif tool == "set_quest_state":
+                    name = f"quest:{args['quest_code']}"
+                    self.db.execute("INSERT OR REPLACE INTO flags(world_name,name,value) VALUES(?,?,?)",
+                                    (world, name, json.dumps(args["state"], ensure_ascii=False)))
+                    snapshot_update = ("flag", world, name, args["state"])
+                elif tool == "set_attitude" and args.get("target_id") == "PLAYER":
+                    self.db.execute("UPDATE npcs SET attitude=? WHERE npc_id=? AND world_name=?",
+                                    (args["value"], args["npc_id"], world))
+                    snapshot_update = ("attitude", world, args["npc_id"], args["value"])
+                elif tool in {"npc_say", "npc_whisper_or_shout"}:
+                    self.db.execute("INSERT INTO dialogues(world_name,npc_id,speaker,text,ts) VALUES(?,?,?,?,?)",
+                                    (world, str(args["npc_id"]), "npc", str(args["text"]), time.time()))
+            self.db.execute("UPDATE command_outbox SET status=?,reason=?,detail=?,resolved_at=? WHERE cmd_id=?",
+                            (status, reason, detail, time.time(), cmd_id))
+        if snapshot_update:
+            kind, world, key, value = snapshot_update
+            snap = self._snapshots.get(world)
+            if snap and kind == "flag":
+                snap.flags[key] = value
+            elif snap and kind == "attitude" and key in snap.npcs:
+                snap.npcs[key].attitude = value
+        return "applied", cmd
 
     # -- служебное ---------------------------------------------------------
     def _set_setting(self, k: str, v: str) -> None:

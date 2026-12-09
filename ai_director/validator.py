@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import math
 import pathlib
 from typing import Any
 
@@ -106,10 +107,11 @@ class Validator:
             typ = schema.get("type")
             if typ == "string" and not isinstance(val, str):
                 return ValidationResult(False, "type_error", f"{key}: ожидалась строка")
-            if typ == "integer" and not isinstance(val, int):
+            if typ == "integer" and (not isinstance(val, int) or isinstance(val, bool)):
                 return ValidationResult(False, "type_error", f"{key}: ожидалось целое")
-            if typ == "number" and not isinstance(val, (int, float)):
-                return ValidationResult(False, "type_error", f"{key}: ожидалось число")
+            if typ == "number" and (not isinstance(val, (int, float)) or isinstance(val, bool)
+                                    or not math.isfinite(val)):
+                return ValidationResult(False, "type_error", f"{key}: ожидалось конечное число")
             if typ == "boolean" and not isinstance(val, bool):
                 return ValidationResult(False, "type_error", f"{key}: ожидался bool")
             if typ == "array" and not isinstance(val, list):
@@ -259,7 +261,8 @@ class Validator:
 
     def _check_move_to_pos(self, call: ToolCall, world_name: str) -> ValidationResult:
         pos = call.args.get("pos") or []
-        if len(pos) != 3 or not all(isinstance(v, (int, float)) for v in pos):
+        if len(pos) != 3 or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                    and math.isfinite(v) for v in pos):
             return ValidationResult(False, "bad_pos", "pos должен быть [x,y,z]")
         snap = self.store.snapshot(str(call.args["world_name"]).upper())
         if snap and snap.player:

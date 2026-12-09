@@ -130,6 +130,10 @@ def main(argv: list[str] | None = None) -> int:
         if kind == "commands":
             for cmd in frame.get("commands", []):
                 print(f"  ← {cmd['tool']} {json.dumps(cmd['args'], ensure_ascii=False)[:100]}")
+                c.send({"type": "command_result", "cmd_id": cmd["cmd_id"], "status": "ok"})
+                if cmd["tool"] in ("npc_say", "npc_whisper_or_shout", "dialog_choice"):
+                    line = c.recv()
+                    print(f"  ← подтверждено: {line.get('type')} {line.get('text', '')}")
         elif kind == "dialog_line":
             print(f"  ← {frame.get('npc_id')}: {frame.get('text')}")
         else:
