@@ -81,6 +81,13 @@ class Validator:
             return struct
 
         fn = getattr(self, f"_check_{call.tool}", None)
+        # Кто говорит — проверяем до текста. Адресат-игрок отсекается по снимку,
+        # и делать это после разбора текста значит возвращать менее точную
+        # причину (`empty_speech`) вместо настоящей (`speaker_is_player`).
+        if call.tool in ("npc_say", "npc_whisper_or_shout", "npc_emote"):
+            r = self._check_not_player_speaker(call, world_name)
+            if not r.ok:
+                return r
         if call.tool in ("npc_say", "npc_whisper_or_shout", "npc_emote", "dialog_choice"):
             r = self._check_talk(call)
             if not r.ok:
@@ -167,11 +174,40 @@ class Validator:
                                         "ремарка в скобках: нужен чистый текст реплики")
         return ValidationResult(True)
 
+    def _check_not_player_speaker(self, call: ToolCall, world_name: str) -> ValidationResult:
+        """Реплика NPC не может исходить от героя.
+
+        Живой прогон 2026-12-09: настоящая модель (gpt-oss-20b через шлюз без
+        ключа) на событии `session_started` вызвала `npc_say NPC:0` — то есть
+        сказала реплику от лица игрока. Валидатор пропустил: `NPC:0` есть в
+        таблице npcs, жив, рядом с собой. Реплика ушла и растворилась.
+
+        Проверяем по факту: id текущего игрока приходит в снимке как
+        `player.npc_id` и хранится в `snap.player_id`. Если он совпал с
+        адресатом — это не «NPC заговорил», а модель перепутала роли.
+        """
+        npc_id = call.args.get("npc_id")
+        if not isinstance(npc_id, str):
+            return ValidationResult(True)
+        snap = self.store.snapshot(world_name)
+        if snap is None:
+            return ValidationResult(True)   # нечем проверить — не выдумываем ошибку
+        if npc_id in (snap.player_id, "PLAYER"):
+            return ValidationResult(False, "speaker_is_player",
+                                    f"{npc_id} — это игрок, а не собеседник")
+        return ValidationResult(True)
+
     def _check_npc_say(self, call: ToolCall, world_name: str) -> ValidationResult:
+        r = self._check_not_player_speaker(call, world_name)
+        if not r.ok:
+            return r
         r = self._check_targets_alive(call, world_name)
         return r if not r.ok else self._check_range(call.args["npc_id"], world_name, RANGE["npc_say"])
 
     def _check_npc_whisper_or_shout(self, call: ToolCall, world_name: str) -> ValidationResult:
+        r = self._check_not_player_speaker(call, world_name)
+        if not r.ok:
+            return r
         r = self._check_targets_alive(call, world_name)
         if not r.ok:
             return r
@@ -181,6 +217,9 @@ class Validator:
         return self._check_range(call.args["npc_id"], world_name, RANGE["npc_whisper_or_shout"])
 
     def _check_npc_emote(self, call: ToolCall, world_name: str) -> ValidationResult:
+        r = self._check_not_player_speaker(call, world_name)
+        if not r.ok:
+            return r
         r = self._check_targets_alive(call, world_name)
         return r if not r.ok else self._check_range(call.args["npc_id"], world_name, RANGE["npc_emote"])
 
