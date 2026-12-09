@@ -1,0 +1,96 @@
+# Быстрый цикл разработки в игре
+
+Цель: от «правка» до «увидел результат в игре» — минута, а не пять. Всё ниже
+проверено на ПК, а не взято из документации движка.
+
+## Копии игры
+
+| путь | что это |
+|---|---|
+| `C:\Games\Gothic II` | оригинал, **не трогаем** |
+| `C:\Users\Creative\gothic-ai-dev\g2-g1mod` | копия + польский порт G1 in G2 |
+| `C:\Users\Creative\gothic-ai-dev\g2-g1mod-ru` | то же + руссификатор и озвучка (`G1-G2-rus.zip`) |
+
+Русская версия — рабочая: журнал скриптов пишет «Стражник у ворот(829)»,
+«Вор(831)» вместо польских имён.
+
+## Запуск
+
+```
+Gothic2Notr.exe -g <копия> -game:<копия>\System\Port.ini -w WORLD.ZEN -devmode -window -nomenu
+```
+
+* `-w WORLD.ZEN` — сразу Долина. **Обязателен**: ключ `World` из `Port.ini`
+  движок не применяет и без `-w` стартует `newworld.zen` (башня Ксардаса).
+  Это известный дефект, см. `docs/STAGE2_PORT.md`.
+* `-devmode` — включает Marvin: консоль и отладочные клавиши.
+* `-nomenu` — без главного меню.
+
+Готовый скрипт: `C:\Users\Creative\gothic-ai-dev\run-dev.bat`.
+
+## Катсцены выключены совсем
+
+В `Gothic.ini` рядом с исполняемым файлом:
+
+```ini
+[GAME]
+scaleVideos=-1
+```
+
+`VideoWidget::pushVideo` при `scaleVideos<0` выходит сразу — ни интро, ни
+главы, ни финальных роликов. Это дешевле, чем вырезать `.bik` из `_work`
+(там же лежат ролики, которые движок может открыть при переходах).
+
+## Телепорт вместо ходьбы
+
+Консоль Marvin открывается **F2** и принимает команды:
+
+| команда | что делает |
+|---|---|
+| `goto waypoint <NAME>` | герой на вейпоинт WayNet (`OCC_GATE_OUTSIDE`, `CASTLE`, `PSI_START`, …) |
+| `goto pos <x> <y> <z>` | точные координаты |
+| `goto vob <class> <id>` | к объекту |
+| `cheat god` / `cheat full` / `kill` | режимы отладки |
+| `set time <h> <m>` | время суток |
+| `ztimer multiplyer <f>` | ускорение игрового времени |
+| `toggle frame` | счётчик кадров |
+| `p %v` | значение скриптовой переменной |
+
+Имена вейпоинтов лежат в репозитории: `worlds/valley_of_mines/waypoints.json`
+(2784 точки) и полная топология — `worlds/valley_of_mines/waynet.txt.gz`.
+
+## Отправка команд из релея
+
+`tools/dev/console.ps1` (копия на ПК — `C:\Users\Creative\gothic-ai-dev\dev\console.ps1`):
+
+```powershell
+. C:\Users\Creative\gothic-ai-dev\dev\console.ps1
+Invoke-DevTeleport 'OCC_GATE_OUTSIDE'     # goto waypoint
+Invoke-DevPos 1234.5 0 5678.9              # goto pos
+Send-DevCommand 'cheat god'
+```
+
+Как это работает: `ShowWindow(SW_RESTORE)` → `BringWindowToTop` +
+`SetForegroundWindow` → `F2` → посимвольный ввод (`VkKeyScan` + `keybd_event`,
+с шифтом для заглавных) → `Enter` → `F2` (закрыть консоль). `SendKeys` для
+движка не годится — проверено, клавиши не доходят.
+
+Ограничения: ввод зависит от активной раскладки (нужна английская), команды —
+только ASCII.
+
+## Скриншоты
+
+`PrintWindow(hwnd, hdc, 2)` в `System.Drawing.Bitmap`, затем
+`ShowWindow(hwnd, 6)` — свернуть. Свёрнутое окно даёт чёрный кадр, поэтому
+перед съёмкой обязателен `ShowWindow(hwnd, 9)`.
+
+## Что ещё стоит добавить в движок (после патча моста)
+
+1. `-devtp <waypoint>` и `-devpos x y z` — телепорт на старте без клавиатуры и
+   без зависимости от раскладки.
+2. `-devskipdialogs` — автопрокрутка диалогов (сейчас помогает только Enter).
+3. `-devtime <h:m>` — сразу нужное время суток, чтобы не ждать смены распорядков.
+4. Команды протокола `teleport_hero`, `set_game_time` — те же действия, но из
+   режиссёра, без консоли.
+5. `-devlog <path>` — журнал только наших событий (фокус NPC, реплики, команды)
+   вместо 1,3 МБ zspy-шума.

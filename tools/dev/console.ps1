@@ -1,0 +1,92 @@
+# Инструменты быстрой итерации с игрой (Windows/PowerShell).
+#
+# Работает поверх уже запущенного окна Gothic2Notr.exe с ключом -devmode:
+#   F2  — консоль Marvin
+#   ввод — обычные клавиши (шлём VK-коды через keybd_event)
+#
+# Пример:
+#   . C:\Users\Creative\gothic-ai-dev\dev\console.ps1
+#   Send-DevCommand 'goto waypoint OCC_GATE_OUTSIDE'
+#   Send-DevCommand 'cheat god'
+#
+# Почему не SendKeys: он не доставляется в окно движка (проверено), а
+# keybd_event после BringWindowToTop/SetForegroundWindow — доставляется.
+
+Add-Type -AssemblyName System.Windows.Forms
+
+if (-not ('DevBridge' -as [type])) {
+  Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class DevBridge {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+  [DllImport("user32.dll")] public static extern short VkKeyScan(char ch);
+  public static void Tap(byte vk) { keybd_event(vk,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(40); keybd_event(vk,0,2,IntPtr.Zero); }
+  public static void TapShifted(byte vk, bool shift) {
+    if (shift) keybd_event(0x10,0,0,IntPtr.Zero);
+    keybd_event(vk,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(30); keybd_event(vk,0,2,IntPtr.Zero);
+    if (shift) keybd_event(0x10,0,2,IntPtr.Zero);
+  }
+}
+"@
+}
+
+function Get-GameWindow {
+  $p = Get-Process -Name Gothic2Notr -ErrorAction SilentlyContinue
+  if (-not $p) { return [IntPtr]::Zero }
+  $p.Refresh()
+  return [IntPtr]$p.MainWindowHandle
+}
+
+function Focus-Game {
+  param([IntPtr]$Hwnd = (Get-GameWindow))
+  if ($Hwnd -eq [IntPtr]::Zero) { return $false }
+  [void][DevBridge]::ShowWindow($Hwnd, 9)
+  Start-Sleep -Milliseconds 350
+  # «холостой» Alt снимает залипание фокуса в оконном режиме
+  [DevBridge]::keybd_event(0x12,0,0,[IntPtr]::Zero); [DevBridge]::keybd_event(0x12,0,2,[IntPtr]::Zero)
+  [void][DevBridge]::BringWindowToTop($Hwnd)
+  [void][DevBridge]::SetForegroundWindow($Hwnd)
+  Start-Sleep -Milliseconds 250
+  return $true
+}
+
+function Send-DevText {
+  param([string]$Text)
+  foreach ($ch in $Text.ToCharArray()) {
+    if ($ch -eq ' ') { [DevBridge]::Tap(0x20); continue }
+    $vks = [DevBridge]::VkKeyScan($ch)
+    if ($vks -lt 0) { throw "нет VK-кода для символа '$ch'" }
+    $vk    = [byte]($vks -band 0xFF)
+    $shift = (($vks -shr 8) -band 1) -ne 0
+    [DevBridge]::TapShifted($vk, $shift)
+    Start-Sleep -Milliseconds 25
+  }
+}
+
+function Send-DevCommand {
+  <# Открыть консоль Marvin (F2), набрать команду, нажать Enter. #>
+  param([string]$Command, [int]$OpenDelayMs = 400, [switch]$KeepOpen)
+  if (-not (Focus-Game)) { throw 'окно Gothic2Notr не найдено' }
+  [DevBridge]::Tap(0x71)                       # F2 — консоль
+  Start-Sleep -Milliseconds $OpenDelayMs
+  Send-DevText $Command
+  Start-Sleep -Milliseconds 120
+  [DevBridge]::Tap(0x0D)                       # Enter
+  Start-Sleep -Milliseconds 150
+  if (-not $KeepOpen) { [DevBridge]::Tap(0x71) }
+}
+
+function Invoke-DevTeleport {
+  <# Телепорт героя на вейпоинт (имя как в WayNet, например OCC_GATE_OUTSIDE). #>
+  param([string]$Waypoint)
+  Send-DevCommand "goto waypoint $Waypoint"
+}
+
+function Invoke-DevPos {
+  param([double]$X, [double]$Y, [double]$Z)
+  Send-DevCommand ("goto pos {0} {1} {2}" -f $X, $Y, $Z)
+}
