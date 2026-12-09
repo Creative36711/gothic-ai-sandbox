@@ -22,6 +22,7 @@
 | `python` 3.12 | есть |
 | `node` | есть |
 | `cmake`, `ninja` | есть внутри VS BuildTools (`...\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\{CMake\bin\cmake.exe,Ninja\ninja.exe}`), в обычном PATH их нет |
+| Windows | 10 Pro **build 18362 (1903)**, `d3d12.dll` 10.0.18362.267, без `D3D12Core.dll` |
 | Vulkan SDK 1.4.357.0 | **есть** (2026-12-09): `C:\Users\Creative\gothic-ai-dev\VulkanSDK\1.4.357.0\x86_64`, `glslangValidator` 11:16.4.0 |
 | `ffmpeg`/`ffprobe` | нет — нужны для замера длительности TTS (сейчас проверка опциональна) |
 
@@ -109,6 +110,12 @@ C:\Users\Creative\Downloads\Gothic\
    `Get-CimInstance Win32_Process` в шаге `ps` повесил мост на несколько минут,
    задача осталась в статусе `claimed`. Вывод простых проверок — только .NET и
    `Test-Path`.
+7. **Скриншоты и файлы с ПК — только в папку Drive `Arena → relay-shots`**
+   (id `13XDbc2WBGzXqn4bak_AQf-UfObBHw_aT`); в корень диска не кладём. Сессию
+   загрузки создавать с этим `parent_id`.
+8. **Окно игры не держим на переднем плане.** Схема: вывести окно вперёд →
+   `PrintWindow` → сразу свернуть (`ShowWindow(hwnd, 6)`) и, если игра больше
+   не нужна, закрыть процесс. Иначе оно закрывает пользователю чат Arena.
 7. **GUI-процессы нельзя запускать так, чтобы они наследовали потоки моста.**
    Проверено 2026-12-09: `exec` с `cmd /c game.bat` и таймаутом убивает только
    `cmd`, а игра наследует pipe вывода, `ReadToEndAsync` не завершается и мост
