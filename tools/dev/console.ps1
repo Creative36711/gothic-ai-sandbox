@@ -6,7 +6,7 @@
 #
 # Пример:
 #   . C:\Users\Creative\gothic-ai-dev\dev\console.ps1
-#   Invoke-DevTeleport 'OСС_GATE_OUTSIDE' -CloseDialog   # см. Invoke-DevTeleport
+#   Invoke-DevTeleport 'OCC_GATE_OUTSIDE' -CloseDialog   # см. Invoke-DevTeleport
 #   Send-DevCommand 'cheat god' -CloseDialog
 #
 # Почему не SendKeys: он не доставляется в окно движка (проверено), а
