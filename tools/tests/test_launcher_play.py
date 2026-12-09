@@ -113,3 +113,61 @@ class KeySetSwitchesProvider(unittest.TestCase):
                          "ключ лёг под openrouter, а конфиг остался на proxyapi")
         self.assertEqual(launcher.load_keys()["llm"]["openrouter"],
                          "sk-or-v1-testtesttest")
+
+
+class KeylessProviders(unittest.TestCase):
+    """Шлюзы без ключа: probe не должен отсекать их проверкой «нет ключа».
+
+    Ключевая мысль: «нет ключа» — правда про конфиг и ложь про возможность
+    позвать модель. Если такая проверка стоит на входе, бесплатный провайдер
+    недостижим, сколько бы он ни работал.
+    """
+
+    def test_keyless_registry_matches_providers(self) -> None:
+        from ai_director.presets import DEFAULT_PROVIDERS
+        for pid in launcher.KEYLESS_PROVIDERS:
+            self.assertIn(pid, DEFAULT_PROVIDERS,
+                          f"{pid} нет в DEFAULT_PROVIDERS — probe упадёт на base_url")
+
+    def test_keyless_have_base_url(self) -> None:
+        """У каждого провайдера без ключа должен быть адрес.
+
+        `local` тоже без ключа и живёт по http://127.0.0.1 — он не публичный
+        шлюз, и требовать от него https бессмысленно. Важен не протокол, а
+        что base_url задан: с пустым адресом probe уйдёт в никуда.
+        """
+        from ai_director.presets import DEFAULT_PROVIDERS
+        for pid in launcher.KEYLESS_PROVIDERS:
+            self.assertTrue(DEFAULT_PROVIDERS[pid].base_url,
+                            f"у {pid} нет base_url")
+
+    def test_preset_anonym_models_exist(self) -> None:
+        from ai_director.presets import DEFAULT_PRESETS
+        for name in ("anonym", "anonym_slow"):
+            self.assertIn(name, DEFAULT_PRESETS)
+            self.assertEqual(DEFAULT_PRESETS[name].price_10h, 0)
+
+
+class PresetSwitchesProvider(unittest.TestCase):
+    """Пресет должен переключать и провайдера, иначе он врёт про себя.
+
+    `preset anonym` задаёт модели OVH, но пока provider.id оставался proxyapi,
+    запрос уходил не туда, и «бесплатный шлюз не работает» было неверным
+    выводом из верного наблюдения.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_cfg = launcher.CONFIG
+        launcher.CONFIG = base / "config.json"
+        self.addCleanup(lambda: setattr(launcher, "CONFIG", self._old_cfg))
+
+    def test_anonym_presets_select_their_provider(self) -> None:
+        from ai_director.presets import DEFAULT_PRESETS
+        for name, want in (("anonym", "ovh"), ("anonym_slow", "pollinations")):
+            with self.subTest(preset=name):
+                launcher.main(["preset", name])
+                self.assertEqual(launcher.load_config()["provider"]["id"], want)
+                self.assertEqual(DEFAULT_PRESETS[name].provider, want)

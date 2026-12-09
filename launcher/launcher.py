@@ -29,6 +29,11 @@ from ai_director.presets import DEFAULT_PRESETS, DEFAULT_PROVIDERS  # noqa: E402
 
 CONFIG = pathlib.Path(__file__).with_name("config.json")
 
+# Провайдеры без ключа берём из ai_director.presets — один источник правды,
+# иначе launcher пускает, а ChatClient отказывается, и это выглядит как
+# «шлюз не работает».
+from ai_director.presets import KEYLESS_PROVIDERS  # noqa: E402,F811
+
 
 def _secrets_path() -> pathlib.Path:
     if os.name == "nt":
@@ -211,7 +216,12 @@ def cmd_preset(args: argparse.Namespace) -> int:
     cfg["preset"] = args.name
     save_config(cfg)
     p = DEFAULT_PRESETS[args.name]
+    if p.provider:
+        cfg.setdefault("provider", {})["id"] = p.provider
+        save_config(cfg)
     print(f"пресет: {p.name} (~{p.price_10h} ₽ / 10 ч), озвучка: {p.tts_policy}")
+    if p.provider:
+        print(f"  провайдер    {p.provider}")
     for slot, model in p.models.items():
         print(f"  {slot:<9} {model}")
     return 0
@@ -226,8 +236,14 @@ def cmd_probe(args: argparse.Namespace) -> int:
     provider_id = cfg.get("provider", {}).get("id", "proxyapi")
     cfg.setdefault("provider", {})["api_key"] = keys.get("llm", {}).get(provider_id, "")
     routing = load_routing(cfg)
-    if not routing.provider.api_key:
-        print("нет ключа LLM — сначала `key set --provider <id>`")
+    # Шлюзы без ключа существуют, и их нельзя отсекать этой проверкой: иначе
+    # «нет ключа» — правда про конфиг и ложь про возможность позвать модель.
+    # именно `in`, а не `.get()`: у шлюзов без ключа значение — пустая
+    # строка, и она ложна. На этом легко молча вернуть запрет на ровно то,
+    # что хотел разрешить.
+    if not routing.provider.api_key and routing.provider.id not in KEYLESS_PROVIDERS:
+        print(f"нет ключа LLM для {routing.provider.id} — `key set --provider <id>` "
+              f"или пресет без ключа: {', '.join(KEYLESS_PROVIDERS)}")
         return 1
     # Живой список моделей лучше любого хардкода: бесплатные id на OpenRouter
     # меняются каждые несколько недель, и «модель не найдена» — самая частая
@@ -236,12 +252,29 @@ def cmd_probe(args: argparse.Namespace) -> int:
     model = args.model or (candidates[0] if candidates else routing.model_for("crowd"))
     if not args.model and candidates:
         print(f"свободные модели у провайдера: {', '.join(candidates[:5])}")
-    print(f"проверяю ключ на модели {model}")
-    client = ChatClient(routing.provider, model, timeout=30, max_retries=0)
-    reply = client.complete([{"role": "user", "content": "ответь одним словом: жив"}], max_tokens=8)
-    if reply.ok:
-        print(f"ключ работает ({routing.provider.id}, {model}); usage={reply.usage.as_dict()}")
+    print(f"проверяю модель {model} у {routing.provider.id}")
+    client = ChatClient(routing.provider, model, timeout=90, max_retries=1)
+    # Проверяем не «жив ли ключ», а то, что нужно игре: вернёт ли модель вызов
+    # инструмента. Модель без tool calling отвечает связно и бесполезна — она
+    # не может сказать реплику, и это выяснится только в игре, если не здесь.
+    probe_tools = [{"type": "function", "function": {
+        "name": "npc_say", "description": "Сказать реплику от лица NPC",
+        "parameters": {"type": "object",
+                       "properties": {"npc_id": {"type": "string"}, "text": {"type": "string"}},
+                       "required": ["npc_id", "text"]}}}]
+    reply = client.complete(
+        [{"role": "system", "content": "Ты режиссёр в Gothic. Собеседник: Стражник, id NPC:3."},
+         {"role": "user", "content": "Стражник смотрит на тебя. Ответь репликой через npc_say."}],
+        tools=probe_tools, max_tokens=200)
+    if reply.ok and reply.tool_calls:
+        call = reply.tool_calls[0]
+        print(f"OK: {routing.provider.id} / {model} вызывает инструменты "
+              f"({call.get('function', {}).get('name')}); usage={reply.usage.as_dict()}")
         return 0
+    if reply.ok:
+        print(f"модель отвечает, но БЕЗ tool_calls — в игре будет молчать")
+        print(f"  ответ: {reply.text[:120]!r}")
+        return 1
     print(f"ошибка: {reply.error}")
     return 1
 
