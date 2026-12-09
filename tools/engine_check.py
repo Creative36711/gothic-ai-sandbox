@@ -220,13 +220,17 @@ def _flags_for(family: str, strict: bool = True) -> list[str]:
               "-Wno-unused-parameter"]
     if strict:
         common.append("-Werror")
+    # -isystem не всегда спасает: предупреждения из ШАБЛОНОВ vendored-библиотек
+    # приписываются включающему файлу и валят наш -Werror. Проверено: MinGW
+    # внутри MSYS2 — это на самом деле clang, и он ругался на rapidjson
+    # (-Wtemplate-body) в bridge_game.cpp. Поэтому набор глушителей ставим
+    # всегда, независимо от строгости: наш код ловят ошибки, а не чужой шум.
+    vendored = ["-Wno-unknown-warning-option", "-Wno-deprecated-declarations",
+                "-Wno-template-body", "-Wno-c++11-extensions", "-Wno-class-memaccess"]
     if family == "clang":
-        # -isystem у clang не глушит предупреждения из шаблонов vendored
-        # библиотек, поэтому старые версии rapidjson/Tempest ругаются на себе же.
-        return [*common, "-Wno-unknown-warning-option", "-Wno-deprecated-declarations",
-                "-Wno-template-body"]
+        return [*common, *vendored]
     if family == "gcc":
-        return [*common, "-Wno-class-memaccess"]
+        return [*common, *vendored]
     # неизвестный компилятор: не тащим ничьи специфичные флаги
     return [*common, "-Wno-unknown-warning-option"]
 
