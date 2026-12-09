@@ -71,3 +71,45 @@ class TestKeyFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class KeySetSwitchesProvider(unittest.TestCase):
+    """`key set` должен переключать провайдера, а не только класть ключ.
+
+    Реальный баг: ключ сохранялся под `openrouter`, а `provider.id` в конфиге
+    оставался `proxyapi`. Дальше `probe` читал конфиг, искал ключ у proxyapi и
+    отвечал «нет ключа LLM» — сразу после «сохранено». Сообщение было правдой
+    про конфиг и ложью про происходящее, и потратить на это можно сколько
+    угодно времени.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_cfg = launcher.CONFIG
+        self._old_secrets = launcher._secrets_path
+        launcher.CONFIG = base / "config.json"
+        launcher._secrets_path = lambda: base / "secrets.json"
+        self.addCleanup(self._restore)
+
+    def _restore(self) -> None:
+        launcher.CONFIG = self._old_cfg
+        launcher._secrets_path = self._old_secrets
+
+    def test_llm_key_switches_provider_id(self) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
+                                         encoding="utf-8") as f:
+            f.write("sk-or-v1-testtesttest\n")
+            path = f.name
+        self.addCleanup(lambda: pathlib.Path(path).unlink(missing_ok=True))
+
+        rc = launcher.main(["key", "set", "--provider", "openrouter",
+                            "--from-file", path])
+        self.assertEqual(rc, 0)
+
+        cfg = launcher.load_config()
+        self.assertEqual(cfg["provider"]["id"], "openrouter",
+                         "ключ лёг под openrouter, а конфиг остался на proxyapi")
+        self.assertEqual(launcher.load_keys()["llm"]["openrouter"],
+                         "sk-or-v1-testtesttest")

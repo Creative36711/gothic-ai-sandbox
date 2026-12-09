@@ -187,8 +187,19 @@ def cmd_key_set(args: argparse.Namespace) -> int:
             return 1
         key = input("ключ: ").strip()
     path = save_key(args.kind, args.provider, key)
+    # Ключ кладём под провайдера, но пока не переключим конфиг, `probe`/`play`
+    # читают provider.id оттуда и ищут ключ не у того провайдера — получается
+    # «нет ключа LLM» сразу после «сохранено». Ставим ключ = переключаем.
+    if args.kind == "llm":
+        cfg = load_config()
+        cfg.setdefault("provider", {})["id"] = args.provider
+        if args.base_url:
+            cfg["provider"]["base_url"] = args.base_url
+        save_config(cfg)
     # В выводе — только отпечаток: ключ не должен попадать в логи и скриншоты.
     print(f"сохранено в {path} (ключ …{key[-4:]}, {len(key)} симв.)")
+    if args.kind == "llm":
+        print(f"провайдер LLM переключён на {args.provider}")
     return 0
 
 
