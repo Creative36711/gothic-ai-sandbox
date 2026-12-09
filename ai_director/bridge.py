@@ -40,6 +40,7 @@ SLOT_FOR_EVENT = {
     "npc_focus": "dialog",
     "dialog_open": "dialog",
     "player_line": "dialog",
+    "player_say": "dialog",
     "trade_open": "dialog",
     "theft": "director",
     "damage": "director",
@@ -272,6 +273,14 @@ class Bridge:
         elif tool == "dialog_choice":
             self._out({"type": "dialog_choice", "cmd_id": cmd_id, "npc_id": args["npc_id"],
                        "prompt": args.get("prompt", ""), "options": args.get("options", [])})
+        elif tool == "ask_player":
+            # Игра открыла человеку поле ввода и ждёт Enter. Отмечаем это в
+            # состоянии: пока ждём, режиссёру нельзя слать новый ход, иначе
+            # `npc_say` прилетит в открытое поле и потеряется.
+            self._out({"type": "awaiting_player", "cmd_id": cmd_id,
+                       "npc_id": args.get("npc_id", ""),
+                       "hint": args.get("hint", "")})
+            self._awaiting_player = True
 
     # ------------------------------------------------------------------
     def _voice(self, npc_id: str, text: str, emotion: str) -> dict[str, Any]:

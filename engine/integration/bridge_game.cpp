@@ -13,6 +13,7 @@
 #include <Tempest/SoundEffect>
 
 #include "bridge_net.h"
+#include "player_input.h"
 #include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
 
 #include "gothic.h"
@@ -65,6 +66,7 @@ struct State {
   // каждый кадр: режиссёр должен получать одно `dialog_open` на диалог.
   int32_t     eventSeq = 0;        // счётчик id событий (не путать со снимками)
   bool        dialogBound = false; // подписка на onDialogPipe уже сделана
+  PlayerInput playerInput;         // поле ввода реплики игрока (шаг ③)
   std::string dialogNpc;           // "NPC:<id>" открытого диалога ("" — нет)
   std::string lastSayId;           // кому адресован последний npc_say
   std::string lastSayText;         // его текст — нужен, если озвучка придёт позже
@@ -274,9 +276,15 @@ void executeSay(const Command& cmd) {
   st().ws.sendText(commandResult(cmd.cmdId, "ok"));
   }
 
+void executeAskPlayer(const Command& cmd);
+
 void executeCommand(const Command& cmd) {
   if(cmd.tool == "npc_say") {
     executeSay(cmd);
+    return;
+    }
+  if(cmd.tool == "ask_player") {
+    executeAskPlayer(cmd);
     return;
     }
   Tempest::Log::i("[bridge] rejected tool ", cmd.tool);
@@ -374,7 +382,8 @@ void tryConnect(int64_t now) {
 void sendHello() {
   auto& s = st();
   const auto world = s.worldName.empty() ? std::string("WORLD.ZEN") : s.worldName;
-  const auto hello = buildHello("gothic-ai-dev", "g1on2-engine", {world}, {"npc_say"});
+  const auto hello = buildHello("gothic-ai-dev", "g1on2-engine", {world},
+                               {"npc_say", "ask_player"});
   s.ws.sendText(hello);
   s.helloDone = true;
   }
@@ -424,6 +433,81 @@ auto eventFrame(std::string_view kind, std::string_view npcId, std::string_view 
     }
   out += "}";
   return out;
+  }
+
+// Открыть поле ввода реплики игрока (шаг ③).
+//
+// Игрок говорит сам, а не выбирает из скриптовых вариантов. Пока окно открыто,
+// мир стоит — это пауза по замыслу, а не зависание.
+// Реплику игрока пишет человек, а не модель: он может ввести кавычку или
+// обратную косую. Без экранирования такой текст порвал бы кадр, и мост замолчал
+// бы на середине диалога.
+std::string jsonEscape(std::string_view in) {
+  std::string out;
+  out.reserve(in.size()+8);
+  for(unsigned char ch : in) {
+    switch(ch) {
+      case '"':  out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n";  break;
+      case '\r': out += "\\r";  break;
+      case '\t': out += "\\t";  break;
+      default:
+        if(ch < 0x20) {
+          char buf[8] = {};
+          std::snprintf(buf, sizeof(buf), "\\u%04x", ch);
+          out += buf;
+          } else {
+          out += char(ch);
+          }
+      }
+    }
+  return out;
+  }
+
+// Поле ввода реплики игрока (шаг ③).
+//
+// Открывается по команде режиссёра `ask_player`, а не по горячей клавише:
+// реплика должна встать в тот же ход, что и `npc_say`, иначе диалог рассыпается
+// на «сначала NPC сказал, потом игрок вспомнил, что хотел ответить».
+//
+// Пока поле открыто, мир стоит: крутится только цикл событий Tempest. Это пауза
+// по замыслу — человек набирает текст, а не бежит по колонии.
+void executeAskPlayer(const Command& cmd) {
+  auto& s = st();
+  if(s.playerInput.isOpen()) {
+    s.ws.sendText(commandResult(cmd.cmdId, "rejected", "input_already_open"));
+    return;
+    }
+
+  // Кому адресована реплика: открытый диалог, иначе тот, на кого смотрят.
+  const std::string npc = s.dialogNpc.empty() ? s.focusNpc : s.dialogNpc;
+  std::string prompt = "Сказать";
+  if(!npc.empty()) {
+    const auto name = speakerName(npc);
+    if(!name.empty())
+      prompt += " (" + name + ")";
+    }
+  prompt += ":";
+
+  s.playerInput.open(prompt);
+  const bool submitted = s.playerInput.pump();
+  const std::string text = s.playerInput.text();
+  if(!submitted || text.empty()) {
+    Tempest::Log::i("[bridge] player_say отменён");
+    s.ws.sendText(commandResult(cmd.cmdId, "cancelled", "player_cancelled"));
+    return;
+    }
+
+  std::string extra = "\"text\":\"" + jsonEscape(text) + "\"";
+  if(!npc.empty())
+    extra += ",\"npc_id\":\"" + jsonEscape(npc) + "\"";
+  // Порядок строгий: сначала результат `ask_player`, потом событие. Мост
+  // отклоняет события, пока у него висят неподтверждённые команды, так что
+  // «событие, потом результат» потеряло бы первую же реплику игрока.
+  s.ws.sendText(commandResult(cmd.cmdId, "ok"));
+  Tempest::Log::i("[bridge] event player_say ", npc, " <- ", text);
+  s.ws.sendText(eventFrame("player_say", npc, s.worldName, extra));
   }
 
 // Висит на `Gothic::onDialogPipe`. Сигнал даёт и игрока, и собеседника, то есть

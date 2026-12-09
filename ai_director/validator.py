@@ -42,7 +42,7 @@ NEEDS_ALIVE = {
     "npc_say", "npc_whisper_or_shout", "npc_emote", "dialog_choice",
     "transfer_item", "open_trade_window", "equip_item", "start_combat",
     "stop_combat", "flee_from", "follow_target", "move_to_waypoint",
-    "move_to_pos", "change_routine", "play_anim",
+    "move_to_pos", "change_routine", "play_anim", "ask_player",
 }
 
 ATTITUDES = {"FRIEND", "NEUTRAL", "HOSTILE", "FEAR"}

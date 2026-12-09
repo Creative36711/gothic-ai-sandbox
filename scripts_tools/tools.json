@@ -47,6 +47,31 @@
     {
       "type": "function",
       "x-group": "communication",
+      "x-writes-world": false,
+      "function": {
+        "name": "ask_player",
+        "description": "Открыть игроку поле ввода реплики. Игра ставится на паузу, пока человек печатает; его ответ придёт событием player_say. Зови после реплики NPC, когда ход за игроком.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "npc_id": {
+              "type": "string",
+              "description": "С кем говорит игрок: npc_id из world_snapshot"
+            },
+            "hint": {
+              "type": "string",
+              "description": "Короткая подсказка над полем ввода (необязательно)"
+            }
+          },
+          "required": [
+            "npc_id"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "x-group": "communication",
       "x-writes-world": true,
       "function": {
         "name": "npc_whisper_or_shout",
