@@ -7,7 +7,12 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+// Ссылка на ws2_32 нужна только MSVC: CMake движка уже линкует её сам.
+// `#pragma comment` MinGW (а это основной компилятор в CI) не понимает и
+// падает на нём с -Werror — поэтому прагма строго под MSVC.
+#if defined(_MSC_VER)
 #pragma comment(lib, "ws2_32.lib")
+#endif
 using socklen_type = int;
 #else
 #include <arpa/inet.h>
