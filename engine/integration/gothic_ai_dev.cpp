@@ -121,6 +121,17 @@ void afterWorldLoaded() {
     writeReadyMarker(cfg().readyFile);
   }
 
+// Tempest::Signal не принимает свободные функции и лямбды — только пару
+// «объект + метод». Поэтому подписка идёт через этот маленький трамплин.
+struct WorldHook final {
+  void onLoaded() { afterWorldLoaded(); }
+  };
+
+WorldHook& hook() {
+  static WorldHook h;
+  return h;
+  }
+
 } // namespace
 
 bool teleportToWaypoint(std::string_view waypoint) {
@@ -168,9 +179,7 @@ void initFromCommandLine() {
   initDone() = true;
 
   parse(commandLine());
-  Gothic::inst().onWorldLoaded.bind([]() {
-    afterWorldLoaded();
-    });
+  Gothic::inst().onWorldLoaded.bind(&hook(), &WorldHook::onLoaded);
 
 #ifdef _WIN32
   if(cfg().saveAfterSec >= 0 || cfg().exitAfterSec >= 0) {
