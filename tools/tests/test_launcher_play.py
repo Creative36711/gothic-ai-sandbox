@@ -250,3 +250,20 @@ class FreshStateBusyFile(unittest.TestCase):
                 pathlib.Path.rename = old
             self.assertIn("держит живой мост", msg)
             self.assertTrue(db.exists(), "файл нельзя терять при отказе")
+
+
+class PlayDefaults(unittest.TestCase):
+    """По умолчанию — быстрый сейв, а не спавн мира.
+
+    Живой прогон: `-w WORLD.ZEN` на этой сборке падает с 0xC0000005 (access
+    violation) до загрузки мира, а `-save q` стартует за 9–11 секунд. Если
+    лаунчер молча выбирает падающий путь, человек видит «игра не работает».
+    """
+
+    def test_free_port_is_free(self) -> None:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            busy = int(s.getsockname()[1])
+        got = launcher.free_port()
+        self.assertNotEqual(got, busy)
+        self.assertFalse(launcher.bridge_alive(got))

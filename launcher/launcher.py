@@ -386,6 +386,14 @@ def fresh_state(cache_dir: pathlib.Path) -> str:
     return f"прошлая база отложена в {dst.name}"
 
 
+def free_port() -> int:
+    """Свободный порт у ОС: для случая, когда настроенный занят чужим."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
 def wait_bridge_free(port: int, timeout: float = 10.0) -> bool:
     """Дождаться, пока порт освободится после убийства старого моста."""
     import time
@@ -440,6 +448,13 @@ def cmd_play(args: argparse.Namespace) -> int:
             return 1
         print(f"мост слушает 127.0.0.1:{port}")
 
+    # Порт может держать процесс, которого мы не хозяева: у него пустая
+    # командная строка, и отличить его от чужого нельзя. Воевать с ним
+    # бессмысленно — берём свободный порт и говорим об этом.
+    if not args.no_bridge and bridge_alive(port):
+        port = free_port()
+        print(f"порт занят процессом, который не наш — беру свободный {port}")
+
     if args.fresh:
         # Только теперь: мост погашен, файл отпущен. Раньше падало на
         # PermissionError — Windows не переименовывает открытый файл.
@@ -474,6 +489,9 @@ def cmd_play(args: argparse.Namespace) -> int:
             "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini"),
             "-window", "-nomenu", "-bridge", f"127.0.0.1:{port}",
             "-devready", str(ready)]
+    # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
+    # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
+    # `-save q` стартует за 9-11 секунд. Проверено на живых прогонах.
     argv += ["-w", args.world] if args.world else ["-save", "q"]
     if args.tp:
         argv += ["-devtp", args.tp]
@@ -534,7 +552,8 @@ def main(argv: list[str] | None = None) -> int:
     pl = sub.add_parser("play", help="поднять мост и запустить игру")
     pl.add_argument("--port", type=int, default=0)
     pl.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
-    pl.add_argument("--world", default="WORLD.ZEN", help="пустой — грузить quick save")
+    pl.add_argument("--world", default="",
+                    help="имя мира; пусто — грузить quick save (по умолчанию)")
     pl.add_argument("--tp", default="", help="телепорт на вейпоинт при старте")
     pl.add_argument("--ready", default="", help="файл-маркер готовности мира")
     pl.add_argument("--timeout", type=float, default=180.0)
