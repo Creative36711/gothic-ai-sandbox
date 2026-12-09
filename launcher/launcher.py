@@ -11,6 +11,7 @@
     python launcher/launcher.py key set --provider proxyapi
     python launcher/launcher.py preset mag_kruga
     python launcher/launcher.py probe          # дешёвый запрос к LLM: жив ли ключ
+    python launcher/launcher.py play           # поднять мост + запустить игру
 """
 from __future__ import annotations
 
@@ -195,6 +196,124 @@ def cmd_probe(args: argparse.Namespace) -> int:
     return 1
 
 
+# --- play: одна кнопка ------------------------------------------------------
+#
+# Человеку, которому игра даётся «на пробу», нельзя показывать три терминала.
+# Здесь всё, что нужно для первого результата: поднять мост, дождаться, что он
+# реально слушает, запустить игру с `-bridge` и дождаться маркера готовности
+# мира (`-devready`), а не «подождать двадцать секунд».
+
+def _bridge_port(cfg: dict) -> int:
+    return int(cfg.get("bridge", {}).get("port", 8770))
+
+
+def bridge_alive(port: int) -> bool:
+    """Мост уже поднят (второй экземпляр не нужен и вреден: порт занят)."""
+    import socket
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def wait_bridge(port: int, timeout: float = 20.0) -> bool:
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if bridge_alive(port):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def cmd_play(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    port = args.port or _bridge_port(cfg)
+    game = cfg.get("game", {})
+
+    # 1. Мост. Ключ живёт в хранилище лаунчера и передаётся дочернему процессу
+    #    через конфиг, а не через командную строку: аргументы видны всем.
+    proc = None
+    if args.no_bridge:
+        print("мост не поднимаю: игра пойдёт к тому, что уже работает")
+    elif bridge_alive(port):
+        print(f"мост уже слушает 127.0.0.1:{port} — использую его")
+    else:
+        cmd = [sys.executable, "-m", "ai_director", "serve", "--port", str(port),
+               "--config", str(CONFIG if CONFIG.exists() else pathlib.Path(__file__).with_name("config.example.json"))]
+        if args.fake:
+            cmd.append("--fake")
+        print("поднимаю мост:", " ".join(cmd))
+        proc = subprocess.Popen(cmd, cwd=str(ROOT),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if not wait_bridge(port):
+            print("мост не поднялся за 20 с; вывод:")
+            if proc.stdout:
+                print(proc.stdout.read()[-2000:])
+            proc.terminate()
+            return 1
+        print(f"мост слушает 127.0.0.1:{port}")
+
+    def stop_bridge() -> None:
+        """Мост — наш ребёнок: закрывать его обязан тот, кто поднял.
+
+        Иначе игра остаётся без режиссёра до перезагрузки ПК, а порт занят
+        так, что `play` во второй раз молча подключится к «мёртвому» мосту.
+        """
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    # 2. Игра.
+    exe = pathlib.Path(args.exe or cfg.get("game", {}).get("opengothic_exe", ""))
+    if not exe.is_file():
+        print(f"нет исполняемого файла игры: {exe or '(не задан game.opengothic_exe)'}")
+        print("укажи его в launcher/config.json → game.opengothic_exe")
+        stop_bridge()
+        return 1
+
+    ready = pathlib.Path(args.ready or (ROOT / ".cache" / "dev" / "ready.json"))
+    ready.parent.mkdir(parents=True, exist_ok=True)
+    ready.unlink(missing_ok=True)
+
+    argv = [str(exe), "-g", str(game.get("gothic2_path", "")),
+            "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini"),
+            "-window", "-nomenu", "-bridge", f"127.0.0.1:{port}",
+            "-devready", str(ready)]
+    argv += ["-w", args.world] if args.world else ["-save", "q"]
+    if args.tp:
+        argv += ["-devtp", args.tp]
+    print("запускаю игру:", " ".join(argv))
+    gproc = subprocess.Popen(argv, cwd=str(exe.parent))
+
+    # 3. Ждём именно мир, а не таймаут: маркер пишет сам движок после загрузки.
+    print(f"жду загрузку мира (маркер {ready})…")
+    import time
+    deadline = time.time() + args.timeout
+    while time.time() < deadline:
+        if ready.exists():
+            print("мир загружен — режиссёр слышит мир")
+            break
+        if gproc.poll() is not None:
+            print(f"игра закрылась с кодом {gproc.returncode}")
+            break
+        time.sleep(0.3)
+    else:
+        print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
+
+    print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
+    if proc:
+        print("мост работает в этом окне; Ctrl+C — остановить и его")
+        try:
+            proc.wait()
+        except KeyboardInterrupt:
+            pass
+    stop_bridge()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="launcher")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -215,6 +334,17 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_preset)
 
     pr = sub.add_parser("probe"); pr.set_defaults(func=cmd_probe)
+
+    pl = sub.add_parser("play", help="поднять мост и запустить игру")
+    pl.add_argument("--port", type=int, default=0)
+    pl.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
+    pl.add_argument("--world", default="WORLD.ZEN", help="пустой — грузить quick save")
+    pl.add_argument("--tp", default="", help="телепорт на вейпоинт при старте")
+    pl.add_argument("--ready", default="", help="файл-маркер готовности мира")
+    pl.add_argument("--timeout", type=float, default=180.0)
+    pl.add_argument("--fake", action="store_true", help="LLM-заглушка, без ключа")
+    pl.add_argument("--no-bridge", action="store_true", help="игра к уже работающему мосту")
+    pl.set_defaults(func=cmd_play)
 
     args = ap.parse_args(argv)
     return int(args.func(args))
