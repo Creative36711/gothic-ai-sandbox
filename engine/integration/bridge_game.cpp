@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -387,6 +388,12 @@ void bridgeOnTick() {
     if(pos != std::string::npos)
       snap.insert(pos + 1, "\"seq\":" + std::to_string(s.seq) + ",");
     }
+  if(s.seq == 1) {
+    // Первый снимок сохраняем на диск: по нему воспроизводим разбор без игры.
+    std::ofstream f("bridge-snapshot1.json", std::ios::trunc);
+    f << snap;
+    }
+
   if(!s.ws.sendText(snap)) {
     Tempest::Log::i("[bridge] send failed, reconnecting later");
     s.ws.close();
