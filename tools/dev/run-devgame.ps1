@@ -17,6 +17,7 @@ param(
   [int]   $DevSave   = 0,
   [switch]$LoadQuick,
   [int]   $DevExit   = 0,
+  [string[]]$Extra = @(),
   [int]   $TimeoutSec = 240
 )
 
@@ -43,6 +44,7 @@ if($LoadQuick) { $argv += @('-save','q') } else { $argv += @('-w',$World) }
 if($Teleport) { $argv += @('-devtp', $Teleport) }
 if($DevSave -gt 0) { $argv += @('-devsave', "$DevSave") }
 if($DevExit -gt 0) { $argv += @('-devexit', "$DevExit") }
+if($Extra.Count -gt 0) { $argv += $Extra }
 
 $t0 = Get-Date
 $p  = Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $exeDir -PassThru

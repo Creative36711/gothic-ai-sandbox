@@ -19,7 +19,8 @@ param(
   [int]   $Seconds  = 0,     # сколько секунд держать игру после готовности
   [switch]$LoadQuick,
   [switch]$SkipBuild,
-  [string]$Shot     = 'cycle'
+  [string]$Shot     = 'cycle',
+  [string[]]$Extra  = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -71,6 +72,7 @@ $argv = @('-g', "`"$Game`"", "-game:`"$Game\System\Port.ini`"", '-window', '-nom
 if($LoadQuick)  { $argv += @('-save', 'q') } else { $argv += @('-w', $World) }
 if($Teleport)   { $argv += @('-devtp', $Teleport) }
 if($DevSave -gt 0) { $argv += @('-devsave', "$DevSave") }
+if($Extra.Count -gt 0) { $argv += $Extra }
 
 $t0 = Get-Date
 $p  = Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $exeDir -PassThru
