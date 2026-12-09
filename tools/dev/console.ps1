@@ -55,15 +55,17 @@ function Focus-Game {
 }
 
 function Send-DevText {
+  # Ввод в консоль Marvin идёт только юникод-событиями (KEYEVENTF_UNICODE).
+  # Обычные VK-коды (VkKeyScan + keybd_event) консоль не видит: её обработчик
+  # читает KeyEvent.code (символ), а не KeyEvent.key. Игровые хоткеи при этом
+  # работают и на VK — поэтому раньше казалось, что «клавиатура доходит».
   param([string]$Text)
   foreach ($ch in $Text.ToCharArray()) {
-    if ($ch -eq ' ') { [DevBridge]::Tap(0x20); continue }
-    $vks = [DevBridge]::VkKeyScan($ch)
-    if ($vks -lt 0) { throw "нет VK-кода для символа '$ch'" }
-    $vk    = [byte]($vks -band 0xFF)
-    $shift = (($vks -shr 8) -band 1) -ne 0
-    [DevBridge]::TapShifted($vk, $shift)
-    Start-Sleep -Milliseconds 25
+    $code = [byte][char]$ch
+    [DevBridge]::keybd_event(0, $code, 4, [IntPtr]::Zero)   # down, KEYEVENTF_UNICODE
+    Start-Sleep -Milliseconds 20
+    [DevBridge]::keybd_event(0, $code, 6, [IntPtr]::Zero)   # up
+    Start-Sleep -Milliseconds 20
   }
 }
 
