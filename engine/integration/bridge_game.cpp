@@ -1,0 +1,617 @@
+#include "bridge_game.h"
+
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <Tempest/Log>
+#include <Tempest/Sound>
+#include <Tempest/SoundEffect>
+
+#include "bridge_net.h"
+#include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
+
+#include "gothic.h"
+#include "world/world.h"
+#include "world/waypoint.h"
+#include "world/objects/npc.h"
+#include "game/constants.h"
+#include "game/gamesession.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace GothicAi {
+namespace {
+
+// Ближе этого NPC попадают в снимок: мост адресует разговор только тех,
+// кого игрок реально видит рядом.
+constexpr float kNearbyRadius = 2500.f;   // игровые единицы (~25 м)
+// Мост говорит в метрах, движок — в сантиметрах. Без пересчёта валидатор
+// видит дистанцию в 100 раз больше и отклоняет любую реплику.
+constexpr double kUnitsToMeters = 0.01;
+constexpr size_t kNearbyLimit = 10;
+constexpr int64_t kSnapshotMs = 500;
+constexpr int64_t kReconnectMs = 5000;
+// Не чаще одного `npc_focus` на смену цели: иначе каждый взгляд по стороне
+// тратит ход режиссёра.
+constexpr int64_t kFocusEventMs = 1500;
+
+struct State {
+  bool     enabled   = false;
+  std::string host   = "127.0.0.1";
+  uint16_t port      = 8770;
+  std::string addr;
+
+  WebSocketClient ws;
+  bool     helloDone = false;
+  int64_t  nextConnectMs = 0;
+  int64_t  lastSnapshotMs = 0;
+  int32_t  seq = 0;
+  std::string worldName;
+  // Кого видели в последнем снимке: по этому списку находим адресата реплики,
+  // не перебирая весь мир.
+  std::vector<std::pair<std::string, Npc*>> nearby;
+  bool     eventSent = false;
+
+  // Наблюдение за диалогом. `Npc::startDialog` не зовёт наш код, но ставит
+  // собеседника в `lookAtTarget` — по этому полю и видно, что игрок с кем-то
+  // заговорил. Пара (id собеседника, тик) нужна, чтобы не отправлять событие
+  // каждый кадр: режиссёр должен получать одно `dialog_open` на диалог.
+  int32_t     eventSeq = 0;        // счётчик id событий (не путать со снимками)
+  bool        dialogBound = false; // подписка на onDialogPipe уже сделана
+  std::string dialogNpc;           // "NPC:<id>" открытого диалога ("" — нет)
+  std::string lastSayId;           // кому адресован последний npc_say
+  std::string lastSayText;         // его текст — нужен, если озвучка придёт позже
+  Tempest::SoundEffect voice;      // проигрывается в тике, не в потоке сокета
+  std::string voicePath;           // ждёт тика, чтобы загрузиться в главном потоке
+  std::string voiceNpc;
+
+  // Фокус игрока: на кого он смотрит. `npc_focus` — самое частое событие и
+  // главный вход режиссёра, поэтому шлём только при смене цели и не чаще
+  // kFocusEventMs, иначе очередь команд забьётся пустыми ходами.
+  std::string focusNpc;
+  int64_t     lastFocusEventMs = 0;
+  };
+
+State& st() {
+  static State s;
+  return s;
+  }
+
+int64_t nowMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+  }
+
+std::vector<std::string> argvUtf8() {
+  std::vector<std::string> out;
+#ifdef _WIN32
+  int     argc = 0;
+  LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+  if(argv == nullptr)
+    return out;
+  for(int i = 0; i < argc; ++i) {
+    const int need = WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, nullptr, 0, nullptr, nullptr);
+    std::string s(size_t(need > 0 ? need - 1 : 0), '\0');
+    if(need > 1)
+      WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, s.data(), need, nullptr, nullptr);
+    out.emplace_back(std::move(s));
+    }
+  LocalFree(argv);
+#endif
+  return out;
+  }
+
+// Строки мира приходят из DAT в кодировке мода (для русской версии — cp1251),
+// а протокол моста — UTF-8. Без перекодировки сервер рвёт соединение на
+// UnicodeDecodeError, что выглядит как «мост не работает».
+auto toUtf8(std::string_view s) -> std::string {
+#ifdef _WIN32
+  if(s.empty())
+    return {};
+  const int wn = MultiByteToWideChar(1251, 0, s.data(), int(s.size()), nullptr, 0);
+  if(wn <= 0)
+    return std::string(s);
+  std::wstring w(size_t(wn), L'\0');
+  MultiByteToWideChar(1251, 0, s.data(), int(s.size()), w.data(), wn);
+  const int un = WideCharToMultiByte(CP_UTF8, 0, w.data(), wn, nullptr, 0, nullptr, nullptr);
+  if(un <= 0)
+    return std::string(s);
+  std::string out(size_t(un), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w.data(), wn, out.data(), un, nullptr, nullptr);
+  return out;
+#else
+  return std::string(s);
+#endif
+  }
+
+// Обратное направление: мост говорит в UTF-8, а шрифты игры ждут байты
+// кодировки мода (cp1251). Без перекодировки субтитр превращается в мусор.
+auto fromUtf8(std::string_view s) -> std::string {
+#ifdef _WIN32
+  if(s.empty())
+    return {};
+  const int wn = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
+  if(wn <= 0)
+    return std::string(s);
+  std::wstring w(size_t(wn), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), wn);
+  const int an = WideCharToMultiByte(1251, 0, w.data(), wn, nullptr, 0, nullptr, nullptr);
+  if(an <= 0)
+    return std::string(s);
+  std::string out(size_t(an), '\0');
+  WideCharToMultiByte(1251, 0, w.data(), wn, out.data(), an, nullptr, nullptr);
+  return out;
+#else
+  return std::string(s);
+#endif
+  }
+
+// Есть ли файл: путь к озвучке приходит извне (это кэш TTS на стороне
+// режиссёра), поэтому существование проверяем, а не доверяем.
+auto fileExists(const std::string& path) -> bool {
+  std::ifstream f(path.c_str(), std::ios::binary);
+  return bool(f);
+  }
+
+// Имя говорящего по id из последнего снимка (пусто, если не нашли).
+auto speakerName(std::string_view id) -> std::string {
+  for(const auto& it : st().nearby) {
+    if(it.first == id && it.second != nullptr)
+      return toUtf8(it.second->displayName());
+    }
+  return {};
+  }
+
+// ------------------------------------------------------------------ снимок
+
+auto npcIdOf(World& w, const Npc& n) -> std::string {
+  return "NPC:" + std::to_string(w.npcId(&n));
+  }
+
+auto npcRow(World& w, const Npc& n) -> NpcRow {
+  NpcRow row;
+  row.npcId       = npcIdOf(w, n);
+  row.scriptName  = row.npcId;
+  row.displayName = toUtf8(n.displayName());
+  row.guild       = std::to_string(int(n.guild()));
+  row.hp          = n.attribute(ATR_HITPOINTS);
+  row.dead        = n.isDead();
+  const auto p    = n.position();
+  row.pos         = Vec3d{double(p.x) * kUnitsToMeters,
+                          double(p.y) * kUnitsToMeters,
+                          double(p.z) * kUnitsToMeters};
+  if(const WayPoint* wp = n.currentWayPoint())
+    row.waypoint = toUtf8(wp->name);
+  return row;
+  }
+
+auto buildWorldSnapshot() -> std::string {
+  auto* w = Gothic::inst().world();
+  if(w == nullptr)
+    return {};
+
+  std::vector<NpcRow> rows;
+  NpcRow hero;
+  bool   hasHero = false;
+  auto&  known   = st().nearby;
+  known.clear();
+  if(Npc* pl = w->player()) {
+    hero    = npcRow(*w, *pl);
+    hasHero = true;
+    rows.reserve(kNearbyLimit);
+    const auto center = pl->position();
+    auto collect = [&](float radius) {
+      w->detectNpc(center, radius, [&](Npc& n) {
+        if(&n == pl || rows.size() >= kNearbyLimit)
+          return;
+        rows.push_back(npcRow(*w, n));
+        known.emplace_back(npcIdOf(*w, n), &n);
+        });
+      };
+    // Сначала ближний радиус; если рядом никого не нашлось (герой стоит в
+    // стороне от людей), берём шире — режиссёру нужен хоть кто-то адресуемый.
+    collect(kNearbyRadius);
+    if(rows.empty())
+      collect(kNearbyRadius * 4.f);
+    }
+
+  const auto t = w->time();
+  const int32_t minutes = int32_t(t.hour() * 60 + t.minute());
+  return buildSnapshot(toUtf8(w->name()), minutes, int32_t(t.day()),
+                       "SUNNY", rows, hasHero ? &hero : nullptr);
+  }
+
+// ------------------------------------------------------------------ команды
+
+auto commandResult(std::string_view cmdId, std::string_view status,
+                   std::string_view reason = {}, std::string_view detail = {}) -> std::string {
+  std::string out = "{\"type\":\"command_result\",\"cmd_id\":\"";
+  out += cmdId;
+  out += "\",\"status\":\"";
+  out += status;
+  out += "\"";
+  if(!reason.empty()) { out += ",\"reason\":\"";  out += reason;  out += "\""; }
+  if(!detail.empty()) { out += ",\"detail\":\"";  out += detail;  out += "\""; }
+  out += "}";
+  return out;
+  }
+
+// Достаёт строковое поле из args-объекта (уже сериализованного rapidjson'ом).
+auto argString(std::string_view argsJson, std::string_view key) -> std::string {
+  rapidjson::Document d;
+  d.Parse(argsJson.data(), static_cast<size_t>(argsJson.size()));
+  if(d.HasParseError() || !d.IsObject())
+    return {};
+  auto it = d.FindMember(rapidjson::StringRef(key.data(), static_cast<rapidjson::SizeType>(key.size())));
+  if(it == d.MemberEnd() || !it->value.IsString())
+    return {};
+  return std::string(it->value.GetString(), it->value.GetStringLength());
+  }
+
+void executeSay(const Command& cmd) {
+  const auto text = argString(cmd.argsJson, "text");
+  const auto id   = argString(cmd.argsJson, "npc_id");
+  auto* w = Gothic::inst().world();
+  if(text.empty() || w == nullptr) {
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "empty_text"));
+    return;
+    }
+
+  const auto speaker = speakerName(id);
+
+  // Субтитр: то же окно, куда игра печатает описания предметов и реплики.
+  const std::string line = speaker.empty() ? text : (speaker + ": " + text);
+  Tempest::Log::i("[bridge] npc_say ", id, " -> ", line);
+  Gothic::inst().onPrint(fromUtf8(line));
+  st().lastSayId = id;
+  st().ws.sendText(commandResult(cmd.cmdId, "ok"));
+  }
+
+void executeCommand(const Command& cmd) {
+  if(cmd.tool == "npc_say") {
+    executeSay(cmd);
+    return;
+    }
+  Tempest::Log::i("[bridge] rejected tool ", cmd.tool);
+  st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_tool"));
+  }
+
+// ------------------------------------------------------------------ кадры
+
+void handleFrame(const std::string& frame) {
+  rapidjson::Document d;
+  d.Parse(frame.data(), frame.size());
+  if(d.HasParseError() || !d.IsObject()) {
+    Tempest::Log::i("[bridge] bad frame");
+    return;
+    }
+
+  const auto typeIt = d.FindMember("type");
+  const std::string type = (typeIt != d.MemberEnd() && typeIt->value.IsString())
+                             ? std::string(typeIt->value.GetString(), typeIt->value.GetStringLength())
+                             : std::string();
+
+  if(type == "dialog_line") {
+    // Озвучка. Файл выбираем здесь, а грузим и играем в тике: `handleFrame`
+    // зовётся из `bridgeOnTick`, но порядок внутри тика не гарантирует, что
+    // мир уже готов, а `SoundDevice` не любит загрузку посреди кадра.
+    auto* w = Gothic::inst().world();
+    if(w == nullptr)
+      return;
+    const std::string npcId = argString(frame, "npc_id");
+    const std::string file  = argString(frame, "voice_file");
+    if(file.empty() || !fileExists(file)) {
+      // Кэша нет — субтитр уже на экране, звука не будет. Нечего и грузить.
+      return;
+      }
+    st().voicePath = file;
+    st().voiceNpc  = npcId;
+    Tempest::Log::i("[bridge] voice queued: ", file);
+    return;
+    }
+
+  if(type == "hello_ack") {
+    std::string tools = "?";
+    if(auto t = d.FindMember("tools"); t != d.MemberEnd() && t->value.IsArray()) {
+      tools.clear();
+      for(const auto& v : t->value.GetArray()) {
+        if(!v.IsString())
+          continue;
+        if(!tools.empty())
+          tools += ",";
+        tools += std::string(v.GetString(), v.GetStringLength());
+        }
+      }
+    Tempest::Log::i("[bridge] hello_ack, tools=", tools);
+    return;
+    }
+
+  if(type == "commands") {
+    const auto parsed = parseCommands(frame, {"npc_say"});
+    for(const auto& rej : parsed.rejected) {
+      const auto pos = rej.find(':');
+      st().ws.sendText(commandResult(std::string_view(rej).substr(0, pos), "rejected",
+                                     std::string_view(rej).substr(pos + 1)));
+      }
+    if(!parsed.commands.empty())
+      Tempest::Log::i("[bridge] commands: ", int(parsed.commands.size()));
+    for(const auto& cmd : parsed.commands)
+      executeCommand(cmd);
+    return;
+    }
+
+  if(type == "dialog_line") {
+    // Реплика уже показана в момент исполнения npc_say. Повторная печать
+    // здесь давала два одинаковых субтитра подряд.
+    return;
+    }
+
+  if(type == "error") {
+    Tempest::Log::i("[bridge] server error: ", frame);
+    return;
+    }
+  // ack и прочее молча игнорируем: это не событие мира.
+  }
+
+void tryConnect(int64_t now) {
+  auto& s = st();
+  if(now < s.nextConnectMs)
+    return;
+  s.nextConnectMs = now + kReconnectMs;
+  if(!s.ws.connect(s.host, s.port, "/ws", 400))
+    return;
+  s.helloDone = false;
+  Tempest::Log::i("[bridge] connected to ", s.addr);
+  }
+
+void sendHello() {
+  auto& s = st();
+  const auto world = s.worldName.empty() ? std::string("WORLD.ZEN") : s.worldName;
+  const auto hello = buildHello("gothic-ai-dev", "g1on2-engine", {world}, {"npc_say"});
+  s.ws.sendText(hello);
+  s.helloDone = true;
+  }
+
+// ------------------------------------------------------------- события мира
+//
+// Режиссёр просыпается только на событие. До сих пор таким событием было
+// `session_started`, то есть «мир загрузился»: одна реплика на весь сеанс.
+// Ниже — два события, которые делают игру игрой:
+//
+//   npc_focus   — игрок навёл фокус на NPC (в игре это подсветка цели);
+//   dialog_open — с NPC заговорили действием (use), движок открыл диалог.
+//
+// Оба берутся из движка, без правки его тика:
+//   `Gothic::onDialogPipe` — единственный вход в диалог (`Npc::nextAiAction` →
+//   `Ai_Dialog` → `openDlgOuput`). Сигнал испускается ровно один раз на диалог,
+//   поэтому это идеальный триггер, в отличие от «кто на кого смотрит».
+//   `Npc::target()` у игрока — то, что `PlayerControl::tickFocus` выставляет
+//   каждый кадр из `currentFocus.npc`; совпадает с подсветкой на экране.
+//
+// Почему не `lookAtTarget()`: это поворот головы NPC, он срабатывает и на
+// трупы, и на бой. Почему не `PlayerControl::focus()` напрямую: он приватный
+// в MainWindow, а сигнал `onDialogPipe` уже торчит наружу.
+
+// id события обязан быть уникальным: режиссёр пишет события в базу по
+// `event_id` с REPLACE, а `seq` растёт только по снимкам (раз в 500 мс). Два
+// события в одном окне получили бы один id и затёрли друг друга — поэтому
+// отдельный счётчик.
+auto eventFrame(std::string_view kind, std::string_view npcId, std::string_view worldName,
+                std::string_view extra) -> std::string {
+  auto& s = st();
+  const auto id = ++s.eventSeq;
+  std::string out = "{\"type\":\"event\",\"event_id\":\"e-";
+  out += std::to_string(id);
+  out += "\",\"seq\":";
+  out += std::to_string(s.seq);
+  out += ",\"kind\":\"";
+  out += kind;
+  out += "\",\"world_name\":\"";
+  out += worldName;
+  out += "\",\"npc_id\":\"";
+  out += npcId;
+  out += "\"";
+  if(!extra.empty()) {
+    out += ",";
+    out += extra;
+    }
+  out += "}";
+  return out;
+  }
+
+// Висит на `Gothic::onDialogPipe`. Сигнал даёт и игрока, и собеседника, то есть
+// ровно ту пару, которую режиссёр ждёт в `dialog_open`. Заодно держим пару в
+// состоянии: по ней потом можно понять, чей это диалог, когда приходит
+// `dialog_choice` (③) — там движок присылает только текст вариантов.
+class DialogHook {
+  public:
+    void open(Npc&, Npc& npc, AiOuputPipe*&) {
+      auto& s = st();
+      std::string id, worldName;
+      if(auto* w = Gothic::inst().world()) {
+        id        = npcIdOf(*w, npc);
+        worldName = toUtf8(w->name());
+        }
+      s.dialogNpc = id;
+      Tempest::Log::i("[bridge] event dialog_open ", id);
+      s.ws.sendText(eventFrame("dialog_open", id, worldName, "\"topic_hint\":\"\""));
+      }
+  };
+
+DialogHook& dialogHook() {
+  static DialogHook h;
+  return h;
+  }
+
+void emitWorldEvents(int64_t now) {
+  auto& s = st();
+  auto* w = Gothic::inst().world();
+  if(w == nullptr || w->player() == nullptr)
+    return;
+  auto& pl = *w->player();
+
+  // --- фокус игрока
+  // `target()` — ровно то, что подсвечено на экране, и то же, что уйдёт в
+  // `startDialog`. Мир не должен получать событие на каждую смену мишени:
+  // идти по колонии — это десятки «посмотрел на стражника» в минуту.
+  std::string focus;
+  Npc* target = pl.target();
+  if(target != nullptr && target != &pl)
+    focus = npcIdOf(*w, *target);
+
+  if(focus != s.focusNpc) {
+    s.focusNpc = focus;
+    if(!focus.empty() && now - s.lastFocusEventMs >= kFocusEventMs) {
+      s.lastFocusEventMs = now;
+      std::string extra = "\"distance\":";
+      const auto d = pl.position() - target->position();
+      extra += std::to_string(double(d.quadLength()) * kUnitsToMeters).substr(0, 6);
+      Tempest::Log::i("[bridge] event npc_focus ", focus);
+      s.ws.sendText(eventFrame("npc_focus", focus, s.worldName, extra));
+      }
+    }
+
+  }
+
+} // namespace
+
+void bridgeInitFromCommandLine() {
+  auto& s = st();
+  const auto argv = argvUtf8();
+  for(size_t i = 1; i < argv.size(); ++i) {
+    if(argv[i] != "-bridge" || i + 1 >= argv.size())
+      continue;
+    const std::string& v = argv[i + 1];
+    const auto colon = v.rfind(':');
+    if(colon == std::string::npos) {
+      s.host = v;
+      } else {
+      s.host = v.substr(0, colon);
+      s.port = uint16_t(std::atoi(v.substr(colon + 1).c_str()));
+      }
+    s.addr   = s.host + ":" + std::to_string(s.port);
+    s.enabled = true;
+    Tempest::Log::i("[bridge] enabled, target=", s.addr);
+    }
+
+  // `dialog_open` — из сигнала: он испускается ровно в момент открытия диалога
+  // и уже имеет в аргументах обоих собеседников. Опрос состояния диалога дал
+  // бы только «кто-то говорит», без надёжного момента начала.
+  if(s.enabled && !s.dialogBound) {
+    s.dialogBound = true;
+    Gothic::inst().onDialogPipe.bind(&dialogHook(), &DialogHook::open);
+    }
+  }
+
+bool bridgeConnected() {
+  return st().ws.connected();
+  }
+
+std::string_view bridgeAddress() {
+  return st().addr;
+  }
+
+void bridgeOnWorldLoaded() {
+  auto& s = st();
+  if(!s.enabled)
+    return;
+  if(auto* w = Gothic::inst().world())
+    s.worldName = toUtf8(w->name());
+  // Соединение установится в ближайшем тике: здесь нельзя блокировать
+  // загрузку мира сетевым таймаутом.
+  s.nextConnectMs = 0;
+  if(s.ws.connected())
+    sendHello();
+  }
+
+void bridgeOnTick() {
+  auto& s = st();
+  if(!s.enabled)
+    return;
+
+  const int64_t now = nowMs();
+  if(!s.ws.connected()) {
+    tryConnect(now);
+    if(!s.ws.connected())
+      return;
+    }
+
+  if(!s.helloDone)
+    sendHello();
+
+  for(int i = 0; i < 8; ++i) {
+    std::string frame;
+    const auto r = s.ws.poll(frame, 0);
+    if(r != WebSocketClient::Result::Text)
+      break;
+    handleFrame(frame);
+    }
+
+  if(now - s.lastSnapshotMs < kSnapshotMs)
+    return;
+  s.lastSnapshotMs = now;
+
+  auto snap = buildWorldSnapshot();
+  if(snap.empty())
+    return;
+  if(s.seq % 10 == 1)
+    Tempest::Log::i("[bridge] snapshot #", s.seq, ", npcs=", int(s.nearby.size()),
+                    ", len=", int(snap.size()));
+  // seq монотонный: режиссёр отбрасывает устаревшие снимки.
+  s.seq++;
+  // seq вставляем сразу после поля type. Искать первый попавшийся запятую
+  // нельзя: кадр может начинаться с объекта player, и вставка ломает JSON.
+  const std::string typeField = "\"type\":\"world_snapshot\"";
+  const auto insertAt = snap.find(typeField);
+  if(insertAt != std::string::npos)
+    snap.insert(insertAt + typeField.size(), ",\"seq\":" + std::to_string(s.seq));
+  if(s.seq <= 1)
+    Tempest::Log::i("[bridge] snapshot-json ", snap);
+  if(s.seq == 1) {
+    // Первый снимок сохраняем на диск: по нему воспроизводим разбор без игры.
+    std::ofstream f("bridge-snapshot1.json", std::ios::trunc);
+    f << snap;
+    }
+
+  if(!s.ws.sendText(snap)) {
+    Tempest::Log::i("[bridge] send failed, reconnecting later");
+    s.ws.close();
+    s.nextConnectMs = now + kReconnectMs;
+    }
+
+  if(!s.eventSent) {
+    // Первое событие после снимка: без снимка режиссёр не знает NPC и
+    // отклоняет адресацию. Отсюда начинается «ход» — режиссёр отвечает
+    // пакетом команд.
+    s.eventSent = true;
+    std::string ev = "{\"type\":\"event\",\"kind\":\"session_started\",\"world_name\":\"";
+    ev += s.worldName;
+    ev += "\",\"text\":\"player entered the colony\"}";
+    s.ws.sendText(ev);
+    }
+
+  // Дальше мир говорит сам: фокус на NPC и начало диалога. Без этого игра
+  // оставалась «одной репликой при загрузке».
+  emitWorldEvents(now);
+
+  // Озвучка, отложенная из потока сокета.
+  if(!s.voicePath.empty()) {
+    s.voice = Tempest::SoundEffect();
+    Tempest::Sound snd(s.voicePath);
+    if(auto* game = Gothic::inst().gameSession()) {
+      s.voice = game->loadSound(snd);
+      s.voice.play();
+      }
+    s.voicePath.clear();
+    }
+
+  }
+
+} // namespace GothicAi

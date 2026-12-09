@@ -75,6 +75,11 @@ class Director:
         if event is not None:
             extra: list[str] = []
             npc_id = str(event.payload.get("npc_id") or "")
+            # Движок присылает в событии только id. Имя берём из снимка: без
+            # него модель пишет реплику «безымянному NPC:17» и путает роли.
+            if npc_id and not event.payload.get("display_name"):
+                if row := self.store.npc(npc_id, world_name):
+                    event.payload["display_name"] = row.get("display_name") or ""
             if npc_id:
                 ctx = self.memory.context_block(npc_id, event.payload.get("text", "") or event.kind,
                                                 name=str(event.payload.get("display_name", "")))
@@ -85,7 +90,9 @@ class Director:
                     extra.append("Последние реплики:\n" + "\n".join(
                         f"- {'NPC' if r['speaker'] == 'npc' else 'Игрок'}: {r['text']}" for r in reversed(recent)))
             moving.append(event_block(event.kind, event.payload, extra))
-        moving.append(ask_directive(slot=slot, npc_name=str((event.payload.get("display_name") if event else "") or "")))
+        moving.append(ask_directive(slot=slot,
+                                    npc_name=str((event.payload.get("display_name") if event else "") or ""),
+                                    event_kind=str(event.kind if event else "")))
         if rejects:
             moving.append(correction_block(rejects))
         if extra_dynamic:

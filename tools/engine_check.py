@@ -43,6 +43,12 @@ INTEGRATION = ROOT / "engine" / "integration"
 #                      (rapidjson в дереве движка старый и ругается на себя).
 STRICT_ANCHOR = INTEGRATION / "engine_probe.cpp"   # строгий: только заголовки движка
 JSON_ANCHOR = INTEGRATION / "engine_json.cpp"      # мягкий: рядом vendored rapidjson
+# Собственно мост: эти файлы копируются в common/ai/ и собираются в игру.
+BRIDGE_ANCHORS = (
+    INTEGRATION / "bridge_game.cpp",
+    INTEGRATION / "bridge_net.cpp",
+    INTEGRATION / "gothic_ai_dev.cpp",
+    )
 PIN = ROOT / "engine" / "upstream_pin.json"
 UPSTREAM_DIR = ROOT / "engine" / "upstream"
 
@@ -214,13 +220,17 @@ def _flags_for(family: str, strict: bool = True) -> list[str]:
               "-Wno-unused-parameter"]
     if strict:
         common.append("-Werror")
+    # -isystem не всегда спасает: предупреждения из ШАБЛОНОВ vendored-библиотек
+    # приписываются включающему файлу и валят наш -Werror. Проверено: MinGW
+    # внутри MSYS2 — это на самом деле clang, и он ругался на rapidjson
+    # (-Wtemplate-body) в bridge_game.cpp. Поэтому набор глушителей ставим
+    # всегда, независимо от строгости: наш код ловят ошибки, а не чужой шум.
+    vendored = ["-Wno-unknown-warning-option", "-Wno-deprecated-declarations",
+                "-Wno-template-body", "-Wno-c++11-extensions", "-Wno-class-memaccess"]
     if family == "clang":
-        # -isystem у clang не глушит предупреждения из шаблонов vendored
-        # библиотек, поэтому старые версии rapidjson/Tempest ругаются на себе же.
-        return [*common, "-Wno-unknown-warning-option", "-Wno-deprecated-declarations",
-                "-Wno-template-body"]
+        return [*common, *vendored]
     if family == "gcc":
-        return [*common, "-Wno-class-memaccess"]
+        return [*common, *vendored]
     # неизвестный компилятор: не тащим ничьи специфичные флаги
     return [*common, "-Wno-unknown-warning-option"]
 
@@ -248,7 +258,11 @@ def cmd_compile(args: argparse.Namespace) -> int:
     if args.file:
         anchors: list = [pathlib.Path(args.file)]
     else:
-        anchors = [(STRICT_ANCHOR, True), (JSON_ANCHOR, False)]
+        # Мостовые файлы тоже строго: это наш код целиком, и до появления их
+        # в этом списке `bridge_game.cpp` не собирался нигде — CI был зелёным,
+        # а живая игра падала на компиляции.
+        anchors = [(STRICT_ANCHOR, True), (JSON_ANCHOR, False),
+                   *((f, True) for f in BRIDGE_ANCHORS)]
     gh_annotation("notice", "файлы: " + ", ".join(
         f"{a.name if isinstance(a, pathlib.Path) else a[0].name}"
         f"{'' if isinstance(a, pathlib.Path) else ('[strict]' if a[1] else '[soft]')}"

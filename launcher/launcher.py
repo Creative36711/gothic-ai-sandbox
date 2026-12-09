@@ -11,6 +11,7 @@
     python launcher/launcher.py key set --provider proxyapi
     python launcher/launcher.py preset mag_kruga
     python launcher/launcher.py probe          # дешёвый запрос к LLM: жив ли ключ
+    python launcher/launcher.py play           # поднять мост + запустить игру
 """
 from __future__ import annotations
 
@@ -150,13 +151,44 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _read_key_file(path: pathlib.Path) -> str:
+    """Ключ из файла: первая непустая строка, которая не похожа на заметку.
+
+    Файлы вида «OpenRouter.txt» люди создают руками и кладут туда то ключ, то
+    ``sk-or-...``, то строку «ключ: sk-or-...». Гадать не нужно: берём первую
+    строку с префиксом ключа, иначе первую непустую.
+    """
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    for ln in lines:
+        if ln.startswith(("sk-", "sk_", "sk-or-", "gsk_", "xai-")):
+            return ln
+    return lines[0] if lines else ""
+
+
 def cmd_key_set(args: argparse.Namespace) -> int:
     if args.provider not in DEFAULT_PROVIDERS and args.base_url is None:
         print(f"неизвестный провайдер {args.provider}; известны: {', '.join(DEFAULT_PROVIDERS)}")
         return 1
-    key = args.key or input("ключ: ").strip()
+    key = args.key
+    if args.from_file:
+        src = pathlib.Path(args.from_file).expanduser()
+        if not src.is_file():
+            print(f"нет файла {src}")
+            return 1
+        key = _read_key_file(src)
+        if not key:
+            print(f"файл {src} пуст — ключа в нём нет")
+            return 1
+    if not key:
+        if not sys.stdin.isatty():
+            print("ключ не задан: `key set --key ...`, `--from-file <файл>` "
+                  "или обычный запуск в терминале")
+            return 1
+        key = input("ключ: ").strip()
     path = save_key(args.kind, args.provider, key)
-    print(f"сохранено в {path}")
+    # В выводе — только отпечаток: ключ не должен попадать в логи и скриншоты.
+    print(f"сохранено в {path} (ключ …{key[-4:]}, {len(key)} симв.)")
     return 0
 
 
@@ -186,13 +218,163 @@ def cmd_probe(args: argparse.Namespace) -> int:
     if not routing.provider.api_key:
         print("нет ключа LLM — сначала `key set --provider <id>`")
         return 1
-    client = ChatClient(routing.provider, routing.model_for("crowd"), timeout=20, max_retries=0)
+    # Живой список моделей лучше любого хардкода: бесплатные id на OpenRouter
+    # меняются каждые несколько недель, и «модель не найдена» — самая частая
+    # причина ложного «ключ не работает».
+    candidates = free_models(routing.provider)
+    model = args.model or (candidates[0] if candidates else routing.model_for("crowd"))
+    if not args.model and candidates:
+        print(f"свободные модели у провайдера: {', '.join(candidates[:5])}")
+    print(f"проверяю ключ на модели {model}")
+    client = ChatClient(routing.provider, model, timeout=30, max_retries=0)
     reply = client.complete([{"role": "user", "content": "ответь одним словом: жив"}], max_tokens=8)
     if reply.ok:
-        print(f"ключ работает ({routing.provider.id}); usage={reply.usage.as_dict()}")
+        print(f"ключ работает ({routing.provider.id}, {model}); usage={reply.usage.as_dict()}")
         return 0
     print(f"ошибка: {reply.error}")
     return 1
+
+
+def free_models(provider) -> list[str]:
+    """Бесплатные модели с поддержкой инструментов, по убыванию контекста.
+
+    Именно с tool calling: режиссёр работает только через вызовы инструментов,
+    и модель без `tools` формально «жива», но в игре не скажет ничего.
+    """
+    import urllib.request
+    url = provider.base_url.rstrip("/") + "/models"
+    try:
+        with urllib.request.urlopen(url, timeout=15) as r:
+            data = json.loads(r.read())
+    except Exception:
+        return []
+    out = []
+    for m in data.get("data", []):
+        mid = str(m.get("id", ""))
+        if not mid.endswith(":free"):
+            continue
+        if "tools" not in (m.get("supported_parameters") or []):
+            continue
+        out.append((int(m.get("context_length") or 0), mid))
+    return [mid for _, mid in sorted(out, reverse=True)]
+
+
+# --- play: одна кнопка ------------------------------------------------------
+#
+# Человеку, которому игра даётся «на пробу», нельзя показывать три терминала.
+# Здесь всё, что нужно для первого результата: поднять мост, дождаться, что он
+# реально слушает, запустить игру с `-bridge` и дождаться маркера готовности
+# мира (`-devready`), а не «подождать двадцать секунд».
+
+def _bridge_port(cfg: dict) -> int:
+    return int(cfg.get("bridge", {}).get("port", 8770))
+
+
+def bridge_alive(port: int) -> bool:
+    """Мост уже поднят (второй экземпляр не нужен и вреден: порт занят)."""
+    import socket
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def wait_bridge(port: int, timeout: float = 20.0) -> bool:
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if bridge_alive(port):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def cmd_play(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    port = args.port or _bridge_port(cfg)
+    game = cfg.get("game", {})
+
+    # 1. Мост. Ключ живёт в хранилище лаунчера и передаётся дочернему процессу
+    #    через конфиг, а не через командную строку: аргументы видны всем.
+    proc = None
+    if args.no_bridge:
+        print("мост не поднимаю: игра пойдёт к тому, что уже работает")
+    elif bridge_alive(port):
+        print(f"мост уже слушает 127.0.0.1:{port} — использую его")
+    else:
+        cmd = [sys.executable, "-m", "ai_director", "serve", "--port", str(port),
+               "--config", str(CONFIG if CONFIG.exists() else pathlib.Path(__file__).with_name("config.example.json"))]
+        if args.fake:
+            cmd.append("--fake")
+        print("поднимаю мост:", " ".join(cmd))
+        proc = subprocess.Popen(cmd, cwd=str(ROOT),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if not wait_bridge(port):
+            print("мост не поднялся за 20 с; вывод:")
+            if proc.stdout:
+                print(proc.stdout.read()[-2000:])
+            proc.terminate()
+            return 1
+        print(f"мост слушает 127.0.0.1:{port}")
+
+    def stop_bridge() -> None:
+        """Мост — наш ребёнок: закрывать его обязан тот, кто поднял.
+
+        Иначе игра остаётся без режиссёра до перезагрузки ПК, а порт занят
+        так, что `play` во второй раз молча подключится к «мёртвому» мосту.
+        """
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+    # 2. Игра.
+    exe = pathlib.Path(args.exe or cfg.get("game", {}).get("opengothic_exe", ""))
+    if not exe.is_file():
+        print(f"нет исполняемого файла игры: {exe or '(не задан game.opengothic_exe)'}")
+        print("укажи его в launcher/config.json → game.opengothic_exe")
+        stop_bridge()
+        return 1
+
+    ready = pathlib.Path(args.ready or (ROOT / ".cache" / "dev" / "ready.json"))
+    ready.parent.mkdir(parents=True, exist_ok=True)
+    ready.unlink(missing_ok=True)
+
+    argv = [str(exe), "-g", str(game.get("gothic2_path", "")),
+            "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini"),
+            "-window", "-nomenu", "-bridge", f"127.0.0.1:{port}",
+            "-devready", str(ready)]
+    argv += ["-w", args.world] if args.world else ["-save", "q"]
+    if args.tp:
+        argv += ["-devtp", args.tp]
+    print("запускаю игру:", " ".join(argv))
+    gproc = subprocess.Popen(argv, cwd=str(exe.parent))
+
+    # 3. Ждём именно мир, а не таймаут: маркер пишет сам движок после загрузки.
+    print(f"жду загрузку мира (маркер {ready})…")
+    import time
+    deadline = time.time() + args.timeout
+    while time.time() < deadline:
+        if ready.exists():
+            print("мир загружен — режиссёр слышит мир")
+            break
+        if gproc.poll() is not None:
+            print(f"игра закрылась с кодом {gproc.returncode}")
+            break
+        time.sleep(0.3)
+    else:
+        print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
+
+    print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
+    if proc:
+        print("мост работает в этом окне; Ctrl+C — остановить и его")
+        try:
+            proc.wait()
+        except KeyboardInterrupt:
+            pass
+    stop_bridge()
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -207,6 +389,8 @@ def main(argv: list[str] | None = None) -> int:
     ks.add_argument("--provider", default="proxyapi")
     ks.add_argument("--kind", default="llm", choices=["llm", "tts", "s3"])
     ks.add_argument("--key", default="")
+    ks.add_argument("--from-file", default="",
+                    help="взять ключ из файла (например ~/Desktop/OpenRouter.txt)")
     ks.add_argument("--base-url", default=None)
     ks.set_defaults(func=cmd_key_set)
 
@@ -214,7 +398,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     p.set_defaults(func=cmd_preset)
 
-    pr = sub.add_parser("probe"); pr.set_defaults(func=cmd_probe)
+    pr = sub.add_parser("probe")
+    pr.add_argument("--model", default="", help="проверить конкретную модель")
+    pr.set_defaults(func=cmd_probe)
+
+    pl = sub.add_parser("play", help="поднять мост и запустить игру")
+    pl.add_argument("--port", type=int, default=0)
+    pl.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
+    pl.add_argument("--world", default="WORLD.ZEN", help="пустой — грузить quick save")
+    pl.add_argument("--tp", default="", help="телепорт на вейпоинт при старте")
+    pl.add_argument("--ready", default="", help="файл-маркер готовности мира")
+    pl.add_argument("--timeout", type=float, default=180.0)
+    pl.add_argument("--fake", action="store_true", help="LLM-заглушка, без ключа")
+    pl.add_argument("--no-bridge", action="store_true", help="игра к уже работающему мосту")
+    pl.set_defaults(func=cmd_play)
 
     args = ap.parse_args(argv)
     return int(args.func(args))

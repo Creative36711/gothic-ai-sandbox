@@ -18,6 +18,7 @@
   "game": {
     "gothic2_path": "C:/Games/Gothic II",
     "opengothic_path": "C:/Games/OpenGothic",
+    "opengothic_exe": "C:/Games/OpenGothic/Gothic2Notr.exe",
     "gothic1_path": "C:/Games/Gothic"
   },
   "bridge": {

@@ -106,7 +106,9 @@ def world_slice_block(snap: WorldSnapshot | None, *, max_npcs: int = 12) -> str:
     ]
     if p:
         inv = ", ".join(f"{k}×{v}" for k, v in list(p.inventory.items())[:10]) or "пусто"
-        lines.append(f"Игрок: {p.display_name or snap.player_id}, hp={p.hp}, "
+        # `Игрок: NPC:0 (Я)` — id первым: по этой строке и код, и модель
+        # понимают, что герой не адресат собственной реплики.
+        lines.append(f"Игрок: {snap.player_id} ({p.display_name or 'герой'}), hp={p.hp}, "
                      f"позиция={p.pos.as_list()}, инвентарь: {inv}")
     else:
         lines.append("Игрок: данные отсутствуют")
@@ -142,14 +144,32 @@ def correction_block(errors: list[str]) -> str:
             + "\nИсправь ход: не повторяй то же действие.")
 
 
-def ask_directive(*, slot: str, npc_name: str = "", volume: str = "normal") -> str:
-    """Короткая инструкция под тип задачи — держим её последней."""
+FOCUS_KINDS = {"npc_focus"}   # взгляд, а не разговор: молчание — нормальный ход
+
+
+def ask_directive(*, slot: str, npc_name: str = "", volume: str = "normal",
+                  event_kind: str = "") -> str:
+    """Короткая инструкция под тип задачи — держим её последней.
+
+    Разделение `npc_focus` / `dialog_open` здесь принципиальное. Игрок водит
+    камерой постоянно: если на каждый взгляд отвечать репликой, колония
+    превращается в радио. Поэтому на фокус разрешено молчать (и это самый
+    частый правильный ход), а на открытый диалог NPC обязан ответить.
+    """
     if slot == "crowd":
         return ("Сгенерируй 10 коротких фоновых реплик массовки: слухи, ворчание, "
                 "перекличка стражи. По одной строке на реплику, без нумерации.")
+    if slot == "dialog" and event_kind in FOCUS_KINDS:
+        target = f" {npc_name}" if npc_name else ""
+        return (f"Игрок только посмотрел на{target} — это ещё не разговор. "
+                "Молчание — нормальный ход: не вызывай инструментов, если нет "
+                "веской причины (угроза, окрик стражи, реакция на событие). "
+                "Если реплика нужна — ровно один npc_say, коротко.")
     if slot == "dialog":
         target = f" от лица {npc_name}" if npc_name else ""
-        return f"Ответь репликой NPC{target}. Один-два инструмента максимум."
+        return (f"Завязался разговор. Ответь репликой NPC{target} (один npc_say), "
+                "затем дай игроку 2-4 варианта ответа через dialog_choice — "
+                "иначе ему нечем продолжить диалог. Больше инструментов не надо.")
     if slot == "chapter":
         return "Опиши смену состояния мира: 3-6 инструментов, которые задают новую сцену."
     if slot == "summary":

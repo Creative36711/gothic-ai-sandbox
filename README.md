@@ -42,9 +42,10 @@ worlds/
   kharkov/               аддон (ADDONWORLD.ZEN, 1510 точек)
   npc_instances.json     310 идентификаторов NPC из скриптов
 launcher/
-  launcher.py            ключи (DPAPI), пресеты, doctor, probe
+  launcher.py            ключи (DPAPI), пресеты, doctor, probe, play
 tools/engine_check.py    сверка с upstream OpenGothic без форка
 docs/PLAN.md             порядок работ и почему так
+docs/HANDOFF.md          передача работы: состояние, что делать дальше, ловушки
 docs/BUILD.md            сборка движка: инкрементальность, тулчейн, чек-лист
 docs/CI.md               что и зачем проверяет GitHub Actions
 docs/DECISIONS.md        клонировать или форкать (и три уровня интеграции)
@@ -69,6 +70,12 @@ curl "localhost:8770/route?world=WORLD.ZEN&from=GAME_START&to=CASTLE"
 несуществующему NPC и посылает Диего в вейпоинт Хориниса — оба действия
 отклоняются с причиной, после чего ход перегенерируется.
 
+## Если работу продолжает другой агент
+
+Начни с `docs/HANDOFF.md`: там текущее состояние, порядок следующих шагов,
+жёсткие правила и таблица ловушек, каждая из которых уже стоила времени.
+Короткая версия — в конце файла, её можно вставить в первое сообщение.
+
 ## С настоящей моделью
 
 ```bash
@@ -78,7 +85,16 @@ python launcher/launcher.py preset naemnik
 python launcher/launcher.py probe                 # дешёвый запрос: жив ли ключ
 python -m ai_director sim --live                  # режиссёр на живой LLM
 python -m ai_director serve --port 8770           # мост для движка
+python launcher/launcher.py play                  # мост + игра одной командой
 ```
+
+`play` поднимает мост, ждёт, что порт реально слушает, запускает
+`Gothic2Notr.exe -bridge 127.0.0.1:<port>` и ждёт маркер `-devready` от самого
+движка — то есть «мир загружен», а не «прошло N секунд». Мост, поднятый
+лаунчером, лаунчер и гасит; уже работающий мост он не трогает. Путь к игре —
+`game.opengothic_exe` в `launcher/config.json`. Без ключа добавь `--fake`:
+режиссёр ответит одной фразой, но весь круг «фокус на NPC → реплика в игре»
+замкнётся, и это можно дать человеку.
 
 Ключи хранятся в `%LOCALAPPDATA%\GothicAI\secrets.bin` под DPAPI
 (Linux/macOS — `~/.config/gothic-ai/secrets.json`, 0600) и в репозиторий не

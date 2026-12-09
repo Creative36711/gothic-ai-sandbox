@@ -42,15 +42,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
     store = WorldStateStore(cfg.get("db", ".cache/world.sqlite3"))
     memory = Memory(store, HashingEmbedder())
     if args.fake:
-        from .llm import LlmReply, ScriptedLlm
-        client = ScriptedLlm([
-            LlmReply(text="(фейк-режиссёр) NPC реагирует на игрока.",
-                     tool_calls=[{"id": "f1", "function": {
-                         "name": "npc_say", "arguments": {
-                             "npc_id": "NPC:2211",
-                             "text": "Ты кто такой? Здесь чужих не любят.",
-                             "emotion_anim": "SUSPICIOUS"}}}]),
-        ] * 64)
+        # Эхо-заглушка отвечает первому NPC из контекста: id на живой игре
+        # заранее неизвестен, а жёсткий id валидатор отклоняет.
+        from .llm import SnapshotEchoLlm
+        client = SnapshotEchoLlm("Ты кто такой? Здесь чужих не любят.")
         print("  режим --fake: LLM заменена заглушкой, ключ не нужен")
     else:
         client = ChatClient(routing.provider, routing.model_for("dialog"))
