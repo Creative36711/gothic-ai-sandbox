@@ -77,11 +77,12 @@ tools/dev/update-upstream-smoke.ps1  проверка четырёх марке�
 
 ### Шаг 2 — ключ OpenRouter и настоящая LLM
 
-Ключ лежит на рабочем столе ПК: `OpenRouter.txt`. **Не печатать его в чат, не
+Ключ лежит на рабочем столе ПК: `C:\Users\Creative\Desktop\Open Router.txt`
+(именно с пробелом; проверено 2026-12-09). **Не печатать его в чат, не
 класть в репозиторий, не выводить целиком в логи.** Читать только через:
 
 ```powershell
-python launcher/launcher.py key set --provider openrouter --from-file "$env:USERPROFILE\Desktop\OpenRouter.txt"
+python launcher/launcher.py key set --provider openrouter --from-file "$env:USERPROFILE\Desktop\Open Router.txt"
 python launcher/launcher.py preset openrouter_free
 python launcher/launcher.py probe
 ```
@@ -90,6 +91,19 @@ python launcher/launcher.py probe
 `openrouter_free` на моделях с суффиксом `:free`, `probe` сам берёт из
 `/models` бесплатную модель **с поддержкой tool calling** (без `tools` модель
 формально жива, но в игре не скажет ничего).
+
+Пути на ПК (проверено запросом через мост 2026-12-09, не по памяти):
+
+| что | путь |
+|---|---|
+| собранный движок | `C:\Users\Creative\gothic-ai-dev\OpenGothic-build2\opengothic\Gothic2Notr.exe` |
+| ресурсы G2 (mod-сборка) | `C:\Users\Creative\gothic-ai-dev\g2-g1mod` |
+| русские ресурсы | `C:\Users\Creative\gothic-ai-dev\g2-g1mod-ru` |
+| python | `C:\Users\Creative\AppData\Local\Programs\Python\Python312\python.exe` |
+| PowerShell | 5.1.18362.145 — не 7, `??`/тернарник/`-AsHashtable` недоступны |
+
+`Gothic2.exe` из `g2-g1mod\System` — это **оригинальная** игра 2012 года, не
+наш билд. Не путать: запускать надо `OpenGothic-build2`.
 
 После этого — прогон игры **без** `--fake` и разбор того, что модель ломает.
 Ожидаемые проблемы (проверить именно их, они типовые):
