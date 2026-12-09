@@ -151,13 +151,44 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _read_key_file(path: pathlib.Path) -> str:
+    """Ключ из файла: первая непустая строка, которая не похожа на заметку.
+
+    Файлы вида «OpenRouter.txt» люди создают руками и кладут туда то ключ, то
+    ``sk-or-...``, то строку «ключ: sk-or-...». Гадать не нужно: берём первую
+    строку с префиксом ключа, иначе первую непустую.
+    """
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    for ln in lines:
+        if ln.startswith(("sk-", "sk_", "sk-or-", "gsk_", "xai-")):
+            return ln
+    return lines[0] if lines else ""
+
+
 def cmd_key_set(args: argparse.Namespace) -> int:
     if args.provider not in DEFAULT_PROVIDERS and args.base_url is None:
         print(f"неизвестный провайдер {args.provider}; известны: {', '.join(DEFAULT_PROVIDERS)}")
         return 1
-    key = args.key or input("ключ: ").strip()
+    key = args.key
+    if args.from_file:
+        src = pathlib.Path(args.from_file).expanduser()
+        if not src.is_file():
+            print(f"нет файла {src}")
+            return 1
+        key = _read_key_file(src)
+        if not key:
+            print(f"файл {src} пуст — ключа в нём нет")
+            return 1
+    if not key:
+        if not sys.stdin.isatty():
+            print("ключ не задан: `key set --key ...`, `--from-file <файл>` "
+                  "или обычный запуск в терминале")
+            return 1
+        key = input("ключ: ").strip()
     path = save_key(args.kind, args.provider, key)
-    print(f"сохранено в {path}")
+    # В выводе — только отпечаток: ключ не должен попадать в логи и скриншоты.
+    print(f"сохранено в {path} (ключ …{key[-4:]}, {len(key)} симв.)")
     return 0
 
 
@@ -187,13 +218,45 @@ def cmd_probe(args: argparse.Namespace) -> int:
     if not routing.provider.api_key:
         print("нет ключа LLM — сначала `key set --provider <id>`")
         return 1
-    client = ChatClient(routing.provider, routing.model_for("crowd"), timeout=20, max_retries=0)
+    # Живой список моделей лучше любого хардкода: бесплатные id на OpenRouter
+    # меняются каждые несколько недель, и «модель не найдена» — самая частая
+    # причина ложного «ключ не работает».
+    candidates = free_models(routing.provider)
+    model = args.model or (candidates[0] if candidates else routing.model_for("crowd"))
+    if not args.model and candidates:
+        print(f"свободные модели у провайдера: {', '.join(candidates[:5])}")
+    print(f"проверяю ключ на модели {model}")
+    client = ChatClient(routing.provider, model, timeout=30, max_retries=0)
     reply = client.complete([{"role": "user", "content": "ответь одним словом: жив"}], max_tokens=8)
     if reply.ok:
-        print(f"ключ работает ({routing.provider.id}); usage={reply.usage.as_dict()}")
+        print(f"ключ работает ({routing.provider.id}, {model}); usage={reply.usage.as_dict()}")
         return 0
     print(f"ошибка: {reply.error}")
     return 1
+
+
+def free_models(provider) -> list[str]:
+    """Бесплатные модели с поддержкой инструментов, по убыванию контекста.
+
+    Именно с tool calling: режиссёр работает только через вызовы инструментов,
+    и модель без `tools` формально «жива», но в игре не скажет ничего.
+    """
+    import urllib.request
+    url = provider.base_url.rstrip("/") + "/models"
+    try:
+        with urllib.request.urlopen(url, timeout=15) as r:
+            data = json.loads(r.read())
+    except Exception:
+        return []
+    out = []
+    for m in data.get("data", []):
+        mid = str(m.get("id", ""))
+        if not mid.endswith(":free"):
+            continue
+        if "tools" not in (m.get("supported_parameters") or []):
+            continue
+        out.append((int(m.get("context_length") or 0), mid))
+    return [mid for _, mid in sorted(out, reverse=True)]
 
 
 # --- play: одна кнопка ------------------------------------------------------
@@ -326,6 +389,8 @@ def main(argv: list[str] | None = None) -> int:
     ks.add_argument("--provider", default="proxyapi")
     ks.add_argument("--kind", default="llm", choices=["llm", "tts", "s3"])
     ks.add_argument("--key", default="")
+    ks.add_argument("--from-file", default="",
+                    help="взять ключ из файла (например ~/Desktop/OpenRouter.txt)")
     ks.add_argument("--base-url", default=None)
     ks.set_defaults(func=cmd_key_set)
 
@@ -333,7 +398,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("name")
     p.set_defaults(func=cmd_preset)
 
-    pr = sub.add_parser("probe"); pr.set_defaults(func=cmd_probe)
+    pr = sub.add_parser("probe")
+    pr.add_argument("--model", default="", help="проверить конкретную модель")
+    pr.set_defaults(func=cmd_probe)
 
     pl = sub.add_parser("play", help="поднять мост и запустить игру")
     pl.add_argument("--port", type=int, default=0)

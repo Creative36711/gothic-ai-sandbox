@@ -11,6 +11,7 @@ import importlib.util
 import pathlib
 import socket
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -42,6 +43,30 @@ class TestPlay(unittest.TestCase):
     def test_play_returns_error_when_exe_is_not_configured(self):
         rc = launcher.main(["play", "--port", str(free_port()), "--exe", str(ROOT / "nope.exe")])
         self.assertEqual(rc, 1)
+
+
+class TestKeyFile(unittest.TestCase):
+    """Ключ из файла: пользователь кладёт его как удобно, читаем однозначно."""
+
+    def test_key_file_with_note_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / "OpenRouter.txt"
+            f.write_text("ключ для OpenRouter\n\nsk-or-v1-abcdef123456\n", encoding="utf-8")
+            self.assertEqual(launcher._read_key_file(f), "sk-or-v1-abcdef123456")
+
+    def test_key_file_without_prefix(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / "k.txt"
+            f.write_text("\n\nAQVN-secret\n", encoding="utf-8")
+            self.assertEqual(launcher._read_key_file(f), "AQVN-secret")
+
+    def test_empty_file_is_reported_not_saved(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / "empty.txt"
+            f.write_text("   \n\n", encoding="utf-8")
+            self.assertEqual(launcher._read_key_file(f), "")
+            rc = launcher.main(["key", "set", "--provider", "openrouter", "--from-file", str(f)])
+            self.assertEqual(rc, 1)
 
 
 if __name__ == "__main__":

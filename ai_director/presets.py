@@ -88,6 +88,22 @@ DEFAULT_PRESETS: dict[str, Preset] = {
         note="Дорогая модель только на старте, смене глав и локаций."),
 }
 
+# Бесплатные модели OpenRouter: id с суффиксом `:free`, платить нечем и не за
+# что. Годятся, чтобы прогнать весь круг «событие → режиссёр → команда → игра»
+# и увидеть, где именно ломается поведение модели, а не наш код.
+#
+# Сознательно НЕ переиспользуют платные id из presets выше: `deepseek-v3.2-flash`
+# на OpenRouter платный, и прогон «на халяву» молча упирался бы в 402.
+DEFAULT_PRESETS["openrouter_free"] = Preset(
+    id="openrouter_free", name="Даром (OpenRouter :free)", price_10h=0,
+    tts_policy="key_only",
+    models={"director": "deepseek/deepseek-chat-v3-0324:free",
+            "dialog": "deepseek/deepseek-chat-v3-0324:free",
+            "crowd": "meta-llama/llama-3.3-70b-instruct:free",
+            "chapter": "deepseek/deepseek-chat-v3-0324:free",
+            "summary": "meta-llama/llama-3.3-70b-instruct:free"},
+    note="0 ₽: бесплатные модели OpenRouter. Для проверки прототипа, не для игры.")
+
 DEFAULT_PRESET = "naemnik"
 
 
