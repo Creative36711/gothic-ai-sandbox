@@ -382,12 +382,14 @@ void bridgeOnTick() {
                     ", len=", int(snap.size()));
   // seq монотонный: режиссёр отбрасывает устаревшие снимки.
   s.seq++;
-  const auto insertAt = snap.find("{\"type\":\"world_snapshot\"");
-  if(insertAt == 0) {
-    const auto pos = snap.find(',');
-    if(pos != std::string::npos)
-      snap.insert(pos + 1, "\"seq\":" + std::to_string(s.seq) + ",");
-    }
+  // seq вставляем сразу после поля type. Искать первый попавшийся запятую
+  // нельзя: кадр может начинаться с объекта player, и вставка ломает JSON.
+  const std::string typeField = "\"type\":\"world_snapshot\"";
+  const auto insertAt = snap.find(typeField);
+  if(insertAt != std::string::npos)
+    snap.insert(insertAt + typeField.size(), ",\"seq\":" + std::to_string(s.seq));
+  if(s.seq <= 1)
+    Tempest::Log::i("[bridge] snapshot-json ", snap);
   if(s.seq == 1) {
     // Первый снимок сохраняем на диск: по нему воспроизводим разбор без игры.
     std::ofstream f("bridge-snapshot1.json", std::ios::trunc);
