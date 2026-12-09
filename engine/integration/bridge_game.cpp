@@ -195,6 +195,7 @@ void executeSay(const Command& cmd) {
 
   // Субтитр: то же окно, куда игра печатает описания предметов и реплики.
   std::string line = speaker.empty() ? text : (speaker + ": " + text);
+  Tempest::Log::i("[bridge] npc_say ", id, " -> ", line);
   Gothic::inst().onPrint(line);
   st().ws.sendText(commandResult(cmd.cmdId, "ok"));
   }
@@ -204,6 +205,7 @@ void executeCommand(const Command& cmd) {
     executeSay(cmd);
     return;
     }
+  Tempest::Log::i("[bridge] rejected tool ", cmd.tool);
   st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_tool"));
   }
 
@@ -245,6 +247,8 @@ void handleFrame(const std::string& frame) {
       st().ws.sendText(commandResult(std::string_view(rej).substr(0, pos), "rejected",
                                      std::string_view(rej).substr(pos + 1)));
       }
+    if(!parsed.commands.empty())
+      Tempest::Log::i("[bridge] commands: ", int(parsed.commands.size()));
     for(const auto& cmd : parsed.commands)
       executeCommand(cmd);
     return;
