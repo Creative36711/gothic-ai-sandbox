@@ -494,6 +494,27 @@ class TestBridge(unittest.TestCase):
                           "status": "ok"})
         self.assertTrue(any(f["type"] == "dialog_line" for f in self.out))
 
+    def test_dialog_line_says_whether_voice_is_ready(self):
+        """Движок должен знать заранее: играть файл или только печатать текст.
+
+        Ключ голоса выводится из npc_id, поэтому один NPC звучит одинаково во
+        всех сессиях, а путь всегда указывает в кэш TTS.
+        """
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say"]})
+        self.bridge.feed({"type": "world_snapshot", "world_name": "WORLD.ZEN", "seq": 1,
+                          "npcs_nearby": [{"npc_id": "NPC:13", "display_name": "Торус"}]})
+        self.llm.replies = [LlmReply(tool_calls=[{"id": "1", "function": {
+            "name": "npc_say", "arguments": {"npc_id": "NPC:13", "text": "Стой."}}}])]
+        self.bridge.feed({"type": "event", "kind": "dialog_open", "world_name": "WORLD.ZEN",
+                          "npc_id": "NPC:13"})
+        batch = next(f for f in self.out if f["type"] == "commands")
+        self.bridge.feed({"type": "command_result", "cmd_id": batch["commands"][0]["cmd_id"],
+                          "status": "ok"})
+        line = next(f for f in self.out if f["type"] == "dialog_line")
+        self.assertEqual(line["voice_id"], "npc_NPC13")
+        self.assertFalse(line["voice_ready"])          # кэш пуст — играем без звука
+        self.assertEqual(line["voice_file"], "")
+
     def test_capabilities_filter_model_tools_and_block_unadvertised_calls(self):
         self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say"]})
         self.assertEqual(self.out[-1]["tools"], ["npc_say"])

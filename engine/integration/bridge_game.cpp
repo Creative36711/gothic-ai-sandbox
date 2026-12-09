@@ -9,6 +9,8 @@
 #include <vector>
 
 #include <Tempest/Log>
+#include <Tempest/Sound>
+#include <Tempest/SoundEffect>
 
 #include "bridge_net.h"
 #include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
@@ -18,6 +20,7 @@
 #include "world/waypoint.h"
 #include "world/objects/npc.h"
 #include "game/constants.h"
+#include "game/gamesession.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -63,6 +66,11 @@ struct State {
   int32_t     eventSeq = 0;        // счётчик id событий (не путать со снимками)
   bool        dialogBound = false; // подписка на onDialogPipe уже сделана
   std::string dialogNpc;           // "NPC:<id>" открытого диалога ("" — нет)
+  std::string lastSayId;           // кому адресован последний npc_say
+  std::string lastSayText;         // его текст — нужен, если озвучка придёт позже
+  Tempest::SoundEffect voice;      // проигрывается в тике, не в потоке сокета
+  std::string voicePath;           // ждёт тика, чтобы загрузиться в главном потоке
+  std::string voiceNpc;
 
   // Фокус игрока: на кого он смотрит. `npc_focus` — самое частое событие и
   // главный вход режиссёра, поэтому шлём только при смене цели и не чаще
@@ -143,6 +151,13 @@ auto fromUtf8(std::string_view s) -> std::string {
 #else
   return std::string(s);
 #endif
+  }
+
+// Есть ли файл: путь к озвучке приходит извне (это кэш TTS на стороне
+// режиссёра), поэтому существование проверяем, а не доверяем.
+auto fileExists(const std::string& path) -> bool {
+  std::ifstream f(path.c_str(), std::ios::binary);
+  return bool(f);
   }
 
 // Имя говорящего по id из последнего снимка (пусто, если не нашли).
@@ -255,6 +270,7 @@ void executeSay(const Command& cmd) {
   const std::string line = speaker.empty() ? text : (speaker + ": " + text);
   Tempest::Log::i("[bridge] npc_say ", id, " -> ", line);
   Gothic::inst().onPrint(fromUtf8(line));
+  st().lastSayId = id;
   st().ws.sendText(commandResult(cmd.cmdId, "ok"));
   }
 
@@ -281,6 +297,25 @@ void handleFrame(const std::string& frame) {
   const std::string type = (typeIt != d.MemberEnd() && typeIt->value.IsString())
                              ? std::string(typeIt->value.GetString(), typeIt->value.GetStringLength())
                              : std::string();
+
+  if(type == "dialog_line") {
+    // Озвучка. Файл выбираем здесь, а грузим и играем в тике: `handleFrame`
+    // зовётся из `bridgeOnTick`, но порядок внутри тика не гарантирует, что
+    // мир уже готов, а `SoundDevice` не любит загрузку посреди кадра.
+    auto* w = Gothic::inst().world();
+    if(w == nullptr)
+      return;
+    const std::string npcId = argString(frame, "npc_id");
+    const std::string file  = argString(frame, "voice_file");
+    if(file.empty() || !fileExists(file)) {
+      // Кэша нет — субтитр уже на экране, звука не будет. Нечего и грузить.
+      return;
+      }
+    st().voicePath = file;
+    st().voiceNpc  = npcId;
+    Tempest::Log::i("[bridge] voice queued: ", file);
+    return;
+    }
 
   if(type == "hello_ack") {
     std::string tools = "?";
@@ -565,6 +600,17 @@ void bridgeOnTick() {
   // Дальше мир говорит сам: фокус на NPC и начало диалога. Без этого игра
   // оставалась «одной репликой при загрузке».
   emitWorldEvents(now);
+
+  // Озвучка, отложенная из потока сокета.
+  if(!s.voicePath.empty()) {
+    s.voice = Tempest::SoundEffect();
+    Tempest::Sound snd(s.voicePath);
+    if(auto* game = Gothic::inst().gameSession()) {
+      s.voice = game->loadSound(snd);
+      s.voice.play();
+      }
+    s.voicePath.clear();
+    }
 
   }
 

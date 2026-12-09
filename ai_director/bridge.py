@@ -53,6 +53,16 @@ SLOT_FOR_EVENT = {
 }
 
 
+def _voice_key(npc_id: str) -> str:
+    """Стабильный ключ голоса NPC.
+
+    Модель может назначить голос в поле `voice_id`, но путь к файлу кэша
+    строится от этого ключа, поэтому по умолчанию он выводится из npc_id —
+    одинаковые NPC звучат одинаково от запуска к запуску.
+    """
+    return "npc_" + "".join(ch for ch in npc_id if ch.isalnum() or ch in "_-")
+
+
 def slot_for(kind: str) -> str:
     return SLOT_FOR_EVENT.get(kind, "dialog")
 
@@ -254,14 +264,37 @@ class Bridge:
             return
         args, tool = command["args"], command["tool"]
         if tool in ("npc_say", "npc_whisper_or_shout"):
-            self._out({"type": "dialog_line", "cmd_id": cmd_id, "npc_id": args["npc_id"],
-                       "text": args["text"], "emotion": args.get("emotion_anim", "NEUTRAL"),
-                       "anim": "TALK"})
+            line = {"type": "dialog_line", "cmd_id": cmd_id, "npc_id": args["npc_id"],
+                    "text": args["text"], "emotion": args.get("emotion_anim", "NEUTRAL"),
+                    "anim": "TALK"}
+            line.update(self._voice(args["npc_id"], args["text"], line["emotion"]))
+            self._out(line)
         elif tool == "dialog_choice":
             self._out({"type": "dialog_choice", "cmd_id": cmd_id, "npc_id": args["npc_id"],
                        "prompt": args.get("prompt", ""), "options": args.get("options", [])})
 
     # ------------------------------------------------------------------
+    def _voice(self, npc_id: str, text: str, emotion: str) -> dict[str, Any]:
+        """Озвучка для реплики: путь к готовому файлу или запрос на синтез.
+
+        Почему так, а не «сгенерировать и отдать байты в WebSocket»: звук
+        кодируется в ogg/opus, кадр вырос бы до сотен килобайт, а движку всё
+        равно нужен файл — он играет его через Sound без перекодирования.
+
+        Движку отдаётся только то, что лежит в кэше. Если файла нет и ключа
+        TTS нет, реплика уходит без звука: субтитр важнее озвучки, игра не
+        должна ждать сеть. Синтез в один ход с разговором — следующий шаг.
+        """
+        key = _voice_key(npc_id)
+        try:
+            utt = self.tts.split(npc_id, text, key, emotion)[0]
+        except Exception:                    # кривой текст — не повод молчать
+            return {}
+        path = self.tts.cache_dir / f"{utt.key}.ogg"
+        if path.exists():
+            return {"voice_id": key, "voice_file": str(path), "voice_ready": True}
+        return {"voice_id": key, "voice_file": "", "voice_ready": False}
+
     def _out(self, payload: dict[str, Any]) -> None:
         self.stats["frames_out"] += 1
         self.send(payload)
