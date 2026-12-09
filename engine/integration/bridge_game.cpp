@@ -106,6 +106,37 @@ auto toUtf8(std::string_view s) -> std::string {
 #endif
   }
 
+// Обратное направление: мост говорит в UTF-8, а шрифты игры ждут байты
+// кодировки мода (cp1251). Без перекодировки субтитр превращается в мусор.
+auto fromUtf8(std::string_view s) -> std::string {
+#ifdef _WIN32
+  if(s.empty())
+    return {};
+  const int wn = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
+  if(wn <= 0)
+    return std::string(s);
+  std::wstring w(size_t(wn), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), wn);
+  const int an = WideCharToMultiByte(1251, 0, w.data(), wn, nullptr, 0, nullptr, nullptr);
+  if(an <= 0)
+    return std::string(s);
+  std::string out(size_t(an), '\0');
+  WideCharToMultiByte(1251, 0, w.data(), wn, out.data(), an, nullptr, nullptr);
+  return out;
+#else
+  return std::string(s);
+#endif
+  }
+
+// Имя говорящего по id из последнего снимка (пусто, если не нашли).
+auto speakerName(std::string_view id) -> std::string {
+  for(const auto& it : st().nearby) {
+    if(it.first == id && it.second != nullptr)
+      return toUtf8(it.second->displayName());
+    }
+  return {};
+  }
+
 // ------------------------------------------------------------------ снимок
 
 auto npcIdOf(World& w, const Npc& n) -> std::string {
@@ -201,18 +232,12 @@ void executeSay(const Command& cmd) {
     return;
     }
 
-  std::string speaker;
-  for(const auto& it : st().nearby) {
-    if(it.first != id || it.second == nullptr)
-      continue;
-    speaker = toUtf8(it.second->displayName());
-    break;
-    }
+  const auto speaker = speakerName(id);
 
   // Субтитр: то же окно, куда игра печатает описания предметов и реплики.
-  std::string line = speaker.empty() ? text : (speaker + ": " + text);
+  const std::string line = speaker.empty() ? text : (speaker + ": " + text);
   Tempest::Log::i("[bridge] npc_say ", id, " -> ", line);
-  Gothic::inst().onPrint(line);
+  Gothic::inst().onPrint(fromUtf8(line));
   st().ws.sendText(commandResult(cmd.cmdId, "ok"));
   }
 
@@ -273,8 +298,10 @@ void handleFrame(const std::string& frame) {
   if(type == "dialog_line") {
     const auto text = argString(frame, "text");
     const auto npc  = argString(frame, "npc_id");
-    if(!text.empty())
-      Gothic::inst().onPrint(npc.empty() ? text : (npc + ": " + text));
+    if(text.empty())
+      return;
+    const auto who = speakerName(npc);
+    Gothic::inst().onPrint(fromUtf8(who.empty() ? text : (who + ": " + text)));
     return;
     }
 
