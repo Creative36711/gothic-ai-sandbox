@@ -1,0 +1,206 @@
+"""Клиент LLM через OpenAI-совместимый HTTP. Только stdlib.
+
+Особенности, которые нам нужны:
+* tool calling (`tools` + `tool_choice: auto`);
+* **Prompt Caching** — неизменяемые блоки (правила мира, справочник функций,
+  досье NPC) кладутся в начало system-сообщения, байт-в-байт одинаково,
+  чтобы провайдер попал в кэш префикса;
+* учёт usage с `cached_tokens`, чтобы пресеты «стоимость за 10 часов» можно
+  было считать по факту, а не на глаз.
+"""
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from .presets import Provider
+
+
+@dataclass(slots=True)
+class Usage:
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+    calls: int = 0
+
+    def add(self, other: "Usage") -> None:
+        self.prompt_tokens += other.prompt_tokens
+        self.completion_tokens += other.completion_tokens
+        self.cached_tokens += other.cached_tokens
+        self.calls += other.calls
+
+    def as_dict(self) -> dict[str, int]:
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "cached_tokens": self.cached_tokens,
+            "calls": self.calls,
+        }
+
+    def cache_hit_rate(self) -> float:
+        if not self.prompt_tokens:
+            return 0.0
+        return self.cached_tokens / self.prompt_tokens
+
+
+@dataclass(slots=True)
+class LlmReply:
+    text: str = ""
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
+    raw: dict[str, Any] = field(default_factory=dict)
+    error: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return not self.error
+
+
+class LlmError(RuntimeError):
+    pass
+
+
+class ChatClient:
+    """Тонкая обёртка над /chat/completions."""
+
+    def __init__(self, provider: Provider, model: str, *, timeout: float = 60.0,
+                 temperature: float = 0.7, max_retries: int = 2,
+                 transport: Callable[[urllib.request.Request, float], bytes] | None = None):
+        self.provider = provider
+        self.model = model
+        self.timeout = timeout
+        self.temperature = temperature
+        self.max_retries = max_retries
+        self._transport = transport or self._default_transport
+        self.usage = Usage()
+
+    # -- транспорт --------------------------------------------------------
+    @staticmethod
+    def _default_transport(req: urllib.request.Request, timeout: float) -> bytes:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+
+    def _headers(self) -> dict[str, str]:
+        h = {"Content-Type": "application/json"}
+        if self.provider.api_key:
+            h["Authorization"] = f"Bearer {self.provider.api_key}"
+        if self.provider.id == "openrouter":
+            h.setdefault("HTTP-Referer", "https://github.com/Creative36711/gothic-ai-sandbox")
+            h.setdefault("X-Title", "Gothic AI Sandbox")
+        h.update(self.provider.extra_headers)
+        return h
+
+    # -- основной вызов ----------------------------------------------------
+    def complete(self, messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] | None = None,
+                 tool_choice: str | dict[str, Any] = "auto", temperature: float | None = None,
+                 max_tokens: int = 900) -> LlmReply:
+        if not self.provider.api_key and self.provider.id != "local":
+            return LlmReply(error="no_api_key: укажите ключ в лаунчере "
+                                  "(launcher.py key set --provider <id>)")
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature if temperature is None else temperature,
+            "max_tokens": max_tokens,
+            "stream": False,
+        }
+        if tools:
+            body["tools"] = tools
+            body["tool_choice"] = tool_choice
+
+        raw_bytes = json.dumps(body, ensure_ascii=False).encode()
+        last_err = ""
+        for attempt in range(self.max_retries + 1):
+            req = urllib.request.Request(self.provider.chat_url(), data=raw_bytes,
+                                         headers=self._headers(), method="POST")
+            try:
+                data = json.loads(self._transport(req, self.timeout))
+                return self._parse(data)
+            except urllib.error.HTTPError as e:
+                try:
+                    raw = e.read()
+                    detail = raw.decode("utf-8", "replace")[:500] if isinstance(raw, bytes) else str(raw)[:500]
+                except Exception:
+                    detail = str(e.reason) if hasattr(e, "reason") else "http error"
+                last_err = f"HTTP {e.code}: {detail}"
+                if e.code in (400, 401, 403, 404):
+                    break                      # повтор не поможет
+            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+                last_err = f"{type(e).__name__}: {e}"
+            if attempt < self.max_retries:
+                time.sleep(0.8 * (attempt + 1))
+        return LlmReply(error=last_err or "unknown llm error")
+
+    def _parse(self, data: dict[str, Any]) -> LlmReply:
+        usage = Usage(calls=1)
+        u = data.get("usage") or {}
+        usage.prompt_tokens = int(u.get("prompt_tokens", 0) or 0)
+        usage.completion_tokens = int(u.get("completion_tokens", 0) or 0)
+        details = u.get("prompt_tokens_details") or {}
+        usage.cached_tokens = int(details.get("cached_tokens", 0) or 0)
+        if not usage.cached_tokens:
+            usage.cached_tokens = int(u.get("cache_read_input_tokens", 0) or 0)
+        self.usage.add(usage)
+
+        choices = data.get("choices") or []
+        if not choices:
+            return LlmReply(error="empty choices", usage=usage, raw=data)
+        msg = choices[0].get("message") or {}
+        calls = []
+        for i, tc in enumerate(msg.get("tool_calls") or []):
+            fn = tc.get("function") or {}
+            args = fn.get("arguments")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args or "{}")
+                except json.JSONDecodeError:
+                    args = {"__raw": args}
+            calls.append({"id": tc.get("id") or f"call_{i}", "type": "function",
+                          "function": {"name": fn.get("name", ""), "arguments": args or {}}})
+        return LlmReply(text=str(msg.get("content") or ""), tool_calls=calls, usage=usage, raw=data)
+
+
+class ScriptedLlm:
+    """Заглушка для симулятора: отдаёт заранее заданные ответы.
+
+    Позволяет прогонять режиссёра, валидатор и TTS-кэш без сети и без ключей.
+    """
+
+    def __init__(self, replies: list[LlmReply] | None = None):
+        self.replies = list(replies or [])
+        self.calls: list[list[dict[str, Any]]] = []
+        self.usage = Usage()
+
+    def complete(self, messages, *, tools=None, tool_choice="auto", temperature=None, max_tokens=900) -> LlmReply:
+        self.calls.append(messages)
+        if self.replies:
+            reply = self.replies.pop(0)
+        else:
+            reply = LlmReply(text="...")
+        self.usage.add(reply.usage)
+        return reply
+
+
+def build_system_prompt(immutable_blocks: list[str], dynamic_blocks: list[str]) -> list[dict[str, Any]]:
+    """Собирает messages так, чтобы кэшировался префикс.
+
+    Порядок жёсткий и стабильный:
+      1) правила мира (не меняется никогда),
+      2) справочник инструментов (тот же tools.json),
+      3) досье NPC в фиксированном порядке,
+      4) — и только потом меняющееся: срез мира, событие, память.
+    Всё, что выше черты, не должно содержать времени, id сессии, случайных
+    ключей — иначе кэш промахивается каждый ход.
+    """
+    frozen = "\n\n".join(immutable_blocks).strip()
+    moving = "\n\n".join(dynamic_blocks).strip()
+    messages: list[dict[str, Any]] = []
+    if frozen:
+        messages.append({"role": "system", "content": frozen})
+    if moving:
+        messages.append({"role": "user", "content": moving})
+    return messages

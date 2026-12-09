@@ -1,0 +1,701 @@
+"""Тесты ядра без сети и без ключей:  python -m unittest discover ai_director/tests"""
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from ai_director.bridge import Bridge, slot_for  # noqa: E402
+from ai_director.director import Director, load_tools_spec  # noqa: E402
+from ai_director.llm import ChatClient, LlmReply, ScriptedLlm, Usage, build_system_prompt  # noqa: E402
+from ai_director.memory import HashingEmbedder, Memory  # noqa: E402
+from ai_director.models import Event, ToolCall, WorldSnapshot  # noqa: E402
+from ai_director.navigation import Navigation, WayNet  # noqa: E402
+from ai_director.presets import DEFAULT_PRESETS, load_routing  # noqa: E402
+from ai_director.simulator import make_snapshot, seed  # noqa: E402
+from ai_director.tts import TtsEngine, cache_key, normalize, split_sentences  # noqa: E402
+from ai_director.validator import Validator  # noqa: E402
+from ai_director.worldstate import WorldStateStore  # noqa: E402
+
+
+def fresh_store() -> WorldStateStore:
+    tmp = tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False)
+    tmp.close()
+    store = WorldStateStore(tmp.name)
+    seed(store)
+    return store
+
+
+class TestTools(unittest.TestCase):
+    def test_tools_file_is_valid(self):
+        tools = load_tools_spec()
+        self.assertGreaterEqual(len(tools), 30, "должно быть 30+ примитивов")
+        names = [t["function"]["name"] for t in tools]
+        self.assertEqual(len(names), len(set(names)))
+        for t in tools:
+            fn = t["function"]
+            self.assertTrue(fn["description"], f"{fn['name']}: без описания")
+            self.assertEqual(fn["parameters"]["type"], "object")
+
+    def test_write_tools_declare_writes(self):
+        payload = json.loads((ROOT / "scripts_tools" / "tools.json").read_text(encoding="utf-8"))
+        by_name = {t["function"]["name"]: t for t in payload["tools"]}
+        self.assertFalse(by_name["log_thought"]["x-writes-world"])
+        self.assertTrue(by_name["npc_say"]["x-writes-world"])
+
+
+class TestMultiLocation(unittest.TestCase):
+    def test_worlds_are_composite_keys(self):
+        store = fresh_store()
+        store.add_waypoint("NEWWORLD.ZEN", "NW_CITY_ENTRANCE")
+        self.assertTrue(store.has_waypoint("NEWWORLD.ZEN", "NW_CITY_ENTRANCE"))
+        self.assertFalse(store.has_waypoint("WORLD.ZEN", "NW_CITY_ENTRANCE"))
+        names = [w["world_name"] for w in store.worlds()]
+        self.assertIn("WORLD.ZEN", names)
+        self.assertIn("ADDONWORLD.ZEN", names)
+
+    def test_snapshot_tracks_active_world(self):
+        store = fresh_store()
+        raw = {"type": "world_snapshot", "world_name": "NEWWORLD.ZEN", "seq": 7, "game_time": 480,
+               "player": {"npc_id": "PLAYER", "name": "K", "hp": 50, "pos": [1, 2, 3]},
+               "npcs_nearby": [{"npc_id": "NPC:1", "display_name": "Стражник", "pos": [2, 2, 3]}]}
+        store.apply_snapshot(WorldSnapshot.from_raw(raw))
+        self.assertEqual(store.active_world(), "NEWWORLD.ZEN")
+        self.assertIsNotNone(store.npc("NPC:1", "NEWWORLD.ZEN"))
+        # тот же npc_id в другом мире — другая запись
+        self.assertIsNone(store.npc("NPC:1", "ADDONWORLD.ZEN"))
+
+
+class TestValidator(unittest.TestCase):
+    def setUp(self):
+        self.store = fresh_store()
+        self.v = Validator(self.store)
+
+    def test_rejects_unknown_npc(self):
+        r = self.v.validate(ToolCall("c1", "npc_say", {"npc_id": "NPC:9999", "text": "эй"}), world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "unknown_npc")
+
+    def test_rejects_dead_npc(self):
+        self.store.db.execute("UPDATE npcs SET is_dead=1 WHERE npc_id='NPC:2211'")
+        self.store.db.commit()
+        r = self.v.validate(ToolCall("c2", "npc_say", {"npc_id": "NPC:2211", "text": "эй"}), world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "npc_dead")
+
+    def test_rejects_out_of_range(self):
+        self.store.db.execute("UPDATE npcs SET x=5000, y=5000 WHERE npc_id='NPC:2211'")
+        self.store.db.commit()
+        snap = self.store.snapshot("WORLD.ZEN")
+        snap.npcs["NPC:2211"].pos.x = 5000
+        r = self.v.validate(ToolCall("c3", "npc_say", {"npc_id": "NPC:2211", "text": "эй"}), world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "out_of_range")
+
+    def test_rejects_bad_enum(self):
+        r = self.v.validate(ToolCall("c4", "set_attitude",
+                                     {"npc_id": "NPC:2211", "target_id": "PLAYER", "value": "LOVE"}),
+                            world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "bad_enum")
+
+    def test_rejects_missing_args(self):
+        r = self.v.validate(ToolCall("c5", "npc_say", {"npc_id": "NPC:2211"}), world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "missing_args")
+
+    def test_rejects_non_trader_trade(self):
+        r = self.v.validate(ToolCall("c6", "open_trade_window", {"npc_id": "NPC:2211"}), world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "not_a_trader")
+
+    def test_accepts_trader(self):
+        r = self.v.validate(ToolCall("c7", "open_trade_window", {"npc_id": "NPC:3002", "multiplier": 1.2}),
+                            world_name="WORLD.ZEN")
+        self.assertTrue(r.ok, r.as_tool_error())
+
+    def test_rejects_waypoint_of_foreign_world(self):
+        # в Хоринисе есть свои вейпоинты, но нет вейпоинта Долины
+        self.store.add_waypoint("NEWWORLD.ZEN", "NW_CITY_ENTRANCE")
+        r = self.v.validate(ToolCall("c8", "move_to_waypoint",
+                                     {"world_name": "NEWWORLD.ZEN", "waypoint_name": "OC_GATE_GUARD",
+                                      "npc_id": "NPC:2211"}), world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "unknown_waypoint")
+
+    def test_accepts_own_waypoint(self):
+        r = self.v.validate(ToolCall("c8b", "move_to_waypoint",
+                                     {"world_name": "WORLD.ZEN", "waypoint_name": "OC_MARKET",
+                                      "npc_id": "NPC:2211"}), world_name="WORLD.ZEN")
+        self.assertTrue(r.ok, r.as_tool_error())
+
+    def test_unknown_world_rejected(self):
+        r = self.v.validate(ToolCall("c8c", "move_to_waypoint",
+                                     {"world_name": "DIKKURIK.ZEN", "waypoint_name": "X",
+                                      "npc_id": "NPC:2211"}), world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "unknown_world")
+
+    def test_rejects_speech_markup(self):
+        r = self.v.validate(ToolCall("c9", "npc_say",
+                                     {"npc_id": "NPC:2211", "text": "(смеётся) ага"}), world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "speech_has_markup")
+
+    def test_rejects_stage_direction_inside_text(self):
+        r = self.v.validate(ToolCall("c10", "npc_say",
+                                     {"npc_id": "NPC:2211", "text": "Ага, *усмехается* и уходит"}),
+                            world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "speech_has_markup")
+
+    def test_malformed_tool_arguments_are_rejected_not_crashed(self):
+        for args in ('[1, 2]', '{bad json', [1, 2]):
+            with self.subTest(args=args):
+                call = ToolCall.from_raw({"id": "bad", "function": {
+                    "name": "npc_say", "arguments": args}})
+                self.assertFalse(self.v.validate(call, world_name="WORLD.ZEN").ok)
+
+    def test_bool_and_nonfinite_numbers_are_not_valid_numeric_arguments(self):
+        for count in (True, False):
+            r = self.v.validate(ToolCall("bad", "transfer_item", {
+                "from_id": "PLAYER", "to_id": "NPC:2211", "item_code": "ITAROCK", "count": count}),
+                world_name="WORLD.ZEN")
+            self.assertEqual(r.reason, "type_error")
+        for value in (True, float("nan"), float("inf")):
+            r = self.v.validate(ToolCall("bad", "move_to_pos", {
+                "npc_id": "NPC:2211", "world_name": "WORLD.ZEN", "pos": [value, 0, 0]}),
+                world_name="WORLD.ZEN")
+            self.assertFalse(r.ok)
+
+    def test_partial_batch(self):
+        calls = [ToolCall("a", "npc_say", {"npc_id": "NPC:2211", "text": "Привет."}),
+                 ToolCall("b", "npc_say", {"npc_id": "NPC:0000", "text": "Привет."})]
+        good, bad = self.v.filter_batch(calls, "WORLD.ZEN")
+        self.assertEqual(len(good), 1)
+        self.assertEqual(len(bad), 1)
+
+
+class TestDirector(unittest.TestCase):
+    def setUp(self):
+        self.store = fresh_store()
+        self.mem = Memory(self.store, HashingEmbedder(dim=64))
+        self.llm = ScriptedLlm()
+        self.d = Director(self.store, self.mem, self.llm)
+
+    def test_turn_produces_commands(self):
+        self.llm.replies = [LlmReply(tool_calls=[
+            {"id": "1", "function": {"name": "npc_say", "arguments": {
+                "npc_id": "NPC:2211", "text": "Держись рядом.", "emotion_anim": "FRIENDLY"}}}])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN",
+                            event=Event(kind="npc_focus", payload={"npc_id": "NPC:2211"}))
+        self.assertEqual(len(res.commands), 1)
+        self.assertEqual(res.commands[0].tool, "npc_say")
+        self.assertEqual(res.lines[0]["emotion"], "FRIENDLY")
+
+    def test_retry_after_reject(self):
+        self.llm.replies = [
+            LlmReply(tool_calls=[{"id": "1", "function": {"name": "npc_say", "arguments": {
+                "npc_id": "NPC:7777", "text": "Я есть!"}}}]),
+            LlmReply(tool_calls=[{"id": "2", "function": {"name": "npc_say", "arguments": {
+                "npc_id": "NPC:2211", "text": "Я здесь."}}}]),
+        ]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN",
+                            event=Event(kind="npc_focus", payload={"npc_id": "NPC:2211"}))
+        self.assertEqual(len(self.llm.calls), 2, "должен быть ретрай")
+        self.assertEqual(len(res.commands), 1)
+        self.assertTrue(any("unknown_npc" in r for r in res.rejects))
+        # второй промпт содержит блок отказов
+        second = self.llm.calls[1][-1]["content"]
+        self.assertIn("ОТКАЗЫ ВАЛИДАТОРА", second)
+
+    def test_retry_with_only_invalid_commands_does_not_emit_or_apply_them(self):
+        invalid = {"id": "1", "function": {"name": "npc_say", "arguments": {
+            "npc_id": "NPC:7777", "text": "Я есть!"}}}
+        self.llm.replies = [LlmReply(tool_calls=[invalid]), LlmReply(tool_calls=[invalid])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN")
+        self.assertEqual(len(self.llm.calls), 2)
+        self.assertEqual(res.commands, [])
+        self.assertEqual(res.lines, [])
+        self.assertEqual(len(res.rejects), 2)
+        self.assertEqual(self.store.recent_dialogues("NPC:7777", 4), [])
+
+    def test_retry_with_mixed_commands_only_emits_valid_ones(self):
+        invalid = {"id": "1", "function": {"name": "npc_say", "arguments": {
+            "npc_id": "NPC:7777", "text": "Я есть!"}}}
+        valid = {"id": "2", "function": {"name": "npc_say", "arguments": {
+            "npc_id": "NPC:2211", "text": "Я здесь."}}}
+        self.llm.replies = [LlmReply(tool_calls=[invalid]), LlmReply(tool_calls=[invalid, valid])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN")
+        self.assertEqual([cmd.args["npc_id"] for cmd in res.commands], ["NPC:2211"])
+        self.assertEqual([line["npc_id"] for line in res.lines], ["NPC:2211"])
+        self.assertEqual(len(res.rejects), 2)
+
+    def test_prompt_caching_prefix_is_stable(self):
+        msgs_a = self.d.build_messages(slot="dialog", event=None, world_name="WORLD.ZEN")
+        self.store.set_attitude("NPC:2211", "HOSTILE")
+        msgs_b = self.d.build_messages(slot="dialog", event=None, world_name="WORLD.ZEN")
+        self.assertEqual(msgs_a[0]["content"], msgs_b[0]["content"],
+                         "неизменяемый префикс не должен дрожать от состояния мира")
+        self.assertNotEqual(msgs_a[-1]["content"], msgs_b[-1]["content"])
+
+    def test_tools_are_passed_to_llm(self):
+        self.llm.replies = [LlmReply(text="тишина")]
+        self.d.handle(slot="dialog", world_name="WORLD.ZEN")
+        self.assertTrue(self.d.tools)
+
+
+class TestWorldStateMemory(unittest.TestCase):
+    def test_memory_recall(self):
+        store = fresh_store()
+        mem = Memory(store, HashingEmbedder(dim=128), top_k=3)
+        mem.remember("NPC:2211", "игрок украл яблоко у Фиска", world_name="WORLD.ZEN")
+        mem.remember("NPC:2211", "игрок спас рудокопа от падальщиков", world_name="WORLD.ZEN")
+        mem.remember("NPC:2211", "игрок спросил про Старый лагерь", world_name="WORLD.ZEN")
+        hits = mem.recall("NPC:2211", "что было с яблоком и Фиском?")
+        self.assertTrue(hits)
+        self.assertIn("яблок", hits[0]["text"])
+        self.assertLessEqual(len(hits), 3)
+
+    def test_flags_roundtrip(self):
+        store = fresh_store()
+        store.set_flag("WORLD.ZEN", "CHAPTER", 2)
+        self.assertEqual(store.get_flag("WORLD.ZEN", "CHAPTER"), 2)
+        self.assertIsNone(store.get_flag("NEWWORLD.ZEN", "CHAPTER"))
+
+    def test_dialogue_log(self):
+        store = fresh_store()
+        store.log_dialogue("NPC:2211", "npc", "Ты новенький?", "WORLD.ZEN")
+        rows = store.recent_dialogues("NPC:2211")
+        self.assertEqual(rows[0]["text"], "Ты новенький?")
+
+
+class TestTts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.engine = TtsEngine(cache_dir=self.tmp)
+
+    def test_cache_key_stable(self):
+        a = cache_key("diego_v1", "ANGRY", "Ты новенький?")
+        b = cache_key("diego_v1", "ANGRY", "  ты   НОВЕНЬКИЙ? ")
+        self.assertEqual(a, b, "нормализация должна схлопывать пробелы и регистр")
+        c = cache_key("diego_v1", "TIRED", "Ты новенький?")
+        self.assertNotEqual(a, c)
+
+    def test_normalize(self):
+        self.assertEqual(normalize("Тихо — иди сюда..."), "Тихо, иди сюда...")
+        self.assertEqual(normalize("«Привет»"), "Привет")
+        self.assertIn("50 процентов", normalize("урон 50%"))
+
+    def test_split_sentences(self):
+        parts = split_sentences("Ты новенький? Держись меня. Здесь не любят одиночек.")
+        self.assertEqual(len(parts), 3)
+        long = "а" * 100 + ", " + "б" * 100 + ", " + "в" * 100
+        self.assertTrue(all(len(p) <= 220 for p in split_sentences(long)))
+
+    def test_three_layer_cache(self):
+        utt = self.engine.split("NPC:1", "Проверка кэша.", "v1", "NEUTRAL")[0]
+
+        class Pool:
+            def __init__(self):
+                self.data = {}
+                self.gets = 0
+
+            def get(self, key):
+                self.gets += 1
+                return self.data.get(key)
+
+            def put(self, key, data):
+                self.data[key] = data
+                return True
+
+        pool = Pool()
+        synth_calls = []
+
+        def synth(u):
+            synth_calls.append(u.key)
+            return b"O" * 8000
+
+        p1 = self.engine.fetch(utt, pool=pool, synth=synth)
+        self.assertTrue(p1 and p1.exists())
+        self.assertEqual(len(synth_calls), 1)
+
+        p2 = self.engine.fetch(utt, pool=pool, synth=synth)
+        self.assertEqual(len(synth_calls), 1, "второй раз — из локального кэша")
+        self.assertEqual(p1, p2)
+
+        self.engine.cache_dir.joinpath(f"{utt.key}.ogg").unlink()
+        p3 = self.engine.fetch(utt, pool=pool, synth=synth)
+        self.assertEqual(len(synth_calls), 1, "третий раз — из горячего пула")
+        self.assertTrue(p3 and p3.exists())
+
+    def test_rejects_small_blob(self):
+        utt = self.engine.split("NPC:1", "Мусор.", "v1", "NEUTRAL")[0]
+        self.assertIsNone(self.engine.fetch(utt, synth=lambda u: b"x"))
+
+
+class TestConsoleOnWindows(unittest.TestCase):
+    """Регрессия: печать кириллицы не должна ронять процесс при чужой кодировке.
+
+    Баг уже дважды ломал CI: в симуляторе и в tools/engine_check.py.
+    """
+
+    def test_package_output_survives_narrow_encoding(self):
+        import io
+        import subprocess
+        code = (
+            "import io,sys\n"
+            "buf=io.BytesIO()\n"
+            "sys.stdout=io.TextIOWrapper(buf,encoding='cp1252',errors='strict')\n"
+            "import ai_director.console as c\n"
+            "c.make_output_safe()\n"
+            "print('Долина Рудников — 40 ₽')\n"
+            "sys.stdout.flush()\n"
+            "print('OK', file=sys.stderr)\n"
+        )
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("OK", p.stderr)
+
+    def test_scripts_do_not_depend_on_locale(self):
+        """tools/engine_check.py обязан страдать не больше пакета."""
+        import subprocess
+        p = subprocess.run([sys.executable, "tools/engine_check.py", "check"],
+                           capture_output=True, text=True, errors="replace",
+                           env={**__import__("os").environ, "PYTHONIOENCODING": "cp1252"})
+        out = p.stdout + p.stderr
+        self.assertEqual(p.returncode, 0, out[-1500:])
+        self.assertNotIn("UnicodeEncodeError", out)
+
+
+class TestPresets(unittest.TestCase):
+    def test_all_presets_have_slots(self):
+        for pid, p in DEFAULT_PRESETS.items():
+            for slot in ("director", "dialog", "crowd", "chapter"):
+                self.assertTrue(p.model_for(slot), f"{pid}/{slot}")
+
+    def test_expensive_model_only_on_chapter(self):
+        iz = DEFAULT_PRESETS["izbrannyy"]
+        self.assertIn("claude", iz.models["chapter"])
+        self.assertNotIn("claude", iz.models["dialog"])
+
+    def test_routing_from_config(self):
+        r = load_routing({"preset": "putnik", "provider": {"id": "vsegpt", "api_key": "k"}})
+        self.assertEqual(r.preset.id, "putnik")
+        self.assertEqual(r.provider.id, "vsegpt")
+        self.assertTrue(r.provider.chat_url().endswith("/chat/completions"))
+
+    def test_url_shapes(self):
+        for pid in ("proxyapi", "vsegpt", "openrouter", "local"):
+            r = load_routing({"provider": {"id": pid}})
+            self.assertTrue(r.provider.chat_url().startswith("http"))
+            self.assertNotIn("//v1", r.provider.chat_url().split("://", 1)[1])
+
+
+class TestLlmClient(unittest.TestCase):
+    def test_parses_tool_calls_and_usage(self):
+        captured = {}
+
+        def transport(req, timeout):
+            captured["body"] = json.loads(req.data)
+            captured["auth"] = req.headers.get("Authorization")
+            return json.dumps({
+                "choices": [{"message": {"content": "ок", "tool_calls": [
+                    {"id": "t1", "function": {"name": "npc_say",
+                                              "arguments": "{\"npc_id\":\"NPC:1\",\"text\":\"эй\"}"}}]}}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 20,
+                          "prompt_tokens_details": {"cached_tokens": 80}},
+            }).encode()
+
+        r = load_routing({"provider": {"id": "proxyapi", "api_key": "sk-test"}})
+        client = ChatClient(r.provider, "test-model", transport=transport)
+        reply = client.complete([{"role": "user", "content": "привет"}],
+                               tools=load_tools_spec())
+        self.assertTrue(reply.ok)
+        self.assertEqual(reply.tool_calls[0]["function"]["name"], "npc_say")
+        self.assertEqual(reply.tool_calls[0]["function"]["arguments"]["npc_id"], "NPC:1")
+        self.assertEqual(captured["auth"], "Bearer sk-test")
+        self.assertEqual(reply.usage.cached_tokens, 80)
+        self.assertAlmostEqual(reply.usage.cache_hit_rate(), 0.8)
+
+    def test_http_error_is_returned_not_raised(self):
+        import urllib.error
+
+        def transport(req, timeout):
+            raise urllib.error.HTTPError("u", 401, "unauthorized", {}, None)  # type: ignore[arg-type]
+
+        r = load_routing({"provider": {"id": "proxyapi", "api_key": "sk-x"}})
+        client = ChatClient(r.provider, "m", transport=transport)
+        reply = client.complete([{"role": "user", "content": "x"}])
+        self.assertFalse(reply.ok)
+        self.assertIn("401", reply.error)
+
+    def test_missing_key_is_reported_not_called(self):
+        called = []
+
+        def transport(req, timeout):
+            called.append(1)
+            return b"{}"
+
+        r = load_routing({"provider": {"id": "proxyapi", "api_key": ""}})
+        client = ChatClient(r.provider, "m", transport=transport)
+        reply = client.complete([{"role": "user", "content": "x"}])
+        self.assertFalse(reply.ok)
+        self.assertIn("no_api_key", reply.error)
+        self.assertEqual(called, [], "без ключа сеть дёргать нельзя")
+
+    def test_local_provider_needs_no_key(self):
+        r = load_routing({"provider": {"id": "local"}})
+        client = ChatClient(r.provider, "m", transport=lambda req, t: json.dumps(
+            {"choices": [{"message": {"content": "ok"}}]}).encode())
+        self.assertTrue(client.complete([{"role": "user", "content": "x"}]).ok)
+
+    def test_system_prompt_order(self):
+        msgs = build_system_prompt(["ЖЁСТКО", "ИНСТРУМЕНТЫ"], ["СРЕЗ"])
+        self.assertEqual(msgs[0]["role"], "system")
+        self.assertTrue(msgs[0]["content"].startswith("ЖЁСТКО"))
+        self.assertEqual(msgs[1]["content"], "СРЕЗ")
+
+
+class TestBridge(unittest.TestCase):
+    def setUp(self):
+        self.store = fresh_store()
+        self.mem = Memory(self.store, HashingEmbedder(dim=64))
+        self.llm = ScriptedLlm()
+        self.out: list[dict] = []
+        self.tts = TtsEngine(cache_dir=pathlib.Path(tempfile.mkdtemp()))
+        director = Director(self.store, self.mem, self.llm)
+        self.bridge = Bridge(self.store, director, self.tts, self.mem, self.out.append)
+
+    def test_hello_then_snapshot_then_event(self):
+        self.bridge.feed({"type": "hello", "protocol": "0.1", "profile_id": "p1",
+                          "worlds": [{"world_name": "WORLD.ZEN", "active": True}],
+                          "capabilities": ["npc_say"]})
+        self.assertTrue(any(f["type"] == "hello_ack" for f in self.out))
+
+        self.bridge.feed({"type": "world_snapshot", "world_name": "WORLD.ZEN", "seq": 3,
+                          "game_time": 600, "player": {"npc_id": "PLAYER", "pos": [0, 0, 0]},
+                          "npcs_nearby": [{"npc_id": "NPC:1", "display_name": "Стражник",
+                                           "pos": [1, 0, 0]}]})
+        self.assertTrue(any(f["type"] == "ack" for f in self.out))
+
+        self.llm.replies = [LlmReply(tool_calls=[{"id": "1", "function": {
+            "name": "npc_say", "arguments": {"npc_id": "NPC:1", "text": "Стоять!"}}}])]
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN",
+                          "npc_id": "NPC:1", "text": "пусти"})
+        batch = next(f for f in self.out if f["type"] == "commands")
+        self.assertFalse(any(f["type"] == "dialog_line" for f in self.out))
+        self.bridge.feed({"type": "command_result", "cmd_id": batch["commands"][0]["cmd_id"],
+                          "status": "ok"})
+        self.assertTrue(any(f["type"] == "dialog_line" for f in self.out))
+
+    def test_capabilities_filter_model_tools_and_block_unadvertised_calls(self):
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say"]})
+        self.assertEqual(self.out[-1]["tools"], ["npc_say"])
+        captured_tools = []
+        original_complete = self.llm.complete
+
+        def capture(messages, **kwargs):
+            captured_tools.append(kwargs["tools"])
+            return original_complete(messages, **kwargs)
+
+        self.llm.complete = capture
+        unsupported = {"id": "1", "function": {"name": "set_world_flag", "arguments": {
+            "world_name": "WORLD.ZEN", "flag": "CAP_TEST", "value": True}}}
+        self.llm.replies = [LlmReply(tool_calls=[unsupported]), LlmReply(tool_calls=[unsupported])]
+        self.out.clear()
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN",
+                          "npc_id": "NPC:2211", "text": "привет"})
+        self.assertEqual([[t["function"]["name"] for t in tools] for tools in captured_tools],
+                         [["npc_say"], ["npc_say"]])
+        self.assertFalse(any(f["type"] == "commands" for f in self.out))
+        self.assertNotIn("CAP_TEST", self.store.flags("WORLD.ZEN"))
+
+    def test_empty_capabilities_clear_previous_hello(self):
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say"]})
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": []})
+        self.assertEqual(self.out[-1]["tools"], [])
+        self.assertEqual(self.store.get_setting("engine_capabilities"), "[]")
+        self.llm.replies = [LlmReply(tool_calls=[{"id": "1", "function": {
+            "name": "npc_say", "arguments": {"npc_id": "NPC:2211", "text": "Привет."}}}])] * 2
+        self.out.clear()
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
+        self.assertFalse(any(f["type"] in ("commands", "dialog_line") for f in self.out))
+
+    def test_results_are_idempotent_and_do_not_apply_rejected_commands(self):
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["set_world_flag", "npc_say"]})
+        calls = [
+            {"id": "1", "function": {"name": "set_world_flag", "arguments": {
+                "world_name": "WORLD.ZEN", "flag": "TEST_ACK", "value": True}}},
+            {"id": "2", "function": {"name": "npc_say", "arguments": {
+                "npc_id": "NPC:2211", "text": "Привет."}}},
+        ]
+        self.llm.replies = [LlmReply(tool_calls=calls)]
+        self.out.clear()
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
+        batch = next(f for f in self.out if f["type"] == "commands")
+        flag_id, speech_id = [c["cmd_id"] for c in batch["commands"]]
+        self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
+        self.assertEqual(self.store.recent_dialogues("NPC:2211"), [])
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
+        self.assertEqual(self.out[-1]["reason"], "pending_commands")
+        self.bridge.feed({"type": "command_result", "cmd_id": flag_id, "status": "rejected", "reason": "not_now"})
+        self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
+        self.bridge.feed({"type": "command_result", "cmd_id": speech_id, "status": "ok"})
+        self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
+        self.assertEqual(len([f for f in self.out if f["type"] == "dialog_line"]), 1)
+        self.bridge.feed({"type": "command_result", "cmd_id": speech_id, "status": "ok"})
+        self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
+        self.assertEqual(len([f for f in self.out if f["type"] == "dialog_line"]), 1)
+        self.bridge.feed({"type": "command_result", "cmd_id": flag_id, "status": "ok"})
+        self.assertEqual(self.out[-1]["reason"], "conflict_command_result")
+        self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
+        self.assertEqual(self.store.pending_commands("p1"), [])
+
+    def test_pending_survives_restart_and_is_scoped_to_profile(self):
+        command = {"cmd_id": "test-cmd", "tool": "set_world_flag", "args": {
+            "world_name": "WORLD.ZEN", "flag": "PERSISTED", "value": True}}
+        self.store.queue_commands("p1", "WORLD.ZEN", [command])
+        reopened = WorldStateStore(self.store.path)
+        try:
+            self.assertEqual(reopened.pending_commands("p1"), [command])
+            self.assertEqual(reopened.resolve_command("p2", "test-cmd", "ok")[0], "unknown")
+            self.assertIsNone(reopened.get_flag("WORLD.ZEN", "PERSISTED"))
+            self.assertEqual(reopened.resolve_command("p1", "test-cmd", "ok")[0], "applied")
+            self.assertIs(reopened.get_flag("WORLD.ZEN", "PERSISTED"), True)
+            self.assertEqual(reopened.resolve_command("p1", "test-cmd", "ok")[0], "duplicate")
+        finally:
+            reopened.close()
+
+    def test_concurrent_results_apply_only_once(self):
+        import threading
+        command = {"cmd_id": "concurrent", "tool": "npc_say", "args": {
+            "npc_id": "NPC:2211", "text": "Привет."}}
+        self.store.queue_commands("p1", "WORLD.ZEN", [command])
+        other = WorldStateStore(self.store.path)
+        barrier = threading.Barrier(2)
+        results = []
+        errors = []
+
+        def resolve(store):
+            try:
+                barrier.wait(timeout=5)
+                results.append(store.resolve_command("p1", "concurrent", "ok")[0])
+            except Exception as e:
+                errors.append(e)
+
+        threads = [threading.Thread(target=resolve, args=(s,)) for s in (self.store, other)]
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertFalse(any(t.is_alive() for t in threads))
+            self.assertEqual(errors, [])
+            self.assertCountEqual(results, ["applied", "duplicate"])
+            self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
+        finally:
+            other.close()
+
+    def test_transaction_failure_leaves_command_pending(self):
+        command = {"cmd_id": "bad-data", "tool": "set_world_flag", "args": {}}
+        self.store.queue_commands("p1", "WORLD.ZEN", [command])
+        with self.assertRaises(KeyError):
+            self.store.resolve_command("p1", "bad-data", "ok")
+        self.assertEqual(self.store.pending_commands("p1"), [command])
+        self.assertEqual(self.store.resolve_command("p1", "bad-data", "failed")[0], "applied")
+
+    def test_reconnect_reports_pending_without_unsafe_replay(self):
+        command = {"cmd_id": "recover-me", "tool": "npc_say", "args": {
+            "npc_id": "NPC:2211", "text": "Привет."}}
+        self.store.queue_commands("p1", "WORLD.ZEN", [command])
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say"]})
+        self.assertEqual(self.out[-1]["pending_cmd_ids"], ["recover-me"])
+        self.assertFalse(any(f["type"] == "commands" for f in self.out))
+        self.bridge.feed({"type": "command_result", "cmd_id": "recover-me", "status": "failed"})
+        self.assertEqual(self.store.pending_commands("p1"), [])
+        self.assertEqual(self.store.recent_dialogues("NPC:2211"), [])
+
+    def test_missing_profile_and_invalid_results_are_rejected(self):
+        self.bridge.feed({"type": "hello", "capabilities": ["npc_say"]})
+        self.assertEqual(self.out[-1]["reason"], "missing_profile_id")
+        self.bridge.feed({"type": "event", "kind": "player_line"})
+        self.assertEqual(self.out[-1]["reason"], "hello_required")
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": []})
+        self.bridge.feed({"type": "command_result", "cmd_id": "abc", "status": "maybe"})
+        self.assertEqual(self.out[-1]["reason"], "invalid_command_result")
+        self.bridge.feed({"type": "command_result", "cmd_id": "abc", "status": "ok"})
+        self.assertEqual(self.out[-1]["reason"], "unknown_command_result")
+
+    def test_unknown_frame_is_survivable(self):
+        self.bridge.feed({"type": "wat"})
+        self.assertEqual(self.out[-1]["type"], "error")
+        self.bridge.feed({"type": "ack", "seq": 1})   # соединение живо
+
+    def test_slot_routing(self):
+        self.assertEqual(slot_for("player_line"), "dialog")
+        self.assertEqual(slot_for("death"), "director")
+        self.assertEqual(slot_for("world_transition"), "chapter")
+        self.assertEqual(slot_for("time_of_day"), "crowd")
+
+    def test_store_is_usable_from_other_threads(self):
+        import threading
+        errs = []
+
+        def work():
+            try:
+                self.bridge.feed({"type": "hello", "profile_id": "t"})
+            except Exception as e:  # noqa: BLE001
+                errs.append(e)
+
+        threads = [threading.Thread(target=work) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errs, [])
+
+    def test_metrics_shape(self):
+        m = self.bridge.metrics()
+        self.assertIn("llm_usage", m)
+        self.assertIn("tts", m)
+        self.assertIn("WORLD.ZEN", m["worlds"])
+        self.assertIn("navigation", m)
+
+    def test_route_without_navigation_is_honest(self):
+        out = self.bridge.route("WORLD.ZEN", "A", "B")
+        self.assertFalse(out["ok"])
+        self.assertIn("навигаци", out["reason"])
+        self.assertEqual(out["steps"], [])
+
+    def test_route_over_real_waynet(self):
+        nav = Navigation()
+        nav.add(WayNet.from_text("OC_GATE|0|0|0\nOC_MARKET|10|0|0\nOW_FAR|99|0|0\n--\n0 1\n",
+                                 "WORLD.ZEN"))
+        bridge = Bridge(self.store, Director(self.store, self.mem, self.llm),
+                        self.tts, self.mem, self.out.append, navigation=nav)
+        ok = bridge.route("world.zen", "oc_gate", "oc_market")
+        self.assertTrue(ok["ok"])
+        self.assertEqual(ok["steps"], ["OC_GATE", "OC_MARKET"])
+        self.assertEqual(ok["hops"], 1)
+
+        cut = bridge.route("WORLD.ZEN", "OC_GATE", "OW_FAR")
+        self.assertFalse(cut["ok"])
+        self.assertIn("компонент", cut["reason"])
+
+        missing = bridge.route("NEWWORLD.ZEN", "OC_GATE", "OC_MARKET")
+        self.assertFalse(missing["ok"])
+        self.assertIn("нет waynet", missing["reason"])
+
+        unknown = bridge.route("WORLD.ZEN", "OC_GATE", "НЕТ_ТАКОГО")
+        self.assertFalse(unknown["ok"])
+        self.assertIn("goal", unknown["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

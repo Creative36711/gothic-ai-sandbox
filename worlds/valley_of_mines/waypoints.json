@@ -1,0 +1,4227 @@
+{
+ "schema_version": 1,
+ "world_name": "WORLD.ZEN",
+ "waypoint_count": 342,
+ "link_count": 199,
+ "waypoints": [
+  {
+   "name": "PSI_START",
+   "pos": [
+    42207.18,
+    -3881.64,
+    -6388.03
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "OW_SLEEPERENTRANCE",
+   "pos": [
+    -33918.94,
+    2635.59,
+    -29078.44
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_MONSTER_NAVIGATE",
+   "pos": [
+    18703.56,
+    -95.37,
+    20581.14
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_ABYSS_TO_CAVE_MOVE",
+   "pos": [
+    14872.48,
+    -1910.66,
+    19916.17
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_WATERFALL_GOBBO",
+   "pos": [
+    21239.48,
+    -95.49,
+    -21751.49
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_ABYSS_ENTRANCE",
+   "pos": [
+    20072.17,
+    -1369.69,
+    17780.59
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_RUIN_TROLL",
+   "pos": [
+    20196.39,
+    2387.83,
+    27840.21
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_ORC_BRIDGE_GUARD",
+   "pos": [
+    -20843.0,
+    2460.74,
+    -20425.0
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_ORCBRIDGE_END",
+   "pos": [
+    -20387.0,
+    2458.32,
+    -20073.0
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_ORCBRIDGE",
+   "pos": [
+    -18643.0,
+    2577.53,
+    -20487.0
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "FOGTOWER_OUT",
+   "pos": [
+    30176.57,
+    500.12,
+    13964.62
+   ],
+   "kind": "fog_tower",
+   "freepoint": false
+  },
+  {
+   "name": "MAGICTOWER_04A",
+   "pos": [
+    11256.85,
+    3510.12,
+    -37755.33
+   ],
+   "kind": "magic_tower",
+   "freepoint": false
+  },
+  {
+   "name": "OW_FOGTOWER_TOP",
+   "pos": [
+    30781.57,
+    1500.0,
+    14270.51
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "FOGTOWER_IN",
+   "pos": [
+    30572.43,
+    496.96,
+    14492.66
+   ],
+   "kind": "fog_tower",
+   "freepoint": false
+  },
+  {
+   "name": "MAGICTOWER_X",
+   "pos": [
+    11281.62,
+    3644.21,
+    -36224.78
+   ],
+   "kind": "magic_tower",
+   "freepoint": false
+  },
+  {
+   "name": "GAME_START",
+   "pos": [
+    8152.05,
+    8164.85,
+    46764.65
+   ],
+   "kind": "start",
+   "freepoint": false
+  },
+  {
+   "name": "OW_VM_ENTRANCE",
+   "pos": [
+    4827.69,
+    5965.36,
+    26795.16
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "CASTLE_TOWER_TOP",
+   "pos": [
+    1863.64,
+    9680.0,
+    -20822.57
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "CASTLE",
+   "pos": [
+    5158.12,
+    8218.7,
+    -21768.57
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "BRIDGE_CASTLE_TO_PLATEAU",
+   "pos": [
+    6714.49,
+    7774.72,
+    -22688.93
+   ],
+   "kind": "bridge",
+   "freepoint": false
+  },
+  {
+   "name": "BRIDGE_PLATEAU_CASTLE",
+   "pos": [
+    8534.71,
+    7221.93,
+    -24225.74
+   ],
+   "kind": "bridge",
+   "freepoint": false
+  },
+  {
+   "name": "BRIDGE_PLATEAU_TO_CASTLE",
+   "pos": [
+    10022.14,
+    7261.58,
+    -25283.58
+   ],
+   "kind": "bridge",
+   "freepoint": false
+  },
+  {
+   "name": "WATERFALL_TOP",
+   "pos": [
+    11597.6,
+    5050.72,
+    -21442.15
+   ],
+   "kind": "unknown",
+   "freepoint": false
+  },
+  {
+   "name": "MAGICTOWER_STAIRS",
+   "pos": [
+    9965.0,
+    3234.52,
+    -32821.0
+   ],
+   "kind": "magic_tower",
+   "freepoint": false
+  },
+  {
+   "name": "MAGICTOWER_COR",
+   "pos": [
+    10892.0,
+    3234.31,
+    -32484.0
+   ],
+   "kind": "magic_tower",
+   "freepoint": false
+  },
+  {
+   "name": "MAGICTOWER_SAT",
+   "pos": [
+    9238.0,
+    3234.15,
+    -33481.0
+   ],
+   "kind": "magic_tower",
+   "freepoint": false
+  },
+  {
+   "name": "OW_COAST_SHIPWRECK_WARAN",
+   "pos": [
+    35737.6,
+    -3686.69,
+    11502.78
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "GOBBO_MASTERCAVE",
+   "pos": [
+    20220.85,
+    1135.03,
+    -25667.12
+   ],
+   "kind": "cave",
+   "freepoint": false
+  },
+  {
+   "name": "OW_OM_ENTRANCE02_WHEEL",
+   "pos": [
+    -25167.13,
+    245.35,
+    27567.73
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "OW_OM_ENTRANCE02_WHEEL_USE",
+   "pos": [
+    -25226.07,
+    319.77,
+    27226.26
+   ],
+   "kind": "orc_wood",
+   "freepoint": false
+  },
+  {
+   "name": "DT_MAINGATE",
+   "pos": [
+    -11328.67,
+    1980.05,
+    -34855.29
+   ],
+   "kind": "dark_tower",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_ENTRANCE",
+   "pos": [
+    -48642.06,
+    5207.5,
+    -15695.51
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT12_OUT",
+   "pos": [
+    -45554.51,
+    4300.9,
+    -17698.28
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT14_OUT",
+   "pos": [
+    -47369.52,
+    3504.94,
+    -15842.68
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT13_OUT",
+   "pos": [
+    -47882.75,
+    3520.07,
+    -16588.4
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT02_OUT",
+   "pos": [
+    -47963.86,
+    5096.34,
+    -15500.88
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT03_OUT",
+   "pos": [
+    -47355.59,
+    4922.28,
+    -18133.71
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT08_OUT",
+   "pos": [
+    -45005.45,
+    4908.71,
+    -15608.36
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT16_OUT",
+   "pos": [
+    -44869.48,
+    6053.56,
+    -18330.05
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT07_OUT",
+   "pos": [
+    -44700.36,
+    5604.91,
+    -15240.15
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT05_OUT",
+   "pos": [
+    -44756.93,
+    5192.95,
+    -17332.83
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT04_OUT",
+   "pos": [
+    -45011.78,
+    5201.39,
+    -17802.66
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT16_IN",
+   "pos": [
+    -44588.88,
+    6053.22,
+    -18302.79
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT06_OUT",
+   "pos": [
+    -44349.42,
+    5983.36,
+    -17156.25
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT15_OUT",
+   "pos": [
+    -46916.47,
+    4426.68,
+    -15179.84
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT15_IN",
+   "pos": [
+    -47328.54,
+    4450.3,
+    -14905.97
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT09_OUT",
+   "pos": [
+    -46269.32,
+    4320.42,
+    -14970.29
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT14_IN",
+   "pos": [
+    -47313.39,
+    3512.27,
+    -15566.88
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT13_IN",
+   "pos": [
+    -48144.88,
+    3540.07,
+    -16353.73
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT11_OUT",
+   "pos": [
+    -45801.28,
+    4117.66,
+    -16344.03
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT11_IN",
+   "pos": [
+    -45363.8,
+    4095.36,
+    -16275.8
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT01_OUT",
+   "pos": [
+    -47863.39,
+    4903.02,
+    -17824.14
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT01_IN",
+   "pos": [
+    -48055.36,
+    4896.12,
+    -18087.72
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT02_IN",
+   "pos": [
+    -48308.56,
+    5106.32,
+    -15197.56
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT03_IN",
+   "pos": [
+    -47315.75,
+    4930.0,
+    -18522.56
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT04_IN",
+   "pos": [
+    -44642.76,
+    5194.6,
+    -18007.82
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT05_IN",
+   "pos": [
+    -44337.04,
+    5194.6,
+    -17334.59
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT06_IN",
+   "pos": [
+    -44069.05,
+    5985.1,
+    -17232.55
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT07_IN",
+   "pos": [
+    -44299.67,
+    5585.2,
+    -14985.6
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT08_IN",
+   "pos": [
+    -45045.32,
+    4934.2,
+    -15192.48
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT09_IN",
+   "pos": [
+    -46033.79,
+    4357.6,
+    -14714.35
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT10_OUT",
+   "pos": [
+    -47783.86,
+    4667.93,
+    -16504.41
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_HUT10_IN",
+   "pos": [
+    -48178.79,
+    4652.33,
+    -16504.91
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "FMC_FM_ENTRANCE",
+   "pos": [
+    -47964.1,
+    3355.49,
+    -17670.61
+   ],
+   "kind": "free_mine",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT14_OUT",
+   "pos": [
+    -55834.05,
+    2593.66,
+    2216.36
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT15_OUT",
+   "pos": [
+    -55140.35,
+    2565.2,
+    2107.63
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT22_OUT",
+   "pos": [
+    -52201.63,
+    2589.83,
+    5322.65
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT23_OUT",
+   "pos": [
+    -52450.21,
+    2653.11,
+    4738.41
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT23_OUT_GUARD",
+   "pos": [
+    -52610.91,
+    2707.06,
+    4562.97
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_SMALL_CAVE_ENTRANCE_GUARD",
+   "pos": [
+    -60432.89,
+    4105.12,
+    6778.07
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_SMALL_CAVE_ENTRANCE",
+   "pos": [
+    -60354.72,
+    4100.35,
+    6922.32
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_OUT",
+   "pos": [
+    -52214.83,
+    2612.36,
+    11068.0
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_OUT_GUARD",
+   "pos": [
+    -52493.55,
+    2646.96,
+    11498.01
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_IN",
+   "pos": [
+    -52608.82,
+    2650.0,
+    11773.64
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_BAR",
+   "pos": [
+    -52863.39,
+    2650.0,
+    12573.5
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_MORDRAG_SHRIKE",
+   "pos": [
+    -53058.09,
+    2650.0,
+    12075.38
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_LEFT",
+   "pos": [
+    -52785.24,
+    2650.0,
+    11567.69
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_SIT",
+   "pos": [
+    -52966.31,
+    2650.0,
+    13497.69
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_MOVE",
+   "pos": [
+    -51568.56,
+    2573.32,
+    12814.52
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT02_OUT",
+   "pos": [
+    -57980.3,
+    3248.25,
+    7249.14
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT03_OUT",
+   "pos": [
+    -58618.24,
+    3325.35,
+    7529.36
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT04_OUT",
+   "pos": [
+    -58800.34,
+    3312.62,
+    6867.02
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_STAIRS_TOP",
+   "pos": [
+    -52719.19,
+    3150.0,
+    13861.95
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT01_OUT",
+   "pos": [
+    -56292.8,
+    2480.55,
+    5971.01
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT25_OUT",
+   "pos": [
+    -53562.93,
+    2877.62,
+    3880.81
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_ENTRANCE_WP",
+   "pos": [
+    -55327.3,
+    2257.02,
+    6985.54
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_DAM_BOTTOM",
+   "pos": [
+    -48206.97,
+    1639.18,
+    11064.17
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_WATERFALL_BOTTOM",
+   "pos": [
+    -58399.6,
+    2660.4,
+    11686.5
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_DAM",
+   "pos": [
+    -49132.43,
+    2637.09,
+    10785.68
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT21_OUT",
+   "pos": [
+    -53128.38,
+    2465.41,
+    5438.39
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT21_IN",
+   "pos": [
+    -52859.38,
+    2470.0,
+    5267.03
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT19_OUT",
+   "pos": [
+    -53916.99,
+    2239.11,
+    4618.68
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT20_OUT",
+   "pos": [
+    -53823.2,
+    2248.92,
+    4659.54
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT20_IN",
+   "pos": [
+    -53653.9,
+    2310.0,
+    4788.19
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT19_IN",
+   "pos": [
+    -53751.44,
+    2210.0,
+    4266.47
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT18_OUT",
+   "pos": [
+    -54584.41,
+    2419.39,
+    4068.19
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT18_IN",
+   "pos": [
+    -54210.14,
+    2430.0,
+    3856.84
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT17_OUT",
+   "pos": [
+    -54642.57,
+    2497.36,
+    3403.81
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT17_IN",
+   "pos": [
+    -54464.2,
+    2510.0,
+    3049.89
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT16_OUT",
+   "pos": [
+    -55151.77,
+    2547.9,
+    2439.68
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT16_IN",
+   "pos": [
+    -54838.9,
+    2550.0,
+    2524.94
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT15_IN",
+   "pos": [
+    -54751.26,
+    2560.0,
+    1830.55
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT14_IN",
+   "pos": [
+    -55511.96,
+    2590.0,
+    1749.21
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT13_OUT",
+   "pos": [
+    -56334.49,
+    2643.33,
+    2109.89
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT13_IN",
+   "pos": [
+    -56458.82,
+    2590.0,
+    1708.25
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT11_OUT",
+   "pos": [
+    -57708.83,
+    2754.27,
+    3239.82
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT11_IN",
+   "pos": [
+    -58054.42,
+    2820.0,
+    3319.39
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT10_OUT",
+   "pos": [
+    -58648.65,
+    2909.38,
+    4751.41
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT10_IN",
+   "pos": [
+    -59084.99,
+    2772.76,
+    4466.17
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT06_07_OUT",
+   "pos": [
+    -57706.89,
+    2474.29,
+    5207.0
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT06_OUT",
+   "pos": [
+    -57691.93,
+    2478.18,
+    5023.61
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT07_IN",
+   "pos": [
+    -57818.89,
+    2490.0,
+    5631.09
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_KDW_CAVE_ENTRANCE",
+   "pos": [
+    -60359.91,
+    4125.84,
+    2817.72
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_KDW_CAVE_STAIRS",
+   "pos": [
+    -60595.46,
+    3962.7,
+    2252.48
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT01_IN",
+   "pos": [
+    -56029.46,
+    2500.0,
+    5623.92
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT02_IN",
+   "pos": [
+    -57787.59,
+    3270.0,
+    7660.79
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT03_IN",
+   "pos": [
+    -58595.37,
+    3320.0,
+    7910.49
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT04_IN",
+   "pos": [
+    -59309.36,
+    3370.56,
+    6823.93
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT05_OUT",
+   "pos": [
+    -59386.87,
+    3689.0,
+    6458.1
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT05_IN",
+   "pos": [
+    -59789.12,
+    3755.89,
+    6684.24
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_SMALL_CAVE_STAIRS",
+   "pos": [
+    -60895.44,
+    4062.26,
+    7151.5
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_SMALL_CAVE_CENTER",
+   "pos": [
+    -60863.33,
+    3991.65,
+    7762.74
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_KDW_CAVE_CENTER",
+   "pos": [
+    -60535.61,
+    3962.7,
+    2025.62
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_KDW_CAVE_TO_PIT",
+   "pos": [
+    -60062.33,
+    3902.0,
+    1587.01
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT08_OUT",
+   "pos": [
+    -58336.49,
+    3011.21,
+    5268.62
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT08_IN",
+   "pos": [
+    -58613.71,
+    3024.59,
+    5676.43
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT09_OUT",
+   "pos": [
+    -58668.11,
+    2952.84,
+    4964.45
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT09_IN",
+   "pos": [
+    -59050.07,
+    2924.92,
+    5236.09
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT24_OUT",
+   "pos": [
+    -53059.54,
+    2765.48,
+    4253.13
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT24_IN",
+   "pos": [
+    -52787.59,
+    2750.0,
+    4121.74
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT22_IN",
+   "pos": [
+    -51852.2,
+    2550.0,
+    5263.01
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT23_IN",
+   "pos": [
+    -52107.69,
+    2650.0,
+    4467.7
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT25_IN",
+   "pos": [
+    -53433.7,
+    2890.0,
+    3519.52
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT26_OUT",
+   "pos": [
+    -54259.26,
+    2839.5,
+    3169.33
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT26_IN",
+   "pos": [
+    -53919.57,
+    2810.0,
+    2833.12
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT27_OUT",
+   "pos": [
+    -54952.35,
+    2940.84,
+    1811.9
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT27_IN",
+   "pos": [
+    -54387.84,
+    2870.0,
+    1778.68
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT28_OUT",
+   "pos": [
+    -54863.49,
+    2932.21,
+    1573.13
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT28_IN",
+   "pos": [
+    -54843.47,
+    2970.0,
+    1274.8
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT29_OUT",
+   "pos": [
+    -55412.48,
+    2967.28,
+    1200.09
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT29_IN",
+   "pos": [
+    -55526.22,
+    2950.0,
+    947.45
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT30_OUT",
+   "pos": [
+    -56382.23,
+    3076.98,
+    1198.51
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT30_IN",
+   "pos": [
+    -56397.85,
+    3110.0,
+    892.72
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT31_OUT",
+   "pos": [
+    -56947.3,
+    3033.5,
+    1224.86
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT31_IN",
+   "pos": [
+    -57262.34,
+    3030.0,
+    1303.77
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT32_OUT",
+   "pos": [
+    -57678.05,
+    3120.64,
+    1808.33
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT32_IN",
+   "pos": [
+    -57823.44,
+    3151.25,
+    1578.36
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_LOWER_CAVE_POOL",
+   "pos": [
+    -57554.8,
+    1212.52,
+    -55.43
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT12_OUT",
+   "pos": [
+    -57023.45,
+    2701.83,
+    2056.49
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT12_IN",
+   "pos": [
+    -57172.47,
+    2730.09,
+    1780.98
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT03_IN_B",
+   "pos": [
+    -58404.13,
+    3320.0,
+    7903.9
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_TAVERN_SIDE_WOOD",
+   "pos": [
+    -54876.48,
+    2594.85,
+    12252.37
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_MAINGATE_VWHEEL",
+   "pos": [
+    -49094.45,
+    3139.08,
+    14178.99
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_HUT06_IN",
+   "pos": [
+    -58012.91,
+    2490.0,
+    4813.05
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "NC_SMALL_CAVE_READBOOK",
+   "pos": [
+    -60447.72,
+    4002.28,
+    7750.8
+   ],
+   "kind": "new_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_SITTING_PRIEST",
+   "pos": [
+    43748.21,
+    -2862.38,
+    1543.29
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_22_HUT_EX",
+   "pos": [
+    48566.23,
+    -3292.89,
+    -8334.93
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_22_HUT_EX_GUARD",
+   "pos": [
+    48626.41,
+    -3295.06,
+    -8135.0
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_24_HUT_IN",
+   "pos": [
+    54613.72,
+    -3650.29,
+    -13332.2
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_24_HUT_IN_BED",
+   "pos": [
+    54603.15,
+    -3623.36,
+    -13040.68
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_12_HUT_EX",
+   "pos": [
+    47111.32,
+    -3725.04,
+    -10753.79
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_12_HUT_EX_TEACH",
+   "pos": [
+    46775.24,
+    -3787.25,
+    -10672.5
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_13_HUT_EX",
+   "pos": [
+    46637.56,
+    -3808.65,
+    -10677.94
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_10_HUT_IN",
+   "pos": [
+    46112.38,
+    -3750.0,
+    -8932.89
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_10_HUT_IN_BED",
+   "pos": [
+    46402.27,
+    -3750.0,
+    -8631.46
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_2_HUT_EX",
+   "pos": [
+    44022.77,
+    -3803.04,
+    -10337.92
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_6_HUT_IN",
+   "pos": [
+    49280.66,
+    -3739.36,
+    -14041.02
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_NOVIZE_PR",
+   "pos": [
+    48230.78,
+    -3940.44,
+    -4173.85
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_STAIRS_LEFT",
+   "pos": [
+    48130.5,
+    -3434.54,
+    -3322.8
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_STAIRS_RIGHT",
+   "pos": [
+    47842.7,
+    -3427.69,
+    -3588.48
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_LEFTCORNER",
+   "pos": [
+    44271.55,
+    -2944.87,
+    -1289.34
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_RIGHTCORNER",
+   "pos": [
+    46474.05,
+    -2944.94,
+    562.69
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_IN",
+   "pos": [
+    45667.58,
+    -2825.32,
+    -705.68
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_ENTRANCE_LEFT",
+   "pos": [
+    46095.29,
+    -2835.82,
+    -1846.02
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_ROOMS",
+   "pos": [
+    43728.25,
+    -2897.47,
+    1144.03
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_ROOMS_IN",
+   "pos": [
+    42952.32,
+    -2834.13,
+    1079.0
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_STAIRS_TOP",
+   "pos": [
+    46883.49,
+    -2865.64,
+    -2221.53
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_COURT_GURU",
+   "pos": [
+    49276.91,
+    -3882.03,
+    -4873.33
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_SMITH_TALK",
+   "pos": [
+    56119.24,
+    -3939.61,
+    -9470.32
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_SMITH_IN",
+   "pos": [
+    55876.28,
+    -3937.52,
+    -9878.42
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_SMITH_GUARD",
+   "pos": [
+    54963.79,
+    -3652.01,
+    -10471.28
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_7_HUT_EX",
+   "pos": [
+    52183.55,
+    -3745.75,
+    -16521.93
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_11_HUT_EX",
+   "pos": [
+    47057.3,
+    -3741.75,
+    -10137.97
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_1_HUT_EX",
+   "pos": [
+    44085.84,
+    -3817.21,
+    -10710.99
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_6_HUT_EX",
+   "pos": [
+    48701.3,
+    -3761.83,
+    -13835.88
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_33_HUT_EX",
+   "pos": [
+    51653.62,
+    -2882.19,
+    -17673.45
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_34_HUT_EX",
+   "pos": [
+    52018.56,
+    -2869.06,
+    -17809.68
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_34_HUT_IN",
+   "pos": [
+    52238.52,
+    -2867.85,
+    -17984.48
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_33_HUT_IN",
+   "pos": [
+    51746.23,
+    -2905.31,
+    -17225.29
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_32_HUT_EX",
+   "pos": [
+    54414.92,
+    -3622.36,
+    -8340.4
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_32_HUT_IN",
+   "pos": [
+    54569.44,
+    -3599.85,
+    -8629.93
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_31_HUT_EX",
+   "pos": [
+    54043.97,
+    -3592.96,
+    -7891.47
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_31_HUT_IN",
+   "pos": [
+    54075.82,
+    -3580.0,
+    -7610.56
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_30_HUT_EX",
+   "pos": [
+    50127.78,
+    -3604.31,
+    -8819.97
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_30_HUT_IN",
+   "pos": [
+    50495.67,
+    -3555.8,
+    -8780.59
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_29_HUT_EX",
+   "pos": [
+    50989.21,
+    -3543.1,
+    -7609.77
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_29_HUT_IN",
+   "pos": [
+    50719.14,
+    -3538.19,
+    -7714.36
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_28_HUT_IN",
+   "pos": [
+    57999.77,
+    -3661.02,
+    -11314.08
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_28_HUT_EX",
+   "pos": [
+    57279.3,
+    -3686.5,
+    -12073.32
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_27_HUT_EX",
+   "pos": [
+    56321.2,
+    -3594.05,
+    -14113.15
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_27_HUT_IN",
+   "pos": [
+    56352.28,
+    -3525.72,
+    -14468.89
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_26_HUT_IN",
+   "pos": [
+    55262.78,
+    -3543.19,
+    -11461.02
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_26_HUT_EX",
+   "pos": [
+    55699.3,
+    -3569.82,
+    -11534.96
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_25_HUT_IN",
+   "pos": [
+    55400.52,
+    -3488.19,
+    -14914.79
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_25_HUT_EX",
+   "pos": [
+    55059.16,
+    -3552.49,
+    -14959.17
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_24_HUT_EX",
+   "pos": [
+    54523.55,
+    -3695.04,
+    -13671.56
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_23_HUT_EX",
+   "pos": [
+    52276.0,
+    -3379.74,
+    -9594.03
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_23_HUT_IN",
+   "pos": [
+    52333.38,
+    -3384.6,
+    -9857.88
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_22_HUT_IN",
+   "pos": [
+    48165.12,
+    -3292.9,
+    -8433.88
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_21_HUT_EX",
+   "pos": [
+    50782.31,
+    -2761.99,
+    -7362.88
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_21_HUT_IN",
+   "pos": [
+    50347.41,
+    -2783.01,
+    -7184.03
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_20_HUT_EX",
+   "pos": [
+    51390.25,
+    -2759.23,
+    -7506.14
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_20_HUT_IN",
+   "pos": [
+    51269.77,
+    -2764.09,
+    -7909.97
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_19_HUT_EX",
+   "pos": [
+    49984.25,
+    -2974.71,
+    -11276.98
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_19_HUT_IN",
+   "pos": [
+    49823.66,
+    -2976.05,
+    -10996.51
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_18_HUT_EX",
+   "pos": [
+    49643.47,
+    -3321.4,
+    -12844.0
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_18_HUT_IN",
+   "pos": [
+    49742.52,
+    -3320.89,
+    -13175.87
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_17_HUT_EX",
+   "pos": [
+    48565.28,
+    -2976.03,
+    -11610.24
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_17_HUT_IN",
+   "pos": [
+    48936.92,
+    -2975.6,
+    -11394.66
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_16_HUT_EX",
+   "pos": [
+    47099.54,
+    -3236.88,
+    -12852.08
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_16_HUT_IN",
+   "pos": [
+    47260.89,
+    -3236.89,
+    -12461.47
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_15_HUT_EX",
+   "pos": [
+    47900.36,
+    -3236.88,
+    -13045.61
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_15_HUT_IN",
+   "pos": [
+    47949.06,
+    -3236.89,
+    -12680.42
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_9_HUT_EX",
+   "pos": [
+    51980.95,
+    -3698.51,
+    -18140.64
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_9_HUT_IN",
+   "pos": [
+    52170.58,
+    -3725.44,
+    -18666.43
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_8_HUT_EX",
+   "pos": [
+    51347.59,
+    -3756.04,
+    -17816.72
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_8_HUT_IN",
+   "pos": [
+    51144.7,
+    -3724.01,
+    -17394.43
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_7_HUT_IN",
+   "pos": [
+    52685.1,
+    -3680.3,
+    -16998.13
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_5_HUT_EX",
+   "pos": [
+    47699.45,
+    -3668.14,
+    -13163.26
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_5_HUT_IN",
+   "pos": [
+    47215.1,
+    -3615.33,
+    -12894.26
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_4_HUT_EX",
+   "pos": [
+    47044.05,
+    -3799.06,
+    -14130.4
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_4_HUT_IN",
+   "pos": [
+    47064.82,
+    -3798.96,
+    -14595.06
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_3_HUT_IN",
+   "pos": [
+    46430.38,
+    -3798.96,
+    -14563.02
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_3_HUT_EX",
+   "pos": [
+    46462.7,
+    -3799.02,
+    -14199.62
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_2_HUT_IN",
+   "pos": [
+    43920.57,
+    -3799.49,
+    -9738.88
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_1_HUT_IN",
+   "pos": [
+    44457.91,
+    -3819.49,
+    -11046.89
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_ENTRANCE",
+   "pos": [
+    43296.29,
+    -3769.71,
+    -7833.87
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_MEETING_BRIDGE",
+   "pos": [
+    51594.09,
+    -3175.2,
+    -14779.39
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_10_HUT_EX",
+   "pos": [
+    45886.9,
+    -3764.32,
+    -8953.6
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_11_HUT_IN",
+   "pos": [
+    46818.98,
+    -3799.64,
+    -9617.71
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_12_HUT_IN",
+   "pos": [
+    47370.62,
+    -3689.49,
+    -10743.17
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_13_HUT_IN",
+   "pos": [
+    45983.82,
+    -3819.49,
+    -10482.9
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_14_HUT_EX",
+   "pos": [
+    46495.98,
+    -3730.12,
+    -11668.4
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_14_HUT_IN",
+   "pos": [
+    46725.66,
+    -3711.25,
+    -11760.08
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_HUT_3_WAIT",
+   "pos": [
+    46284.11,
+    -3796.8,
+    -14197.2
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TALK_AT_11_HUT",
+   "pos": [
+    45987.18,
+    -3773.76,
+    -9298.6
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_SIT_AT_1_HUT",
+   "pos": [
+    44344.15,
+    -3793.35,
+    -10653.16
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_LEFT_GUARD",
+   "pos": [
+    46924.22,
+    -2831.65,
+    -1926.86
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_TEMPLE_RIGHT_GUARD",
+   "pos": [
+    46604.47,
+    -2839.26,
+    -2203.15
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_12_HUT_IN_BED",
+   "pos": [
+    47442.04,
+    -3689.49,
+    -10854.01
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "PSI_24_HUT_EX_SMALLTALK",
+   "pos": [
+    53954.0,
+    -3670.5,
+    -13518.79
+   ],
+   "kind": "swamp_camp",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENABATTLE_BENCH",
+   "pos": [
+    3488.1,
+    -1414.69,
+    2122.85
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_SMALLTALK_A_OC_ARENA",
+   "pos": [
+    3910.83,
+    -1488.41,
+    2215.32
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENABATTLE_OUTSIDE",
+   "pos": [
+    4035.71,
+    -1490.65,
+    1869.38
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_MARKETPLACE_SCAVENGER",
+   "pos": [
+    -743.34,
+    -1420.0,
+    -5427.64
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_OUTSIDE",
+   "pos": [
+    -3263.53,
+    -509.11,
+    2121.52
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_GATE_SQUARE",
+   "pos": [
+    -3405.71,
+    -574.24,
+    2473.54
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_ARENA_BARONS_HUT",
+   "pos": [
+    5153.71,
+    -931.47,
+    3231.17
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_ARENA",
+   "pos": [
+    4972.05,
+    -955.22,
+    4243.62
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_TO_MAINGATE",
+   "pos": [
+    -5474.76,
+    -910.06,
+    3322.87
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_MAINGATE_OUTSIDE",
+   "pos": [
+    -7370.7,
+    -1286.45,
+    5353.79
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_MAINGATE_VWHEEL",
+   "pos": [
+    -7217.19,
+    -1172.35,
+    4328.96
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_MAINGATE_INSIDE",
+   "pos": [
+    -6770.71,
+    -1165.33,
+    4314.95
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_MAINGATE_GUARDROOM_OUT",
+   "pos": [
+    -7061.67,
+    -1102.99,
+    3779.31
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_VWHEEL",
+   "pos": [
+    3910.1,
+    -813.44,
+    -5166.7
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_RAMP_ATOP",
+   "pos": [
+    4125.34,
+    -803.32,
+    -4934.2
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENABATTLE_LEVER",
+   "pos": [
+    3570.47,
+    -1484.96,
+    2644.93
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENA_VWHEEL",
+   "pos": [
+    3388.26,
+    -1484.96,
+    2866.39
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_VWHEEL",
+   "pos": [
+    -3061.79,
+    790.0,
+    1746.79
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_UP_TOWER_PLATFORM",
+   "pos": [
+    -2857.73,
+    790.0,
+    1932.32
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_MERCS_ENTRANCE",
+   "pos": [
+    -405.26,
+    182.45,
+    526.36
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_BARONS_ENTRANCE_DOWNSTAIRS",
+   "pos": [
+    -1999.58,
+    74.26,
+    -488.1
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_MAINGATE_TALK",
+   "pos": [
+    -1982.14,
+    -98.39,
+    796.9
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RIGHT_TOWER_LADDER_TOP",
+   "pos": [
+    -3750.69,
+    700.0,
+    1175.52
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RIGHT_TOWER_UPPER_ROOM",
+   "pos": [
+    -3787.94,
+    700.0,
+    1380.71
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RIGHT_TOWER_LADDER_BOTTOM",
+   "pos": [
+    -3657.47,
+    199.18,
+    1161.03
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RIGHT_TOWER",
+   "pos": [
+    -3905.27,
+    199.78,
+    1492.06
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_TOWER_PLATFORM",
+   "pos": [
+    -2684.02,
+    1430.0,
+    1951.03
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_TOWER_PLATFORM_GUARD_RIGHT",
+   "pos": [
+    -3004.6,
+    1430.0,
+    1940.64
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_TOWER_PLATFORM_GUARD_LEFT",
+   "pos": [
+    -3341.15,
+    1430.0,
+    1778.08
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_LEFT_TOWER_UPPER_ROOM",
+   "pos": [
+    -2376.67,
+    700.0,
+    2025.74
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_BEHIND_RIGHT_TOWER",
+   "pos": [
+    -3283.76,
+    -298.99,
+    1060.11
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_INSIDE",
+   "pos": [
+    -2654.77,
+    -252.7,
+    1122.49
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_HUT_77_STRAW",
+   "pos": [
+    -7898.55,
+    -660.0,
+    3115.53
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_HUT_6_STRAW",
+   "pos": [
+    -5392.89,
+    -930.0,
+    4900.0
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_CELLAR_WELL_ENTRANCE",
+   "pos": [
+    2213.45,
+    -942.92,
+    -311.9
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE",
+   "pos": [
+    -3093.47,
+    -421.54,
+    1747.93
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_RIGHT_GUARD_CHANGE",
+   "pos": [
+    -3304.61,
+    -377.34,
+    1531.36
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_LEFT_GUARD_CHANGE",
+   "pos": [
+    -2784.65,
+    -401.08,
+    1726.75
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_RAMP_BELOW",
+   "pos": [
+    3431.89,
+    -1365.61,
+    -3375.81
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_ADVANCE",
+   "pos": [
+    4508.68,
+    -836.17,
+    -5780.82
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_OUTSIDE_DOOR",
+   "pos": [
+    4356.98,
+    -802.24,
+    -5423.71
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_BARONS_ENTRANCE_UPSTAIRS",
+   "pos": [
+    -1999.92,
+    96.33,
+    -696.19
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_CHAPEL_ENTRANCE",
+   "pos": [
+    994.81,
+    270.95,
+    -1197.72
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_STABLE_ENTRANCE",
+   "pos": [
+    2222.35,
+    200.0,
+    239.39
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_LEFT_TOWER_GANGWAY",
+   "pos": [
+    -1920.01,
+    200.0,
+    2346.84
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_LEFT_TOWER_LOWER_ROOM",
+   "pos": [
+    -2474.11,
+    199.46,
+    2055.28
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GREATTOWER_2NDSTORE",
+   "pos": [
+    -4909.31,
+    740.21,
+    -3155.67
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RUIN_ENTRANCE",
+   "pos": [
+    -4375.04,
+    -200.0,
+    -449.46
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RUIN_FRONT",
+   "pos": [
+    -4831.79,
+    -200.0,
+    -307.26
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RUIN_LEFT",
+   "pos": [
+    -5226.82,
+    119.56,
+    -1358.41
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RUIN_LADDER_TOP",
+   "pos": [
+    -4608.71,
+    210.5,
+    405.02
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RIGHT_TOWER_GANGWAY",
+   "pos": [
+    -4440.08,
+    209.28,
+    914.31
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RUIN_LADDER_BOTTOM",
+   "pos": [
+    -4680.12,
+    -200.0,
+    192.87
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_MAINGATE_SQUARE",
+   "pos": [
+    -6186.5,
+    -1030.0,
+    3545.36
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_HUT_68_BACK",
+   "pos": [
+    -7475.51,
+    -640.0,
+    -3184.28
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_43B",
+   "pos": [
+    2775.28,
+    -1309.9,
+    -4043.68
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_HUT_43B",
+   "pos": [
+    3075.89,
+    -1275.7,
+    -4394.34
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE",
+   "pos": [
+    4300.89,
+    -789.78,
+    -5298.79
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_RIGHT_GUARD",
+   "pos": [
+    4522.38,
+    -800.06,
+    -5397.11
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_LEFT_GUARD",
+   "pos": [
+    4203.29,
+    -803.31,
+    -5479.87
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_LEFT_GUARD_CHANGE",
+   "pos": [
+    4261.02,
+    -817.39,
+    -5601.49
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_NORTHGATE_RIGHT_GUARD_CHANGE",
+   "pos": [
+    4554.15,
+    -806.69,
+    -5468.69
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENA_BARONS_HUT",
+   "pos": [
+    4722.25,
+    -964.78,
+    2505.22
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_MAINGATE_LEFT_GUARD",
+   "pos": [
+    -7175.62,
+    -1296.37,
+    5523.94
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_MAINGATE_RIGHT_GUARD",
+   "pos": [
+    -7621.62,
+    -1296.78,
+    5276.77
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_LEFT_GUARD",
+   "pos": [
+    -2934.33,
+    -466.4,
+    2018.76
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_RIGHT_GUARD",
+   "pos": [
+    -3397.59,
+    -449.7,
+    1800.57
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RUIN_PRACTICE_LEADER",
+   "pos": [
+    -5213.76,
+    -200.0,
+    -150.87
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_RUIN_PRACTICE",
+   "pos": [
+    -5045.93,
+    -200.0,
+    219.66
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENA_TO_SMITH",
+   "pos": [
+    5759.33,
+    -920.67,
+    2872.37
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENABATTLE_INSIDE",
+   "pos": [
+    4083.37,
+    -1482.69,
+    2574.75
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENABATTLE",
+   "pos": [
+    4009.45,
+    -1422.42,
+    3395.41
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENA_BARONS_HUT_STAIRS",
+   "pos": [
+    5021.14,
+    -905.82,
+    2275.57
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENA_BARONS_HUT_STAIRS_UP",
+   "pos": [
+    5292.39,
+    -659.24,
+    2643.12
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENA_BARONS_HUT_ROOFTOP",
+   "pos": [
+    4811.97,
+    -660.99,
+    2747.84
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_MAINGATE_GUARDROOM",
+   "pos": [
+    -7466.9,
+    -1110.0,
+    3542.19
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_TOWERRUIN_TOP",
+   "pos": [
+    3457.11,
+    599.82,
+    -2373.59
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_TO_MAINGATE_INSERT",
+   "pos": [
+    -5663.57,
+    -838.66,
+    2974.82
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_77_INSERT",
+   "pos": [
+    -6961.58,
+    -651.1,
+    2642.28
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_4_INSERT",
+   "pos": [
+    -5911.55,
+    -961.93,
+    1606.23
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_63_COOK",
+   "pos": [
+    -6669.68,
+    -287.45,
+    -5560.77
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_63_SMALLTALK",
+   "pos": [
+    -5869.81,
+    -426.41,
+    -5377.99
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_SMALLTALK_A_CAMPFIRE_D",
+   "pos": [
+    -6842.47,
+    -287.45,
+    -5238.71
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_55_BENCH",
+   "pos": [
+    -153.0,
+    -1412.22,
+    -5126.75
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_TO_HUT_51_SMALLTALK",
+   "pos": [
+    1651.66,
+    -559.66,
+    -5316.82
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_HUT_Z5_SIT",
+   "pos": [
+    5421.92,
+    -1414.71,
+    -2877.46
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_24_COOK",
+   "pos": [
+    4358.24,
+    -915.68,
+    4960.42
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_OUTSIDE_HUT_68_BENCH",
+   "pos": [
+    -7111.54,
+    -654.09,
+    -2567.82
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_GATE_INSIDE_SMALLTALK",
+   "pos": [
+    -2317.6,
+    -117.19,
+    579.73
+   ],
+   "kind": "castle",
+   "freepoint": false
+  },
+  {
+   "name": "OCR_ARENABATTLE_TRAIN",
+   "pos": [
+    4134.31,
+    -1422.42,
+    3588.61
+   ],
+   "kind": "orc_territory",
+   "freepoint": false
+  },
+  {
+   "name": "OCC_STABLE_ENTRANCE_INSERT",
+   "pos": [
+    2322.48,
+    200.0,
+    -162.94
+   ],
+   "kind": "castle",
+   "freepoint": false
+  }
+ ],
+ "links": [
+  [
+   7,
+   8
+  ],
+  [
+   8,
+   9
+  ],
+  [
+   19,
+   18
+  ],
+  [
+   20,
+   19
+  ],
+  [
+   21,
+   20
+  ],
+  [
+   10,
+   13
+  ],
+  [
+   23,
+   24
+  ],
+  [
+   25,
+   23
+  ],
+  [
+   28,
+   29
+  ],
+  [
+   38,
+   42
+  ],
+  [
+   44,
+   45
+  ],
+  [
+   33,
+   47
+  ],
+  [
+   34,
+   48
+  ],
+  [
+   49,
+   50
+  ],
+  [
+   51,
+   52
+  ],
+  [
+   35,
+   53
+  ],
+  [
+   36,
+   51
+  ],
+  [
+   36,
+   54
+  ],
+  [
+   41,
+   55
+  ],
+  [
+   41,
+   40
+  ],
+  [
+   40,
+   56
+  ],
+  [
+   43,
+   57
+  ],
+  [
+   39,
+   58
+  ],
+  [
+   37,
+   59
+  ],
+  [
+   46,
+   60
+  ],
+  [
+   46,
+   44
+  ],
+  [
+   61,
+   62
+  ],
+  [
+   51,
+   61
+  ],
+  [
+   67,
+   68
+  ],
+  [
+   69,
+   70
+  ],
+  [
+   71,
+   72
+  ],
+  [
+   73,
+   72
+  ],
+  [
+   76,
+   73
+  ],
+  [
+   89,
+   90
+  ],
+  [
+   92,
+   93
+  ],
+  [
+   91,
+   92
+  ],
+  [
+   91,
+   94
+  ],
+  [
+   95,
+   96
+  ],
+  [
+   97,
+   98
+  ],
+  [
+   99,
+   100
+  ],
+  [
+   65,
+   99
+  ],
+  [
+   65,
+   101
+  ],
+  [
+   64,
+   102
+  ],
+  [
+   103,
+   64
+  ],
+  [
+   103,
+   104
+  ],
+  [
+   105,
+   106
+  ],
+  [
+   107,
+   108
+  ],
+  [
+   83,
+   85
+  ],
+  [
+   109,
+   110
+  ],
+  [
+   109,
+   111
+  ],
+  [
+   112,
+   113
+  ],
+  [
+   83,
+   114
+  ],
+  [
+   115,
+   79
+  ],
+  [
+   80,
+   116
+  ],
+  [
+   80,
+   81
+  ],
+  [
+   81,
+   117
+  ],
+  [
+   118,
+   119
+  ],
+  [
+   70,
+   120
+  ],
+  [
+   120,
+   121
+  ],
+  [
+   113,
+   122
+  ],
+  [
+   122,
+   123
+  ],
+  [
+   124,
+   125
+  ],
+  [
+   124,
+   126
+  ],
+  [
+   126,
+   127
+  ],
+  [
+   126,
+   107
+  ],
+  [
+   128,
+   129
+  ],
+  [
+   67,
+   66
+  ],
+  [
+   66,
+   130
+  ],
+  [
+   67,
+   131
+  ],
+  [
+   84,
+   132
+  ],
+  [
+   133,
+   134
+  ],
+  [
+   135,
+   136
+  ],
+  [
+   135,
+   137
+  ],
+  [
+   137,
+   138
+  ],
+  [
+   139,
+   140
+  ],
+  [
+   141,
+   142
+  ],
+  [
+   141,
+   143
+  ],
+  [
+   143,
+   144
+  ],
+  [
+   145,
+   146
+  ],
+  [
+   149,
+   148
+  ],
+  [
+   148,
+   103
+  ],
+  [
+   150,
+   116
+  ],
+  [
+   153,
+   110
+  ],
+  [
+   121,
+   154
+  ],
+  [
+   156,
+   157
+  ],
+  [
+   158,
+   159
+  ],
+  [
+   162,
+   161
+  ],
+  [
+   163,
+   164
+  ],
+  [
+   179,
+   178
+  ],
+  [
+   186,
+   187
+  ],
+  [
+   185,
+   188
+  ],
+  [
+   189,
+   190
+  ],
+  [
+   191,
+   192
+  ],
+  [
+   193,
+   194
+  ],
+  [
+   195,
+   196
+  ],
+  [
+   197,
+   198
+  ],
+  [
+   199,
+   200
+  ],
+  [
+   201,
+   202
+  ],
+  [
+   203,
+   204
+  ],
+  [
+   158,
+   205
+  ],
+  [
+   206,
+   207
+  ],
+  [
+   156,
+   208
+  ],
+  [
+   209,
+   210
+  ],
+  [
+   211,
+   212
+  ],
+  [
+   213,
+   214
+  ],
+  [
+   215,
+   216
+  ],
+  [
+   217,
+   218
+  ],
+  [
+   219,
+   220
+  ],
+  [
+   221,
+   222
+  ],
+  [
+   223,
+   224
+  ],
+  [
+   225,
+   226
+  ],
+  [
+   181,
+   227
+  ],
+  [
+   184,
+   166
+  ],
+  [
+   228,
+   229
+  ],
+  [
+   230,
+   231
+  ],
+  [
+   232,
+   233
+  ],
+  [
+   165,
+   234
+  ],
+  [
+   183,
+   235
+  ],
+  [
+   223,
+   225
+  ],
+  [
+   191,
+   189
+  ],
+  [
+   238,
+   163
+  ],
+  [
+   182,
+   239
+  ],
+  [
+   160,
+   240
+  ],
+  [
+   162,
+   241
+  ],
+  [
+   242,
+   243
+  ],
+  [
+   233,
+   244
+  ],
+  [
+   246,
+   183
+  ],
+  [
+   238,
+   245
+  ],
+  [
+   249,
+   240
+  ],
+  [
+   205,
+   250
+  ],
+  [
+   251,
+   252
+  ],
+  [
+   251,
+   253
+  ],
+  [
+   260,
+   261
+  ],
+  [
+   261,
+   262
+  ],
+  [
+   262,
+   260
+  ],
+  [
+   262,
+   263
+  ],
+  [
+   264,
+   265
+  ],
+  [
+   266,
+   267
+  ],
+  [
+   268,
+   269
+  ],
+  [
+   271,
+   272
+  ],
+  [
+   273,
+   274
+  ],
+  [
+   275,
+   273
+  ],
+  [
+   276,
+   275
+  ],
+  [
+   277,
+   278
+  ],
+  [
+   269,
+   277
+  ],
+  [
+   281,
+   282
+  ],
+  [
+   255,
+   256
+  ],
+  [
+   286,
+   287
+  ],
+  [
+   286,
+   288
+  ],
+  [
+   286,
+   255
+  ],
+  [
+   282,
+   286
+  ],
+  [
+   291,
+   290
+  ],
+  [
+   271,
+   292
+  ],
+  [
+   295,
+   296
+  ],
+  [
+   298,
+   299
+  ],
+  [
+   299,
+   300
+  ],
+  [
+   301,
+   302
+  ],
+  [
+   299,
+   303
+  ],
+  [
+   302,
+   276
+  ],
+  [
+   259,
+   304
+  ],
+  [
+   306,
+   307
+  ],
+  [
+   289,
+   265
+  ],
+  [
+   265,
+   308
+  ],
+  [
+   308,
+   291
+  ],
+  [
+   291,
+   309
+  ],
+  [
+   291,
+   310
+  ],
+  [
+   291,
+   311
+  ],
+  [
+   311,
+   310
+  ],
+  [
+   291,
+   312
+  ],
+  [
+   312,
+   309
+  ],
+  [
+   257,
+   313
+  ],
+  [
+   304,
+   262
+  ],
+  [
+   260,
+   314
+  ],
+  [
+   260,
+   315
+  ],
+  [
+   255,
+   316
+  ],
+  [
+   316,
+   288
+  ],
+  [
+   255,
+   317
+  ],
+  [
+   317,
+   287
+  ],
+  [
+   282,
+   287
+  ],
+  [
+   282,
+   288
+  ],
+  [
+   299,
+   318
+  ],
+  [
+   318,
+   319
+  ],
+  [
+   320,
+   257
+  ],
+  [
+   321,
+   253
+  ],
+  [
+   321,
+   266
+  ],
+  [
+   322,
+   321
+  ],
+  [
+   313,
+   323
+  ],
+  [
+   323,
+   324
+  ],
+  [
+   324,
+   325
+  ],
+  [
+   263,
+   326
+  ],
+  [
+   259,
+   328
+  ],
+  [
+   304,
+   329
+  ],
+  [
+   331,
+   333
+  ],
+  [
+   253,
+   252
+  ],
+  [
+   271,
+   339
+  ],
+  [
+   282,
+   339
+  ],
+  [
+   339,
+   272
+  ],
+  [
+   322,
+   340
+  ],
+  [
+   294,
+   341
+  ]
+ ],
+ "collisions": []
+}

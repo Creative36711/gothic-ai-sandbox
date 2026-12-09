@@ -1,0 +1,27 @@
+{
+  "preset": "naemnik",
+  "provider": {
+    "id": "proxyapi",
+    "api_key": "",
+    "base_url": ""
+  },
+  "tts": {
+    "id": "fishaudio",
+    "api_key": "",
+    "base_url": "https://api.fish.audio"
+  },
+  "storage": {
+    "cache_dir": ".cache/tts",
+    "s3_bucket": "",
+    "s3_endpoint": ""
+  },
+  "game": {
+    "gothic2_path": "C:/Games/Gothic II",
+    "opengothic_path": "C:/Games/OpenGothic",
+    "gothic1_path": "C:/Games/Gothic"
+  },
+  "bridge": {
+    "host": "127.0.0.1",
+    "port": 8770
+  }
+}

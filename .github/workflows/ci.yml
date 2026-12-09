@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------- Python
+  # Быстрая проверка ядра: без сети, без ключей, без игровых файлов.
+  director:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Тесты ядра
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
+        run: python -m unittest discover -s ai_director/tests -t . -v
+
+      - name: tools.json соответствует генератору
+        run: |
+          python scripts_tools/gen_tools.py
+          git diff --exit-code scripts_tools/tools.json
+
+      - name: Режиссёр запускается (мок движка)
+        run: python -m ai_director.simulator
+
+      - name: Картотеки миров импортируются
+        run: python -m ai_director ingest --db /tmp/w.sqlite3
+
+      - name: Картотека Долины построена из waynet (координаты, ключи, типы)
+        run: python -m unittest discover -s tools/tests -t . -v
+
+      - name: Мост поднимается и отвечает по WS
+        run: |
+          python -m ai_director serve --host 127.0.0.1 --port 8770 --fake &
+          for i in $(seq 1 30); do
+            if python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8770/health',timeout=1)"; then break; fi
+            sleep 0.5
+          done
+          python tools/ws_smoke.py --port 8770
+
+      - name: Байткод собирается (защита от опечаток в неиспользуемых ветках)
+        run: python -m compileall -q ai_director tools launcher scripts_tools
+
+  # ------------------------------------------------------- C++ / OpenGothic
+  # Проверяем не «мы», а совместимость: цели сборки, CMake и тулчейн,
+  # которыми будет собираться форк. Исходники клонируются без форка,
+  # только нужные каталоги (sparse checkout).
+  engine:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-glslang
+
+      - uses: ./.github/actions/engine-setup
+
+      # venv: setup-python в MSYS2-оболочке не попадает в PATH
+      - name: Python venv
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --disable-pip-version-check -q --upgrade pip
+
+      - name: Свериться с upstream (не сломали ли окно за ночь)
+        shell: pwsh
+        run: .\.venv\Scripts\python.exe tools/engine_check.py check --upstream
+
+      # Компилятор задаём явно: в MINGW64 `clang++` может быть не компилятором,
+      # а шимом, и тогда падение выглядит как «process exited with code 1».
+      # g++/clang++ в MSYS2 надёжнее запускать из MSYS2-оболочки: там их PATH и
+      # DLL. Из pwsh компилятор иногда стартует «молча с ошибкой».
+      - name: Наша точка интеграции компилируется
+        shell: msys2 {0}
+        run: .venv/Scripts/python.exe tools/engine_check.py compile --cc g++
+
+  # Кириллица в путях и кодировки — типичный источник боли на Windows.
+  encoding:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Тесты и симулятор на Windows PowerShell
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"        # UTF-8 режим, независимо от локали раннера
+          PYTHONIOENCODING: utf-8
+        run: |
+          python -m unittest discover -s ai_director/tests -t . -v
+          python -m ai_director.simulator
+          python -m ai_director ingest --db "$env:TEMP\w.sqlite3"

@@ -1,0 +1,32 @@
+diff --git a/common/world/worldobjects.cpp b/common/world/worldobjects.cpp
+index fcc7d74..7f024dd 100644
+--- a/common/world/worldobjects.cpp
++++ b/common/world/worldobjects.cpp
+@@ -291,6 +291,16 @@ uint32_t WorldObjects::mobsiId(const void* ptr) const {
+ 
+ Npc* WorldObjects::addNpc(size_t npcInstance, std::string_view at) {
+   Npc* npc = new Npc(owner,npcInstance,at);
++  // Диагностика для внешних инструментов (tools/npc_index.py): одна строка на
++  // каждого NPC, которого поставили в мир. Нужна, чтобы собрать картотеку
++  // script_name → отображаемое имя → гильдия → позиция без запуска VM
++  // отдельно: значения полей инстанса существуют только внутри игры.
++  {
++  const auto* sym = owner.script().findSymbol(npcInstance);
++  const auto  pos = npc->position();
++  Log::i("[npc] ", (sym!=nullptr ? sym->name() : "nullptr"), "|", npc->displayName(),
++         "|", npc->guild(), "|", at, "|", pos.x, " ", pos.y, " ", pos.z);
++  }
+   if(auto pos = npc->currentTaPoint()) {
+     if(pos->isLocked()) {
+       auto p = owner.findNextPoint(*pos);
+@@ -317,6 +327,10 @@ Npc* WorldObjects::addNpc(size_t npcInstance, std::string_view at) {
+   }
+ 
+ Npc* WorldObjects::addNpc(size_t npcInstance, const Vec3& pos) {
++  {
++  const auto* sym = owner.script().findSymbol(npcInstance);
++  Log::i("[npc] ", (sym!=nullptr ? sym->name() : "nullptr"), "|", pos.x, " ", pos.y, " ", pos.z);
++  }
+   auto point = owner.findWayPoint(pos);
+   if(point==nullptr) {
+     point = owner.findFreePoint(pos, "");

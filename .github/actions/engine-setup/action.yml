@@ -1,0 +1,87 @@
+name: Setup OpenGothic engine sources
+description: >-
+  Клонирует upstream OpenGothic без форка (sparse checkout нужных каталогов) и
+  готовит Vulkan SDK — тем же способом, что и официальный CI OpenGothic.
+
+inputs:
+  upstream:
+    description: Репозиторий движка
+    required: false
+    default: https://github.com/Try/OpenGothic.git
+  dir:
+    description: Куда клонировать
+    required: false
+    default: engine/upstream
+  vk-sdk:
+    description: Версия Vulkan SDK
+    required: false
+    default: '1.4.357.0'
+
+runs:
+  using: composite
+  steps:
+    - name: Cache Vulkan SDK
+      id: cache-vulkan
+      uses: actions/cache@v4
+      with:
+        path: ${{ github.workspace }}/VulkanSDK/${{ inputs.vk-sdk }}/
+        key: vulkan-${{ runner.os }}-${{ inputs.vk-sdk }}-v0
+
+    - name: Install Vulkan SDK
+      if: steps.cache-vulkan.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/${{ inputs.vk-sdk }}/windows/vulkansdk-windows-X64-${{ inputs.vk-sdk }}.exe" -OutFile VulkanSDK.exe
+        ./VulkanSDK.exe --accept-licenses --default-answer --confirm-command install --root "${{ github.workspace }}/VulkanSDK/${{ inputs.vk-sdk }}/x86_64" 1>$null
+
+    - name: Setup Vulkan SDK
+      shell: pwsh
+      run: |
+        $env:VULKAN_SDK = "${{ github.workspace }}/VulkanSDK/${{ inputs.vk-sdk }}/x86_64"
+        echo "VULKAN_SDK=$env:VULKAN_SDK" >> $env:GITHUB_ENV
+        echo "$env:VULKAN_SDK/Bin" >> $env:GITHUB_PATH
+
+    # Форк не нужен: клонируем upstream только на нужную глубину и только
+    # те каталоги, которые нам интересны. Полный клон не тянем.
+    - name: Clone upstream (sparse)
+      shell: cmd
+      # cmd, а не pwsh: в MINGW64-оболочке MSYS2 `pwsh` в PATH нет.
+      run: |
+        chcp 65001 > nul
+        git clone --depth 1 --filter=blob:none --no-checkout --branch master ${{ inputs.upstream }} ${{ inputs.dir }}
+        if errorlevel 1 exit /b 1
+        cd ${{ inputs.dir }}
+        git sparse-checkout init --cone
+        git sparse-checkout set common game lib CMakeLists.txt .github
+        git checkout
+        if errorlevel 1 exit /b 1
+        REM Без субмодулей заголовки движка не находятся (Tempest, ZenKit, rapidjson).
+        git submodule update --init --depth 1 lib/Tempest lib/ZenKit lib/rapidjson lib/TinySoundFont
+        if not errorlevel 1 goto :submodules_ok
+        REM Upstream периодически пинит субмодуль на коммит, которого уже нет в его
+        REM репозитории: git возвращает "not our ref" и сборка умирает на клоне.
+        REM Это не наш код и не наша ошибка — поэтому пробуем ветку по умолчанию.
+        echo Upstream закрепил субмодуль на недоступном коммите, берём ветку по умолчанию.
+        git submodule sync
+        git submodule update --init --remote --depth 1 lib/ZenKit lib/rapidjson lib/TinySoundFont
+        if errorlevel 1 exit /b 1
+        if exist lib\Tempest rmdir /s /q lib\Tempest
+        git clone --depth 1 https://github.com/Try/Tempest.git lib\Tempest
+        if errorlevel 1 exit /b 1
+        :submodules_ok
+        if not exist lib\Tempest\Engine\include\Tempest\Log (
+          echo Не найден Tempest: каталог lib/Tempest/Engine/include/Tempest/Log отсутствует.
+          exit /b 1
+        )
+        cd %GITHUB_WORKSPACE%
+
+    - name: Report versions
+      shell: cmd
+      run: |
+        chcp 65001 > nul
+        cd ${{ inputs.dir }}
+        git log -1 --format="upstream %%h %%ci %%s"
+        cd %GITHUB_WORKSPACE%
+        cmake --version
+        g++ --version
+        ninja --version

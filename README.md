@@ -1,2 +1,119 @@
-# gothic-ai-sandbox
+# Gothic AI Sandbox
 
+Песочница по вселенной «Готики» с ИИ-режиссёром: мир живёт по распорядкам,
+NPC говорят и действуют через LLM, реплики озвучиваются нейросетью, а всё
+состояние адресуется парами `(world_name, waypoint_name)` — поэтому Хоринис и
+Яркендар подключаются как данные, а не как переписывание ядра.
+
+> **Состояние: этап 1 начат.** Работает Python-ядро режиссёра, консольный мок
+> движка и импорт настоящего WayNet из `WORLD.ZEN` (ZenKit, координаты в
+> сантиметрах). Мост в C++ не начат, игровая база (`.mod`) ещё не собрана.
+> Никаких ассетов THQ Nordic в репозитории нет и не будет: только имена
+> вейпоинтов и координаты, извлечённые из файлов игрока.
+
+## Что уже есть
+
+```
+protocols/bridge.md      протокол C++ ⇄ Python (единственный контракт)
+scripts_tools/
+  gen_tools.py           31 примитив в формате OpenAI function calling
+  tools.json             сгенерированный справочник (не править руками)
+  worlds/                картотеки локаций (world_name → вейпоинты, шаблоны NPC)
+ai_director/
+  worldstate.py          SQLite: NPC, флаги, вейпоинты, диалоги, память
+  validator.py           отсев галлюцинаций: NPC, предметы, дистанция, права
+  director.py            ход: событие → LLM → валидация → команды
+  prompts.py             промпты с фиксированным кэшируемым префиксом
+  memory.py              RAG-память NPC (хешированные эмбеддинги, офлайн)
+  tts.py                 Fish Audio + трёхслойный кэш OGG/Opus
+  presets.py             «Путник» / «Наёмник» / «Маг Круга» / «Избранный»
+  navigation.py          граф waynet'а: BFS-маршруты, поиск мира по точке
+  bridge.py              WebSocket-мост (stdlib), /health, /metrics, /route
+  simulator.py           мок движка: сценарий или ручной ввод
+  tests/                 66 тестов без сети и без ключей
+tools/
+  vdf.py                 читатель .vdf/.mod (проверен на реальных архивах)
+  zen_waypoints.py       импорт waynet из .zen/.vdf → картотека (ZenKit)
+  waynet_pack.py         упаковка полного waynet'а в .txt.gz + маршруты из CLI
+  npc_index.py           индекс NPC-инстансов из GOTHIC.DAT + разбор имён
+worlds/
+  valley_of_mines/       Долина: картотека + сжатый waynet (2784 точки)
+  horinis/               Хоринис (NEWWORLD.ZEN, 2792 точки)
+  kharkov/               аддон (ADDONWORLD.ZEN, 1510 точек)
+  npc_instances.json     310 идентификаторов NPC из скриптов
+launcher/
+  launcher.py            ключи (DPAPI), пресеты, doctor, probe
+tools/engine_check.py    сверка с upstream OpenGothic без форка
+docs/PLAN.md             порядок работ и почему так
+docs/BUILD.md            сборка движка: инкрементальность, тулчейн, чек-лист
+docs/CI.md               что и зачем проверяет GitHub Actions
+docs/DECISIONS.md        клонировать или форкать (и три уровня интеграции)
+docs/ENVIRONMENT.md      что найдено на рабочей машине
+engine/
+  integration/           наш C++-слой, компилируется рядом с upstream
+  upstream_pin.json      коммит OpenGothic, на котором проверялись
+.github/workflows/ci.yml CI: тесты, протокол, совместимость с движком
+```
+
+## Быстрый старт (без игры и без ключей)
+
+```bash
+python -m ai_director selftest            # 66 тестов
+python -m ai_director.simulator           # сценарный прогон Долины
+python -m ai_director.simulator --interactive
+python -m ai_director serve --fake          # мост; маршрут можно спросить так:
+curl "localhost:8770/route?world=WORLD.ZEN&from=GAME_START&to=CASTLE"
+```
+
+Симулятор показывает и хорошие ходы, и отказы валидатора: модель «звонит»
+несуществующему NPC и посылает Диего в вейпоинт Хориниса — оба действия
+отклоняются с причиной, после чего ход перегенерируется.
+
+## С настоящей моделью
+
+```bash
+python launcher/launcher.py doctor
+python launcher/launcher.py key set --provider proxyapi
+python launcher/launcher.py preset naemnik
+python launcher/launcher.py probe                 # дешёвый запрос: жив ли ключ
+python -m ai_director sim --live                  # режиссёр на живой LLM
+python -m ai_director serve --port 8770           # мост для движка
+```
+
+Ключи хранятся в `%LOCALAPPDATA%\GothicAI\secrets.bin` под DPAPI
+(Linux/macOS — `~/.config/gothic-ai/secrets.json`, 0600) и в репозиторий не
+попадают. `launcher/config.json` — единственный файл настроек.
+
+## Движок: без форка
+
+OpenGothic не форкается. Нужные каталоги клонируются sparse-клоном (~9 МБ),
+наш C++-слой лежит отдельно и компилируется вместе с их заголовками в CI:
+
+```bash
+python tools/engine_check.py check --upstream   # сверить API
+python tools/engine_check.py compile            # наш слой рядом с их API
+python tools/engine_check.py introspect        # что реально есть в Npc/World
+python tools/engine_check.py pin                # зафиксировать коммит
+```
+
+Подробно — `docs/DECISIONS.md` (три уровня интеграции и когда форк всё-таки
+понадобится) и `docs/BUILD.md` (что значит «инкрементально», MinGW vs MSVC).
+
+## Принципы, которые не обсуждаются
+
+1. **Никакого кода на лету.** LLM вызывает только 31 заранее объявленный
+   примитив; всё, что не проходит валидатор, не доходит до движка.
+2. **Мир — это данные.** `(world_name, waypoint_name)` везде; новый `.zen`
+   добавляется JSON-картотекой.
+3. **Экономия на кэше.** Неизменяемые блоки промпта идут первыми и байт-в-байт
+   не меняются; в досье NPC нет полей, которые дрожат каждый ход.
+4. **Клиент ставится без pip.** Ядро на stdlib: сеть через `urllib`, сервер на
+   `socketserver`, БД — SQLite.
+
+## Документация
+
+| файл | о чём |
+|---|---|
+| `protocols/bridge.md` | кадры, поля, правила доставки команд |
+| `docs/PLAN.md` | этапы, что делаем на ПК в первую очередь |
+| `docs/ENVIRONMENT.md` | что найдено на рабочей машине (пути, архивы, пробелы) |
