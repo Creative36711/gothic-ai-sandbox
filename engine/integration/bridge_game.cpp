@@ -296,12 +296,8 @@ void handleFrame(const std::string& frame) {
     }
 
   if(type == "dialog_line") {
-    const auto text = argString(frame, "text");
-    const auto npc  = argString(frame, "npc_id");
-    if(text.empty())
-      return;
-    const auto who = speakerName(npc);
-    Gothic::inst().onPrint(fromUtf8(who.empty() ? text : (who + ": " + text)));
+    // Реплика уже показана в момент исполнения npc_say. Повторная печать
+    // здесь давала два одинаковых субтитра подряд.
     return;
     }
 
