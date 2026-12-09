@@ -171,3 +171,36 @@ class PresetSwitchesProvider(unittest.TestCase):
                 launcher.main(["preset", name])
                 self.assertEqual(launcher.load_config()["provider"]["id"], want)
                 self.assertEqual(DEFAULT_PRESETS[name].provider, want)
+
+
+class FreshSession(unittest.TestCase):
+    """`play --fresh` гасит мост прошлого запуска и откладывает его базу.
+
+    Живой урок 2026-12-09: в `.cache/world.sqlite3` было 19 событий
+    `session_started` и 16 команд ещё до старта игры. Я искал баг в движке,
+    который исправно писал по одному событию за сессию — просто сессий было
+    девятнадцать, и держал их мост, оставшийся от прошлого запуска.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cache = pathlib.Path(self.tmp.name)
+
+    def test_fresh_state_rotates_db(self) -> None:
+        db = self.cache / "world.sqlite3"
+        db.write_bytes(b"SQLite format 3\x00old session")
+        msg = launcher.fresh_state(self.cache)
+        self.assertFalse(db.exists(), "база должна уйти с рабочего имени")
+        self.assertTrue((self.cache / "world.sqlite3.bak").exists(),
+                        "старую базу надо сохранить для разбора, а не удалять")
+        self.assertIn("world.sqlite3.bak", msg)
+
+    def test_fresh_state_without_db(self) -> None:
+        self.assertEqual(launcher.fresh_state(self.cache), "база ещё не создана")
+
+    def test_fresh_state_overwrites_previous_backup(self) -> None:
+        (self.cache / "world.sqlite3").write_bytes(b"new")
+        (self.cache / "world.sqlite3.bak").write_bytes(b"older")
+        launcher.fresh_state(self.cache)
+        self.assertEqual((self.cache / "world.sqlite3.bak").read_bytes(), b"new")

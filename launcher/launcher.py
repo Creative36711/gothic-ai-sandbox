@@ -332,6 +332,59 @@ def wait_bridge(port: int, timeout: float = 20.0) -> bool:
     return False
 
 
+def port_owner(port: int) -> int | None:
+    """Кто слушает порт. Windows: netstat, потому что psutil на ПК нет.
+
+    Нужно, чтобы `play` не подключался молча к мосту, оставшемуся от прошлого
+    запуска: такой мост держит старую базу и старые счётчики, и картина в
+    `.cache/world.sqlite3` перестаёт соответствовать тому, что происходит
+    сейчас. Проверено живьём 2026-12-09: 19 `session_started` и 16 команд
+    «до игры» — это накопленные запуски, а не поведение движка.
+    """
+    if os.name != "nt":
+        return None
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True,
+                             text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[0].upper() == "TCP" and "LISTENING" in line:
+            if parts[1].endswith(f":{port}"):
+                try:
+                    return int(parts[-1])
+                except ValueError:
+                    return None
+    return None
+
+
+def fresh_state(cache_dir: pathlib.Path) -> str:
+    """Отложить базу прошлых запусков, не удаляя: она нужна для разбора.
+
+    Возвращает человекочитаемое описание — что именно отложили.
+    """
+    db = cache_dir / "world.sqlite3"
+    if not db.exists():
+        return "база ещё не создана"
+    dst = cache_dir / "world.sqlite3.bak"
+    if dst.exists():
+        dst.unlink()
+    db.rename(dst)
+    return f"прошлая база отложена в {dst.name}"
+
+
+def wait_bridge_free(port: int, timeout: float = 10.0) -> bool:
+    """Дождаться, пока порт освободится после убийства старого моста."""
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if not bridge_alive(port):
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def cmd_play(args: argparse.Namespace) -> int:
     cfg = load_config()
     port = args.port or _bridge_port(cfg)
@@ -343,8 +396,25 @@ def cmd_play(args: argparse.Namespace) -> int:
     if args.no_bridge:
         print("мост не поднимаю: игра пойдёт к тому, что уже работает")
     elif bridge_alive(port):
-        print(f"мост уже слушает 127.0.0.1:{port} — использую его")
-    else:
+        owner = port_owner(port)
+        # Живой мост от прошлого запуска — не «готовый к работе», а чужая
+        # сессия: он держит старую базу. Гасим и поднимаем свой, если не
+        # попросили явно обратного.
+        if args.fresh and owner:
+            print(f"порт {port} занят pid {owner} — гашу: сессия от прошлого запуска")
+            try:
+                subprocess.run(["taskkill", "/PID", str(owner), "/F"], capture_output=True,
+                               timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            wait_bridge_free(port)
+        else:
+            print(f"мост уже слушает 127.0.0.1:{port} — использую его")
+            if not args.no_bridge:
+                print("  (чтобы поднять заново и с чистой базой: --fresh)")
+    if args.fresh:
+        print("свежая сессия:", fresh_state(ROOT / ".cache"))
+    if not args.no_bridge and (proc is None and not bridge_alive(port)):
         cmd = [sys.executable, "-m", "ai_director", "serve", "--port", str(port),
                "--config", str(CONFIG if CONFIG.exists() else pathlib.Path(__file__).with_name("config.example.json"))]
         if args.fake:
@@ -455,6 +525,8 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--timeout", type=float, default=180.0)
     pl.add_argument("--fake", action="store_true", help="LLM-заглушка, без ключа")
     pl.add_argument("--no-bridge", action="store_true", help="игра к уже работающему мосту")
+    pl.add_argument("--fresh", action="store_true",
+                    help="погасить мост прошлого запуска и отложить его базу")
     pl.set_defaults(func=cmd_play)
 
     args = ap.parse_args(argv)
