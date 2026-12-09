@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 import socket
 import sys
@@ -267,3 +268,45 @@ class PlayDefaults(unittest.TestCase):
         got = launcher.free_port()
         self.assertNotEqual(got, busy)
         self.assertFalse(launcher.bridge_alive(got))
+
+
+class Detach(unittest.TestCase):
+    """`--detach` должен возвращать управление агенту.
+
+    Без него `play` ждёт мост, пока не закроют окно. В канале задача за это
+    время остаётся `claimed`: нельзя ни посмотреть, что в игре, ни поставить
+    следующую — канал занят одной командой.
+    """
+
+    def test_detach_returns_after_game_start(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "fake.exe"
+            exe.write_bytes(b"MZ")
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe)},
+                "bridge": {"host": "127.0.0.1", "port": free_port()},
+            }), encoding="utf-8")
+            old = launcher.CONFIG
+            launcher.CONFIG = cfg
+            old_popen = launcher.subprocess.Popen
+            started = []
+
+            class FakeProc:
+                pid = 4242
+                returncode = None
+                stdout = None
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+                def kill(self): pass
+
+            launcher.subprocess.Popen = lambda *a, **k: (started.append(a) or FakeProc())
+            try:
+                rc = launcher.main(["play", "--no-bridge", "--detach", "--timeout", "1"])
+            finally:
+                launcher.subprocess.Popen = old_popen
+                launcher.CONFIG = old
+            self.assertEqual(rc, 0)
+            self.assertTrue(started, "игра должна быть запущена")

@@ -514,6 +514,13 @@ def cmd_play(args: argparse.Namespace) -> int:
         print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
 
     print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
+    if args.detach:
+        # Поднять и вернуть управление. Нужно агенту: иначе `play` висит на
+        # ожидании моста, и задача в канале остаётся в `claimed` навсегда —
+        # проверить, что происходит в игре, уже нельзя, канал занят.
+        print(f"--detach: мост и игра работают без этого окна (мост pid "
+              f"{proc.pid if proc else 'внешний'})")
+        return 0
     if proc:
         print("мост работает в этом окне; Ctrl+C — остановить и его")
         try:
@@ -561,6 +568,8 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--no-bridge", action="store_true", help="игра к уже работающему мосту")
     pl.add_argument("--fresh", action="store_true",
                     help="погасить мост прошлого запуска и отложить его базу")
+    pl.add_argument("--detach", action="store_true",
+                    help="поднять и выйти, оставив мост и игру работать")
     pl.set_defaults(func=cmd_play)
 
     args = ap.parse_args(argv)
