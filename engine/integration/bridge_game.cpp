@@ -382,6 +382,12 @@ void bridgeOnTick() {
     if(pos != std::string::npos)
       snap.insert(pos + 1, "\"seq\":" + std::to_string(s.seq) + ",");
     }
+  if(!s.ws.sendText(snap)) {
+    Tempest::Log::i("[bridge] send failed, reconnecting later");
+    s.ws.close();
+    s.nextConnectMs = now + kReconnectMs;
+    }
+
   if(!s.eventSent) {
     // Первое событие после снимка: без снимка режиссёр не знает NPC и
     // отклоняет адресацию. Отсюда начинается «ход» — режиссёр отвечает
@@ -393,11 +399,6 @@ void bridgeOnTick() {
     s.ws.sendText(ev);
     }
 
-  if(!s.ws.sendText(snap)) {
-    Tempest::Log::i("[bridge] send failed, reconnecting later");
-    s.ws.close();
-    s.nextConnectMs = now + kReconnectMs;
-    }
   }
 
 } // namespace GothicAi
