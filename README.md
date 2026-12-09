@@ -75,7 +75,20 @@ curl "localhost:8770/route?world=WORLD.ZEN&from=GAME_START&to=CASTLE"
 Начни с `docs/HANDOFF.md`: там текущее состояние, порядок следующих шагов,
 жёсткие правила и таблица ловушек, каждая из которых уже стоила времени.
 Короткая версия — в конце файла, её можно вставить в первое сообщение.
-Готовый промпт для передачи проекта целиком — `docs/HANDOFF_PROMPT.md`.
+
+## Без ключа и без регистрации
+
+Аккаунт OpenRouter может быть недоступен — тогда работает шлюз, которому ключ
+не нужен вообще:
+
+```
+python launcher/launcher.py preset anonym     # OVHcloud gpt-oss-20b, ~2 зап./мин
+python launcher/launcher.py probe             # проверяет именно tool calling
+python launcher/launcher.py play --detach
+```
+
+`anonym_slow` — то же на Pollinations (~7 с на ответ, без лимита 2/мин).
+Проверено живьём: обе модели возвращают вызов `npc_say` на русском.
 
 ## С настоящей моделью
 

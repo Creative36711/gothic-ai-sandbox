@@ -97,6 +97,37 @@ class TestValidator(unittest.TestCase):
         self.assertFalse(r.ok)
         self.assertEqual(r.reason, "out_of_range")
 
+    def test_rejects_player_as_speaker(self):
+        """Живой прогон 2026-12-09: модель сказала реплику от лица героя.
+
+        Событие `session_started`, настоящая модель через шлюз без ключа,
+        вызов `npc_say {"npc_id": "NPC:0"}`. Валидатор пропустил: NPC:0 есть
+        в таблице, жив, рядом. Реплика ушла от игрока и растворилась —
+        со стороны выглядело как «режиссёр молчит».
+        """
+        snap = self.store.snapshot("WORLD.ZEN")
+        player_id = snap.player_id
+        self.assertTrue(player_id, "в снимке должен быть id игрока")
+        r = self.v.validate(ToolCall("c8", "npc_say", {"npc_id": player_id, "text": "эй"}),
+                            world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "speaker_is_player")
+
+    def test_player_is_not_speaker_for_emote(self):
+        snap = self.store.snapshot("WORLD.ZEN")
+        r = self.v.validate(ToolCall("c9", "npc_emote",
+                                     {"npc_id": snap.player_id, "emotion_anim": "ANGRY"}),
+                            world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "speaker_is_player")
+
+    def test_real_npc_still_allowed(self):
+        """Правило не должно глушить нормальные реплики — иначе оно хуже бага."""
+        r = self.v.validate(ToolCall("c10", "npc_say",
+                                     {"npc_id": "NPC:2211", "text": "эй"}),
+                            world_name="WORLD.ZEN")
+        self.assertTrue(r.ok, f"отклонено: {r.reason} {r.detail}")
+
     def test_rejects_bad_enum(self):
         r = self.v.validate(ToolCall("c4", "set_attitude",
                                      {"npc_id": "NPC:2211", "target_id": "PLAYER", "value": "LOVE"}),

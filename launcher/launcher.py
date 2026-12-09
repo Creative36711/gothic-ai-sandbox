@@ -29,6 +29,11 @@ from ai_director.presets import DEFAULT_PRESETS, DEFAULT_PROVIDERS  # noqa: E402
 
 CONFIG = pathlib.Path(__file__).with_name("config.json")
 
+# Провайдеры без ключа берём из ai_director.presets — один источник правды,
+# иначе launcher пускает, а ChatClient отказывается, и это выглядит как
+# «шлюз не работает».
+from ai_director.presets import KEYLESS_PROVIDERS  # noqa: E402,F811
+
 
 def _secrets_path() -> pathlib.Path:
     if os.name == "nt":
@@ -107,9 +112,12 @@ def load_keys() -> dict:
 
 
 def load_config() -> dict:
+    # utf-8-sig, а не utf-8: конфиг правит человек в блокноте или PowerShell
+    # 5.1, и они пишут BOM. Строгий utf-8 падает на первом же байте с
+    # «Unexpected UTF-8 BOM» — при том что файл синтаксически верный.
     if CONFIG.exists():
-        return json.loads(CONFIG.read_text(encoding="utf-8"))
-    return json.loads((pathlib.Path(__file__).with_name("config.example.json")).read_text(encoding="utf-8"))
+        return json.loads(CONFIG.read_text(encoding="utf-8-sig"))
+    return json.loads((pathlib.Path(__file__).with_name("config.example.json")).read_text(encoding="utf-8-sig"))
 
 
 def save_config(cfg: dict) -> None:
@@ -187,8 +195,19 @@ def cmd_key_set(args: argparse.Namespace) -> int:
             return 1
         key = input("ключ: ").strip()
     path = save_key(args.kind, args.provider, key)
+    # Ключ кладём под провайдера, но пока не переключим конфиг, `probe`/`play`
+    # читают provider.id оттуда и ищут ключ не у того провайдера — получается
+    # «нет ключа LLM» сразу после «сохранено». Ставим ключ = переключаем.
+    if args.kind == "llm":
+        cfg = load_config()
+        cfg.setdefault("provider", {})["id"] = args.provider
+        if args.base_url:
+            cfg["provider"]["base_url"] = args.base_url
+        save_config(cfg)
     # В выводе — только отпечаток: ключ не должен попадать в логи и скриншоты.
     print(f"сохранено в {path} (ключ …{key[-4:]}, {len(key)} симв.)")
+    if args.kind == "llm":
+        print(f"провайдер LLM переключён на {args.provider}")
     return 0
 
 
@@ -200,7 +219,12 @@ def cmd_preset(args: argparse.Namespace) -> int:
     cfg["preset"] = args.name
     save_config(cfg)
     p = DEFAULT_PRESETS[args.name]
+    if p.provider:
+        cfg.setdefault("provider", {})["id"] = p.provider
+        save_config(cfg)
     print(f"пресет: {p.name} (~{p.price_10h} ₽ / 10 ч), озвучка: {p.tts_policy}")
+    if p.provider:
+        print(f"  провайдер    {p.provider}")
     for slot, model in p.models.items():
         print(f"  {slot:<9} {model}")
     return 0
@@ -215,8 +239,14 @@ def cmd_probe(args: argparse.Namespace) -> int:
     provider_id = cfg.get("provider", {}).get("id", "proxyapi")
     cfg.setdefault("provider", {})["api_key"] = keys.get("llm", {}).get(provider_id, "")
     routing = load_routing(cfg)
-    if not routing.provider.api_key:
-        print("нет ключа LLM — сначала `key set --provider <id>`")
+    # Шлюзы без ключа существуют, и их нельзя отсекать этой проверкой: иначе
+    # «нет ключа» — правда про конфиг и ложь про возможность позвать модель.
+    # именно `in`, а не `.get()`: у шлюзов без ключа значение — пустая
+    # строка, и она ложна. На этом легко молча вернуть запрет на ровно то,
+    # что хотел разрешить.
+    if not routing.provider.api_key and routing.provider.id not in KEYLESS_PROVIDERS:
+        print(f"нет ключа LLM для {routing.provider.id} — `key set --provider <id>` "
+              f"или пресет без ключа: {', '.join(KEYLESS_PROVIDERS)}")
         return 1
     # Живой список моделей лучше любого хардкода: бесплатные id на OpenRouter
     # меняются каждые несколько недель, и «модель не найдена» — самая частая
@@ -225,12 +255,29 @@ def cmd_probe(args: argparse.Namespace) -> int:
     model = args.model or (candidates[0] if candidates else routing.model_for("crowd"))
     if not args.model and candidates:
         print(f"свободные модели у провайдера: {', '.join(candidates[:5])}")
-    print(f"проверяю ключ на модели {model}")
-    client = ChatClient(routing.provider, model, timeout=30, max_retries=0)
-    reply = client.complete([{"role": "user", "content": "ответь одним словом: жив"}], max_tokens=8)
-    if reply.ok:
-        print(f"ключ работает ({routing.provider.id}, {model}); usage={reply.usage.as_dict()}")
+    print(f"проверяю модель {model} у {routing.provider.id}")
+    client = ChatClient(routing.provider, model, timeout=90, max_retries=1)
+    # Проверяем не «жив ли ключ», а то, что нужно игре: вернёт ли модель вызов
+    # инструмента. Модель без tool calling отвечает связно и бесполезна — она
+    # не может сказать реплику, и это выяснится только в игре, если не здесь.
+    probe_tools = [{"type": "function", "function": {
+        "name": "npc_say", "description": "Сказать реплику от лица NPC",
+        "parameters": {"type": "object",
+                       "properties": {"npc_id": {"type": "string"}, "text": {"type": "string"}},
+                       "required": ["npc_id", "text"]}}}]
+    reply = client.complete(
+        [{"role": "system", "content": "Ты режиссёр в Gothic. Собеседник: Стражник, id NPC:3."},
+         {"role": "user", "content": "Стражник смотрит на тебя. Ответь репликой через npc_say."}],
+        tools=probe_tools, max_tokens=200)
+    if reply.ok and reply.tool_calls:
+        call = reply.tool_calls[0]
+        print(f"OK: {routing.provider.id} / {model} вызывает инструменты "
+              f"({call.get('function', {}).get('name')}); usage={reply.usage.as_dict()}")
         return 0
+    if reply.ok:
+        print(f"модель отвечает, но БЕЗ tool_calls — в игре будет молчать")
+        print(f"  ответ: {reply.text[:120]!r}")
+        return 1
     print(f"ошибка: {reply.error}")
     return 1
 
@@ -288,6 +335,76 @@ def wait_bridge(port: int, timeout: float = 20.0) -> bool:
     return False
 
 
+def port_owner(port: int) -> int | None:
+    """Кто слушает порт. Windows: netstat, потому что psutil на ПК нет.
+
+    Нужно, чтобы `play` не подключался молча к мосту, оставшемуся от прошлого
+    запуска: такой мост держит старую базу и старые счётчики, и картина в
+    `.cache/world.sqlite3` перестаёт соответствовать тому, что происходит
+    сейчас. Проверено живьём 2026-12-09: 19 `session_started` и 16 команд
+    «до игры» — это накопленные запуски, а не поведение движка.
+    """
+    if os.name != "nt":
+        return None
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True,
+                             text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[0].upper() == "TCP" and "LISTENING" in line:
+            if parts[1].endswith(f":{port}"):
+                try:
+                    return int(parts[-1])
+                except ValueError:
+                    return None
+    return None
+
+
+def fresh_state(cache_dir: pathlib.Path) -> str:
+    """Отложить базу прошлых запусков, не удаляя: она нужна для разбора.
+
+    Возвращает человекочитаемое описание — что именно отложили.
+    """
+    db = cache_dir / "world.sqlite3"
+    if not db.exists():
+        return "база ещё не создана"
+    dst = cache_dir / "world.sqlite3.bak"
+    if dst.exists():
+        dst.unlink()
+    try:
+        db.rename(dst)
+    except PermissionError:
+        # Файл держит мост прошлой сессии (Windows не даёт переименовать
+        # открытый файл). Врать «отложено» нельзя: тогда следующий прогон
+        # снова покажет накопленные события, и это опять будет выглядеть
+        # как баг движка. Честно говорим, что нужно сделать.
+        return ("прошлую базу держит живой мост — сначала останови его: "
+                "`play --fresh` гасит мост сам, если это его порт; "
+                "иначе закрой окно моста")
+    return f"прошлая база отложена в {dst.name}"
+
+
+def free_port() -> int:
+    """Свободный порт у ОС: для случая, когда настроенный занят чужим."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def wait_bridge_free(port: int, timeout: float = 10.0) -> bool:
+    """Дождаться, пока порт освободится после убийства старого моста."""
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if not bridge_alive(port):
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def cmd_play(args: argparse.Namespace) -> int:
     cfg = load_config()
     port = args.port or _bridge_port(cfg)
@@ -299,8 +416,23 @@ def cmd_play(args: argparse.Namespace) -> int:
     if args.no_bridge:
         print("мост не поднимаю: игра пойдёт к тому, что уже работает")
     elif bridge_alive(port):
-        print(f"мост уже слушает 127.0.0.1:{port} — использую его")
-    else:
+        owner = port_owner(port)
+        # Живой мост от прошлого запуска — не «готовый к работе», а чужая
+        # сессия: он держит старую базу. Гасим и поднимаем свой, если не
+        # попросили явно обратного.
+        if args.fresh and owner:
+            print(f"порт {port} занят pid {owner} — гашу: сессия от прошлого запуска")
+            try:
+                subprocess.run(["taskkill", "/PID", str(owner), "/F"], capture_output=True,
+                               timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            wait_bridge_free(port)
+        else:
+            print(f"мост уже слушает 127.0.0.1:{port} — использую его")
+            if not args.no_bridge:
+                print("  (чтобы поднять заново и с чистой базой: --fresh)")
+    if not args.no_bridge and (proc is None and not bridge_alive(port)):
         cmd = [sys.executable, "-m", "ai_director", "serve", "--port", str(port),
                "--config", str(CONFIG if CONFIG.exists() else pathlib.Path(__file__).with_name("config.example.json"))]
         if args.fake:
@@ -315,6 +447,18 @@ def cmd_play(args: argparse.Namespace) -> int:
             proc.terminate()
             return 1
         print(f"мост слушает 127.0.0.1:{port}")
+
+    # Порт может держать процесс, которого мы не хозяева: у него пустая
+    # командная строка, и отличить его от чужого нельзя. Воевать с ним
+    # бессмысленно — берём свободный порт и говорим об этом.
+    if not args.no_bridge and bridge_alive(port):
+        port = free_port()
+        print(f"порт занят процессом, который не наш — беру свободный {port}")
+
+    if args.fresh:
+        # Только теперь: мост погашен, файл отпущен. Раньше падало на
+        # PermissionError — Windows не переименовывает открытый файл.
+        print("свежая сессия:", fresh_state(ROOT / ".cache"))
 
     def stop_bridge() -> None:
         """Мост — наш ребёнок: закрывать его обязан тот, кто поднял.
@@ -345,6 +489,9 @@ def cmd_play(args: argparse.Namespace) -> int:
             "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini"),
             "-window", "-nomenu", "-bridge", f"127.0.0.1:{port}",
             "-devready", str(ready)]
+    # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
+    # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
+    # `-save q` стартует за 9-11 секунд. Проверено на живых прогонах.
     argv += ["-w", args.world] if args.world else ["-save", "q"]
     if args.tp:
         argv += ["-devtp", args.tp]
@@ -367,6 +514,13 @@ def cmd_play(args: argparse.Namespace) -> int:
         print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
 
     print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
+    if args.detach:
+        # Поднять и вернуть управление. Нужно агенту: иначе `play` висит на
+        # ожидании моста, и задача в канале остаётся в `claimed` навсегда —
+        # проверить, что происходит в игре, уже нельзя, канал занят.
+        print(f"--detach: мост и игра работают без этого окна (мост pid "
+              f"{proc.pid if proc else 'внешний'})")
+        return 0
     if proc:
         print("мост работает в этом окне; Ctrl+C — остановить и его")
         try:
@@ -405,12 +559,17 @@ def main(argv: list[str] | None = None) -> int:
     pl = sub.add_parser("play", help="поднять мост и запустить игру")
     pl.add_argument("--port", type=int, default=0)
     pl.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
-    pl.add_argument("--world", default="WORLD.ZEN", help="пустой — грузить quick save")
+    pl.add_argument("--world", default="",
+                    help="имя мира; пусто — грузить quick save (по умолчанию)")
     pl.add_argument("--tp", default="", help="телепорт на вейпоинт при старте")
     pl.add_argument("--ready", default="", help="файл-маркер готовности мира")
     pl.add_argument("--timeout", type=float, default=180.0)
     pl.add_argument("--fake", action="store_true", help="LLM-заглушка, без ключа")
     pl.add_argument("--no-bridge", action="store_true", help="игра к уже работающему мосту")
+    pl.add_argument("--fresh", action="store_true",
+                    help="погасить мост прошлого запуска и отложить его базу")
+    pl.add_argument("--detach", action="store_true",
+                    help="поднять и выйти, оставив мост и игру работать")
     pl.set_defaults(func=cmd_play)
 
     args = ap.parse_args(argv)

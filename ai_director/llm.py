@@ -18,7 +18,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .presets import Provider
+from .presets import KEYLESS_PROVIDERS, Provider
 
 
 @dataclass(slots=True)
@@ -99,7 +99,10 @@ class ChatClient:
     def complete(self, messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] | None = None,
                  tool_choice: str | dict[str, Any] = "auto", temperature: float | None = None,
                  max_tokens: int = 900) -> LlmReply:
-        if not self.provider.api_key and self.provider.id != "local":
+        # Ключ нужен не всем: local и публичные шлюзы (ovh, pollinations)
+        # принимают запросы анонимно. Список — в presets.KEYLESS_PROVIDERS,
+        # чтобы «нужен ли ключ» решалось в одном месте.
+        if not self.provider.api_key and self.provider.id not in KEYLESS_PROVIDERS:
             return LlmReply(error="no_api_key: укажите ключ в лаунчере "
                                   "(launcher.py key set --provider <id>)")
         body: dict[str, Any] = {

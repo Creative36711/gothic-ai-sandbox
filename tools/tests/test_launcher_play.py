@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 import socket
 import sys
@@ -71,3 +72,241 @@ class TestKeyFile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class KeySetSwitchesProvider(unittest.TestCase):
+    """`key set` должен переключать провайдера, а не только класть ключ.
+
+    Реальный баг: ключ сохранялся под `openrouter`, а `provider.id` в конфиге
+    оставался `proxyapi`. Дальше `probe` читал конфиг, искал ключ у proxyapi и
+    отвечал «нет ключа LLM» — сразу после «сохранено». Сообщение было правдой
+    про конфиг и ложью про происходящее, и потратить на это можно сколько
+    угодно времени.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_cfg = launcher.CONFIG
+        self._old_secrets = launcher._secrets_path
+        launcher.CONFIG = base / "config.json"
+        launcher._secrets_path = lambda: base / "secrets.json"
+        self.addCleanup(self._restore)
+
+    def _restore(self) -> None:
+        launcher.CONFIG = self._old_cfg
+        launcher._secrets_path = self._old_secrets
+
+    def test_llm_key_switches_provider_id(self) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False,
+                                         encoding="utf-8") as f:
+            f.write("sk-or-v1-testtesttest\n")
+            path = f.name
+        self.addCleanup(lambda: pathlib.Path(path).unlink(missing_ok=True))
+
+        rc = launcher.main(["key", "set", "--provider", "openrouter",
+                            "--from-file", path])
+        self.assertEqual(rc, 0)
+
+        cfg = launcher.load_config()
+        self.assertEqual(cfg["provider"]["id"], "openrouter",
+                         "ключ лёг под openrouter, а конфиг остался на proxyapi")
+        self.assertEqual(launcher.load_keys()["llm"]["openrouter"],
+                         "sk-or-v1-testtesttest")
+
+
+class KeylessProviders(unittest.TestCase):
+    """Шлюзы без ключа: probe не должен отсекать их проверкой «нет ключа».
+
+    Ключевая мысль: «нет ключа» — правда про конфиг и ложь про возможность
+    позвать модель. Если такая проверка стоит на входе, бесплатный провайдер
+    недостижим, сколько бы он ни работал.
+    """
+
+    def test_keyless_registry_matches_providers(self) -> None:
+        from ai_director.presets import DEFAULT_PROVIDERS
+        for pid in launcher.KEYLESS_PROVIDERS:
+            self.assertIn(pid, DEFAULT_PROVIDERS,
+                          f"{pid} нет в DEFAULT_PROVIDERS — probe упадёт на base_url")
+
+    def test_keyless_have_base_url(self) -> None:
+        """У каждого провайдера без ключа должен быть адрес.
+
+        `local` тоже без ключа и живёт по http://127.0.0.1 — он не публичный
+        шлюз, и требовать от него https бессмысленно. Важен не протокол, а
+        что base_url задан: с пустым адресом probe уйдёт в никуда.
+        """
+        from ai_director.presets import DEFAULT_PROVIDERS
+        for pid in launcher.KEYLESS_PROVIDERS:
+            self.assertTrue(DEFAULT_PROVIDERS[pid].base_url,
+                            f"у {pid} нет base_url")
+
+    def test_preset_anonym_models_exist(self) -> None:
+        from ai_director.presets import DEFAULT_PRESETS
+        for name in ("anonym", "anonym_slow"):
+            self.assertIn(name, DEFAULT_PRESETS)
+            self.assertEqual(DEFAULT_PRESETS[name].price_10h, 0)
+
+
+class PresetSwitchesProvider(unittest.TestCase):
+    """Пресет должен переключать и провайдера, иначе он врёт про себя.
+
+    `preset anonym` задаёт модели OVH, но пока provider.id оставался proxyapi,
+    запрос уходил не туда, и «бесплатный шлюз не работает» было неверным
+    выводом из верного наблюдения.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_cfg = launcher.CONFIG
+        launcher.CONFIG = base / "config.json"
+        self.addCleanup(lambda: setattr(launcher, "CONFIG", self._old_cfg))
+
+    def test_anonym_presets_select_their_provider(self) -> None:
+        from ai_director.presets import DEFAULT_PRESETS
+        for name, want in (("anonym", "ovh"), ("anonym_slow", "pollinations")):
+            with self.subTest(preset=name):
+                launcher.main(["preset", name])
+                self.assertEqual(launcher.load_config()["provider"]["id"], want)
+                self.assertEqual(DEFAULT_PRESETS[name].provider, want)
+
+
+class FreshSession(unittest.TestCase):
+    """`play --fresh` гасит мост прошлого запуска и откладывает его базу.
+
+    Живой урок 2026-12-09: в `.cache/world.sqlite3` было 19 событий
+    `session_started` и 16 команд ещё до старта игры. Я искал баг в движке,
+    который исправно писал по одному событию за сессию — просто сессий было
+    девятнадцать, и держал их мост, оставшийся от прошлого запуска.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cache = pathlib.Path(self.tmp.name)
+
+    def test_fresh_state_rotates_db(self) -> None:
+        db = self.cache / "world.sqlite3"
+        db.write_bytes(b"SQLite format 3\x00old session")
+        msg = launcher.fresh_state(self.cache)
+        self.assertFalse(db.exists(), "база должна уйти с рабочего имени")
+        self.assertTrue((self.cache / "world.sqlite3.bak").exists(),
+                        "старую базу надо сохранить для разбора, а не удалять")
+        self.assertIn("world.sqlite3.bak", msg)
+
+    def test_fresh_state_without_db(self) -> None:
+        self.assertEqual(launcher.fresh_state(self.cache), "база ещё не создана")
+
+    def test_fresh_state_overwrites_previous_backup(self) -> None:
+        (self.cache / "world.sqlite3").write_bytes(b"new")
+        (self.cache / "world.sqlite3.bak").write_bytes(b"older")
+        launcher.fresh_state(self.cache)
+        self.assertEqual((self.cache / "world.sqlite3.bak").read_bytes(), b"new")
+
+
+class ConfigWithBom(unittest.TestCase):
+    """Конфиг с BOM должен читаться: его правит PowerShell 5.1 и блокнот.
+
+    Set-Content -Encoding UTF8 в PowerShell 5.1 пишет BOM. Строгий utf-8
+    падает на нём с «Unexpected UTF-8 BOM» — файл при этом синтаксически
+    верный, и сообщение уводит от настоящей причины.
+    """
+
+    def test_loads_bom_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            cfg.write_bytes("\ufeff".encode() + b'{"preset": "anonym", "provider": {"id": "ovh"}}')
+            old = launcher.CONFIG
+            launcher.CONFIG = cfg
+            try:
+                got = launcher.load_config()
+            finally:
+                launcher.CONFIG = old
+            self.assertEqual(got["provider"]["id"], "ovh")
+
+
+class FreshStateBusyFile(unittest.TestCase):
+    """Занятая база: fresh_state обязан сказать правду, а не «отложено».
+
+    Windows не переименовывает открытый файл. Если проглотить PermissionError
+    и напечатать «отложено», следующий прогон покажет накопленные события — и
+    это снова будет выглядеть как баг движка, который пишет по событию за
+    сессию. Проверено живьём 2026-12-09.
+    """
+
+    def test_busy_db_reports_truth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = pathlib.Path(tmp) / "world.sqlite3"
+            db.write_bytes(b"open")
+            old = pathlib.Path.rename
+            def boom(self, target):
+                raise PermissionError(32, "sharing violation")
+            pathlib.Path.rename = boom
+            try:
+                msg = launcher.fresh_state(pathlib.Path(tmp))
+            finally:
+                pathlib.Path.rename = old
+            self.assertIn("держит живой мост", msg)
+            self.assertTrue(db.exists(), "файл нельзя терять при отказе")
+
+
+class PlayDefaults(unittest.TestCase):
+    """По умолчанию — быстрый сейв, а не спавн мира.
+
+    Живой прогон: `-w WORLD.ZEN` на этой сборке падает с 0xC0000005 (access
+    violation) до загрузки мира, а `-save q` стартует за 9–11 секунд. Если
+    лаунчер молча выбирает падающий путь, человек видит «игра не работает».
+    """
+
+    def test_free_port_is_free(self) -> None:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            busy = int(s.getsockname()[1])
+        got = launcher.free_port()
+        self.assertNotEqual(got, busy)
+        self.assertFalse(launcher.bridge_alive(got))
+
+
+class Detach(unittest.TestCase):
+    """`--detach` должен возвращать управление агенту.
+
+    Без него `play` ждёт мост, пока не закроют окно. В канале задача за это
+    время остаётся `claimed`: нельзя ни посмотреть, что в игре, ни поставить
+    следующую — канал занят одной командой.
+    """
+
+    def test_detach_returns_after_game_start(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "fake.exe"
+            exe.write_bytes(b"MZ")
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe)},
+                "bridge": {"host": "127.0.0.1", "port": free_port()},
+            }), encoding="utf-8")
+            old = launcher.CONFIG
+            launcher.CONFIG = cfg
+            old_popen = launcher.subprocess.Popen
+            started = []
+
+            class FakeProc:
+                pid = 4242
+                returncode = None
+                stdout = None
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+                def kill(self): pass
+
+            launcher.subprocess.Popen = lambda *a, **k: (started.append(a) or FakeProc())
+            try:
+                rc = launcher.main(["play", "--no-bridge", "--detach", "--timeout", "1"])
+            finally:
+                launcher.subprocess.Popen = old_popen
+                launcher.CONFIG = old
+            self.assertEqual(rc, 0)
+            self.assertTrue(started, "игра должна быть запущена")

@@ -49,6 +49,14 @@ DEFAULT_PROVIDERS: dict[str, Provider] = {
     "aitunnel": Provider("aitunnel", "https://api.aitunnel.ru/v1", "AITunnel"),
     "openrouter": Provider("openrouter", "https://openrouter.ai/api/v1", "OpenRouter"),
     "local": Provider("local", "http://127.0.0.1:8080/v1", "локальный llama.cpp"),
+    # Шлюзы без ключа и без регистрации. Нет ни SLA, ни обещаний: лимит по IP,
+    # модель может исчезнуть в любой день. Смысл — начать играть, не заводя
+    # аккаунт, и проверить связку целиком до того, как платить кому-то.
+    # Проверено 2026-12-09 с ПК: оба отдают tool_calls на русском.
+    "ovh": Provider("ovh", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+                    "OVHcloud (без ключа, ~2 зап./мин)"),
+    "pollinations": Provider("pollinations", "https://text.pollinations.ai/openai",
+                             "Pollinations (без ключа)"),
 }
 
 
@@ -60,6 +68,11 @@ class Preset:
     tts_policy: str               # key_only | all_but_crowd | full_emotional
     models: dict[str, str]        # slot -> model
     note: str = ""
+    # Какой провайдер подразумевает пресет. Пусто — «как настроено», чтобы
+    # старые пресеты не переключали провайдера под пользователем. Заполнено —
+    # `preset` переключает и его: иначе `preset anonym` задаёт модели OVH, а
+    # запрос уходит на proxyapi, и это выглядит как «бесплатный шлюз не работает».
+    provider: str = ""
 
     def model_for(self, slot: str) -> str:
         return self.models.get(slot) or self.models.get("dialog") or ""
@@ -96,13 +109,34 @@ DEFAULT_PRESETS: dict[str, Preset] = {
 # на OpenRouter платный, и прогон «на халяву» молча упирался бы в 402.
 DEFAULT_PRESETS["openrouter_free"] = Preset(
     id="openrouter_free", name="Даром (OpenRouter :free)", price_10h=0,
-    tts_policy="key_only",
+    tts_policy="key_only", provider="openrouter",
     models={"director": "deepseek/deepseek-chat-v3-0324:free",
             "dialog": "deepseek/deepseek-chat-v3-0324:free",
             "crowd": "meta-llama/llama-3.3-70b-instruct:free",
             "chapter": "deepseek/deepseek-chat-v3-0324:free",
             "summary": "meta-llama/llama-3.3-70b-instruct:free"},
     note="0 ₽: бесплатные модели OpenRouter. Для проверки прототипа, не для игры.")
+
+# Без ключа и без регистрации вообще. Модель одна на все слоты: у шлюзов
+# лимит по IP, дробить по слотам бессмысленно — всё равно один запрос за раз.
+DEFAULT_PRESETS["anonym"] = Preset(
+    id="anonym", name="Аноним (OVHcloud, без ключа)", price_10h=0,
+    tts_policy="key_only",
+    models={slot: "gpt-oss-20b" for slot in SLOTS}, provider="ovh",
+    note="0 ₽ и без аккаунта: OVHcloud отдаёт gpt-oss-20b с tool calling, "
+         "лимит ~2 запроса в минуту на IP. Для разведки и первых прогонов.")
+
+DEFAULT_PRESETS["anonym_slow"] = Preset(
+    id="anonym_slow", name="Аноним медленный (Pollinations)", price_10h=0,
+    tts_policy="key_only",
+    models={slot: "openai" for slot in SLOTS}, provider="pollinations",
+    note="0 ₽ тоже, но ~7 с на ответ. Зато без лимита 2/мин — годится, "
+         "когда OVH упёрся в 429.")
+
+# Провайдеры, работающие без ключа: публичные шлюзы с лимитом по IP.
+# Один источник правды для проверок «нужен ли ключ» — иначе launcher пускает,
+# а клиент отказывается, и это выглядит как «шлюз не работает».
+KEYLESS_PROVIDERS = frozenset({"local", "ovh", "pollinations"})
 
 DEFAULT_PRESET = "naemnik"
 
