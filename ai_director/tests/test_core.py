@@ -699,3 +699,24 @@ class TestBridge(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestSnapshotEchoLlm(unittest.TestCase):
+    """Живая заглушка для проверки моста: адресат берётся из контекста."""
+
+    def test_takes_first_npc_id_from_context(self):
+        from ai_director.llm import SnapshotEchoLlm, first_npc_id
+        messages = [{"role": "system", "content": "Рядом: NPC:212 (Стражник) NPC:415 (Диего)"}]
+        self.assertEqual(first_npc_id(messages), "NPC:212")
+
+        reply = SnapshotEchoLlm("Привет").complete(messages)
+        self.assertFalse(reply.error)
+        self.assertEqual(reply.tool_calls[0]["function"]["name"], "npc_say")
+        args = reply.tool_calls[0]["function"]["arguments"]
+        self.assertEqual(args["npc_id"], "NPC:212")
+        self.assertEqual(args["text"], "Привет")
+
+    def test_without_npc_in_context_there_is_no_tool_call(self):
+        from ai_director.llm import SnapshotEchoLlm
+        reply = SnapshotEchoLlm("Привет").complete([{"role": "user", "content": "пусто"}])
+        self.assertEqual(reply.tool_calls, [])

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -183,6 +184,52 @@ class ScriptedLlm:
             reply = LlmReply(text="...")
         self.usage.add(reply.usage)
         return reply
+
+
+_NPC_ID_RE = re.compile(r"NPC:\d+")
+
+
+def first_npc_id(messages) -> str:
+    """Первый id NPC, который встретился в контексте запроса.
+
+    Нужен живой заглушке: на настоящей игре id персонажа заранее неизвестен,
+    а валидатор справедливо отклоняет реплики несуществующим адресатам.
+    """
+    for msg in messages or []:
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if isinstance(content, str):
+            m = _NPC_ID_RE.search(content)
+            if m:
+                return m.group(0)
+    return ""
+
+
+class SnapshotEchoLlm:
+    """Заглушка для проверки моста на живой игре.
+
+    Отвечает репликой первому NPC из контекста. Позволяет прогнать полный круг
+    «движок → режиссёр → команда → субтитр в игре» без ключа и без сети.
+    """
+
+    def __init__(self, text: str = "Я тебя слушаю, странник. Говори коротко."):
+        self.text = text
+        self.calls: list[Any] = []
+        self.usage = Usage()
+
+    def complete(self, messages, *, tools=None, tool_choice="auto",
+                 temperature=None, max_tokens=900) -> LlmReply:
+        self.calls.append(messages)
+        npc_id = first_npc_id(messages)
+        if not npc_id:
+            return LlmReply(text="(нет NPC в контексте)", usage=Usage(calls=1))
+        return LlmReply(
+            text="(эхо-заглушка)",
+            usage=Usage(calls=1),
+            tool_calls=[{"id": "echo1", "type": "function", "function": {
+                "name": "npc_say",
+                "arguments": {"npc_id": npc_id, "text": self.text,
+                              "emotion_anim": "NEUTRAL"}}}],
+        )
 
 
 def build_system_prompt(immutable_blocks: list[str], dynamic_blocks: list[str]) -> list[dict[str, Any]]:
