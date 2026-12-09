@@ -373,7 +373,16 @@ def fresh_state(cache_dir: pathlib.Path) -> str:
     dst = cache_dir / "world.sqlite3.bak"
     if dst.exists():
         dst.unlink()
-    db.rename(dst)
+    try:
+        db.rename(dst)
+    except PermissionError:
+        # Файл держит мост прошлой сессии (Windows не даёт переименовать
+        # открытый файл). Врать «отложено» нельзя: тогда следующий прогон
+        # снова покажет накопленные события, и это опять будет выглядеть
+        # как баг движка. Честно говорим, что нужно сделать.
+        return ("прошлую базу держит живой мост — сначала останови его: "
+                "`play --fresh` гасит мост сам, если это его порт; "
+                "иначе закрой окно моста")
     return f"прошлая база отложена в {dst.name}"
 
 
@@ -415,8 +424,6 @@ def cmd_play(args: argparse.Namespace) -> int:
             print(f"мост уже слушает 127.0.0.1:{port} — использую его")
             if not args.no_bridge:
                 print("  (чтобы поднять заново и с чистой базой: --fresh)")
-    if args.fresh:
-        print("свежая сессия:", fresh_state(ROOT / ".cache"))
     if not args.no_bridge and (proc is None and not bridge_alive(port)):
         cmd = [sys.executable, "-m", "ai_director", "serve", "--port", str(port),
                "--config", str(CONFIG if CONFIG.exists() else pathlib.Path(__file__).with_name("config.example.json"))]
@@ -432,6 +439,11 @@ def cmd_play(args: argparse.Namespace) -> int:
             proc.terminate()
             return 1
         print(f"мост слушает 127.0.0.1:{port}")
+
+    if args.fresh:
+        # Только теперь: мост погашен, файл отпущен. Раньше падало на
+        # PermissionError — Windows не переименовывает открытый файл.
+        print("свежая сессия:", fresh_state(ROOT / ".cache"))
 
     def stop_bridge() -> None:
         """Мост — наш ребёнок: закрывать его обязан тот, кто поднял.

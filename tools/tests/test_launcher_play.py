@@ -225,3 +225,28 @@ class ConfigWithBom(unittest.TestCase):
             finally:
                 launcher.CONFIG = old
             self.assertEqual(got["provider"]["id"], "ovh")
+
+
+class FreshStateBusyFile(unittest.TestCase):
+    """Занятая база: fresh_state обязан сказать правду, а не «отложено».
+
+    Windows не переименовывает открытый файл. Если проглотить PermissionError
+    и напечатать «отложено», следующий прогон покажет накопленные события — и
+    это снова будет выглядеть как баг движка, который пишет по событию за
+    сессию. Проверено живьём 2026-12-09.
+    """
+
+    def test_busy_db_reports_truth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = pathlib.Path(tmp) / "world.sqlite3"
+            db.write_bytes(b"open")
+            old = pathlib.Path.rename
+            def boom(self, target):
+                raise PermissionError(32, "sharing violation")
+            pathlib.Path.rename = boom
+            try:
+                msg = launcher.fresh_state(pathlib.Path(tmp))
+            finally:
+                pathlib.Path.rename = old
+            self.assertIn("держит живой мост", msg)
+            self.assertTrue(db.exists(), "файл нельзя терять при отказе")
