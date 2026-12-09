@@ -112,9 +112,12 @@ def load_keys() -> dict:
 
 
 def load_config() -> dict:
+    # utf-8-sig, а не utf-8: конфиг правит человек в блокноте или PowerShell
+    # 5.1, и они пишут BOM. Строгий utf-8 падает на первом же байте с
+    # «Unexpected UTF-8 BOM» — при том что файл синтаксически верный.
     if CONFIG.exists():
-        return json.loads(CONFIG.read_text(encoding="utf-8"))
-    return json.loads((pathlib.Path(__file__).with_name("config.example.json")).read_text(encoding="utf-8"))
+        return json.loads(CONFIG.read_text(encoding="utf-8-sig"))
+    return json.loads((pathlib.Path(__file__).with_name("config.example.json")).read_text(encoding="utf-8-sig"))
 
 
 def save_config(cfg: dict) -> None:

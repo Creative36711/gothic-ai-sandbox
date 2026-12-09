@@ -204,3 +204,24 @@ class FreshSession(unittest.TestCase):
         (self.cache / "world.sqlite3.bak").write_bytes(b"older")
         launcher.fresh_state(self.cache)
         self.assertEqual((self.cache / "world.sqlite3.bak").read_bytes(), b"new")
+
+
+class ConfigWithBom(unittest.TestCase):
+    """Конфиг с BOM должен читаться: его правит PowerShell 5.1 и блокнот.
+
+    Set-Content -Encoding UTF8 в PowerShell 5.1 пишет BOM. Строгий utf-8
+    падает на нём с «Unexpected UTF-8 BOM» — файл при этом синтаксически
+    верный, и сообщение уводит от настоящей причины.
+    """
+
+    def test_loads_bom_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            cfg.write_bytes("\ufeff".encode() + b'{"preset": "anonym", "provider": {"id": "ovh"}}')
+            old = launcher.CONFIG
+            launcher.CONFIG = cfg
+            try:
+                got = launcher.load_config()
+            finally:
+                launcher.CONFIG = old
+            self.assertEqual(got["provider"]["id"], "ovh")
