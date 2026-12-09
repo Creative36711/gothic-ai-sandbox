@@ -79,6 +79,29 @@ std::vector<std::string> argvUtf8() {
   return out;
   }
 
+// Строки мира приходят из DAT в кодировке мода (для русской версии — cp1251),
+// а протокол моста — UTF-8. Без перекодировки сервер рвёт соединение на
+// UnicodeDecodeError, что выглядит как «мост не работает».
+auto toUtf8(std::string_view s) -> std::string {
+#ifdef _WIN32
+  if(s.empty())
+    return {};
+  const int wn = MultiByteToWideChar(1251, 0, s.data(), int(s.size()), nullptr, 0);
+  if(wn <= 0)
+    return std::string(s);
+  std::wstring w(size_t(wn), L'\0');
+  MultiByteToWideChar(1251, 0, s.data(), int(s.size()), w.data(), wn);
+  const int un = WideCharToMultiByte(CP_UTF8, 0, w.data(), wn, nullptr, 0, nullptr, nullptr);
+  if(un <= 0)
+    return std::string(s);
+  std::string out(size_t(un), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w.data(), wn, out.data(), un, nullptr, nullptr);
+  return out;
+#else
+  return std::string(s);
+#endif
+  }
+
 // ------------------------------------------------------------------ снимок
 
 auto npcIdOf(World& w, const Npc& n) -> std::string {
@@ -89,14 +112,14 @@ auto npcRow(World& w, const Npc& n) -> NpcRow {
   NpcRow row;
   row.npcId       = npcIdOf(w, n);
   row.scriptName  = row.npcId;
-  row.displayName = std::string(n.displayName());
+  row.displayName = toUtf8(n.displayName());
   row.guild       = std::to_string(int(n.guild()));
   row.hp          = n.attribute(ATR_HITPOINTS);
   row.dead        = n.isDead();
   const auto p    = n.position();
   row.pos         = Vec3d{double(p.x), double(p.y), double(p.z)};
   if(const WayPoint* wp = n.currentWayPoint())
-    row.waypoint = wp->name;
+    row.waypoint = toUtf8(wp->name);
   return row;
   }
 
@@ -122,7 +145,7 @@ auto buildWorldSnapshot() -> std::string {
 
   const auto t = w->time();
   const int32_t minutes = int32_t(t.hour() * 60 + t.minute());
-  return buildSnapshot(std::string(w->name()), minutes, int32_t(t.day()),
+  return buildSnapshot(toUtf8(w->name()), minutes, int32_t(t.day()),
                        "SUNNY", rows);
   }
 
@@ -166,7 +189,7 @@ void executeSay(const Command& cmd) {
   for(const auto& it : st().nearby) {
     if(it.first != id || it.second == nullptr)
       continue;
-    speaker = std::string(it.second->displayName());
+    speaker = toUtf8(it.second->displayName());
     break;
     }
 
@@ -296,7 +319,7 @@ void bridgeOnWorldLoaded() {
   if(!s.enabled)
     return;
   if(auto* w = Gothic::inst().world())
-    s.worldName = std::string(w->name());
+    s.worldName = toUtf8(w->name());
   // Соединение установится в ближайшем тике: здесь нельзя блокировать
   // загрузку мира сетевым таймаутом.
   s.nextConnectMs = 0;
