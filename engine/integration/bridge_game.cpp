@@ -28,6 +28,9 @@ namespace {
 // Ближе этого NPC попадают в снимок: мост адресует разговор только тех,
 // кого игрок реально видит рядом.
 constexpr float kNearbyRadius = 2500.f;   // игровые единицы (~25 м)
+// Мост говорит в метрах, движок — в сантиметрах. Без пересчёта валидатор
+// видит дистанцию в 100 раз больше и отклоняет любую реплику.
+constexpr double kUnitsToMeters = 0.01;
 constexpr size_t kNearbyLimit = 10;
 constexpr int64_t kSnapshotMs = 500;
 constexpr int64_t kReconnectMs = 5000;
@@ -117,7 +120,9 @@ auto npcRow(World& w, const Npc& n) -> NpcRow {
   row.hp          = n.attribute(ATR_HITPOINTS);
   row.dead        = n.isDead();
   const auto p    = n.position();
-  row.pos         = Vec3d{double(p.x), double(p.y), double(p.z)};
+  row.pos         = Vec3d{double(p.x) * kUnitsToMeters,
+                          double(p.y) * kUnitsToMeters,
+                          double(p.z) * kUnitsToMeters};
   if(const WayPoint* wp = n.currentWayPoint())
     row.waypoint = toUtf8(wp->name);
   return row;
