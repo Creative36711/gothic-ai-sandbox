@@ -21,7 +21,8 @@
 | `git` | есть (`C:\Program Files\Git`) |
 | `python` 3.12 | есть |
 | `node` | есть |
-| `cmake`, `ninja` | **нет** — нужны для сборки OpenGothic |
+| `cmake`, `ninja` | есть внутри VS BuildTools (`...\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\{CMake\bin\cmake.exe,Ninja\ninja.exe}`), в обычном PATH их нет |
+| Vulkan SDK 1.4.357.0 | **есть** (2026-12-09): `C:\Users\Creative\gothic-ai-dev\VulkanSDK\1.4.357.0\x86_64`, `glslangValidator` 11:16.4.0 |
 | `ffmpeg`/`ffprobe` | нет — нужны для замера длительности TTS (сейчас проверка опциональна) |
 
 `Gothic2Notr.exe` (OpenGothic, 498 МБ) уже собран и запускается: в
@@ -97,6 +98,23 @@ C:\Users\Creative\Downloads\Gothic\
    POST в песочницу снаружи закрыт прокси (403). Рабочая схема проверена:
    несъёмная сессия Drive → `tools/drive-put.ps1` на ПК → `download_file`.
    Так приехал полный дамп `WORLD.ZEN` (273 КБ) за 3.5 с.
+5. **Шаг `ps` моста выполняется внутри процесса моста и без таймаута.**
+   Потенциально медленное (WMI/`Get-CimInstance`, обходы каталогов, чужие
+   процессы) — только через `exec` с явным `timeout`. Проверено 2026-12-09:
+   `Get-CimInstance Win32_Process` в шаге `ps` повесил мост на несколько минут,
+   задача осталась в статусе `claimed`. Вывод простых проверок — только .NET и
+   `Test-Path`.
+7. **GUI-процессы нельзя запускать так, чтобы они наследовали потоки моста.**
+   Проверено 2026-12-09: `exec` с `cmd /c game.bat` и таймаутом убивает только
+   `cmd`, а игра наследует pipe вывода, `ReadToEndAsync` не завершается и мост
+   висит навсегда. Запуск игры — только `Start-Process` с `-RedirectStandardOutput`
+   и `-RedirectStandardError` (или `-WindowStyle Hidden`), без ожидания выхода;
+   прогресс читать отдельными `ps`-шагами по логу.
+6. **Мост одноэкземплярный** (мьютекс `relay-agent`): запуск `start.bat` поверх
+   уже работающего окна выводит «мост уже запущен в окне pid …» и выходит,
+   поэтому «перезапустить от администратора» = сначала закрыть старое окно.
+   Сам мост при старте от администратора предупреждает, что права ему не нужны;
+   для установщика SDK они нужны, и тогда предупреждение можно игнорировать.
 
 Итог в репозитории: `worlds/valley_of_mines/waypoints.json` — 342 ориентира
 с настоящими координатами, `scripts_tools/worlds/world_zen.json` — 340 из них
