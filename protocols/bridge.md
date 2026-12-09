@@ -91,20 +91,29 @@ Director обязан фильтровать вызовы LLM по этому с
 {"type": "event", "event_id": "e-9931", "seq": 1422, "kind": "npc_focus", ...}
 ```
 
-| `kind` | payload | когда |
-|---|---|---|
-| `npc_focus` | `npc_id`, `distance` | игрок навёл фокус на NPC |
-| `dialog_open` | `npc_id`, `topic_hint` | начат диалог |
-| `player_line` | `npc_id`, `text` | игрок сказал реплику (свободный ввод) |
-| `damage` | `attacker_id`, `victim_id`, `amount`, `lethal` | удар/урон |
-| `death` | `victim_id`, `killer_id` | смерть NPC/игрока |
-| `theft` | `owner_id`, `item_code`, `witness_ids[]` | кража из сундука/карман |
-| `weapon_drawn` | `npc_id` | достал/убрал оружие |
-| `zone_enter` / `zone_exit` | `zone_name`, `world_name` | триггерная зона |
-| `world_transition` | `from_world`, `to_world` | переход между `.zen` |
-| `time_of_day` | `day`, `hour`, `phase` | смена фазы (утро/день/ночь) |
-| `trade_open` | `npc_id` | открыт торговый обмен |
-| `item_taken` / `item_given` | `npc_id`, `item_code`, `count` | обмен предметами |
+| `kind` | payload | когда | статус |
+|---|---|---|---|
+| `npc_focus` | `npc_id`, `distance` | игрок навёл фокус на NPC | **есть** |
+| `dialog_open` | `npc_id`, `topic_hint` | начат диалог | **есть** |
+| `player_line` | `npc_id`, `text` | игрок сказал реплику (свободный ввод) | шлётся только из `tools/ws_smoke.py` |
+| `damage` | `attacker_id`, `victim_id`, `amount`, `lethal` | удар/урон | нет |
+| `death` | `victim_id`, `killer_id` | смерть NPC/игрока | нет |
+| `theft` | `owner_id`, `item_code`, `witness_ids[]` | кража из сундука/карман | нет |
+| `weapon_drawn` | `npc_id` | достал/убрал оружие | нет |
+| `zone_enter` / `zone_exit` | `zone_name`, `world_name` | триггерная зона | нет |
+| `world_transition` | `from_world`, `to_world` | переход между `.zen` | нет |
+| `time_of_day` | `day`, `hour`, `phase` | смена фазы (утро/день/ночь) | нет |
+| `trade_open` | `npc_id` | открыт торговый обмен | нет |
+| `item_taken` / `item_given` | `npc_id`, `item_code`, `count` | обмен предметами | нет |
+
+Обязательные поля, помимо `kind`: `event_id` (уникальный, режиссёр пишет по
+нему в базу с REPLACE) и `world_name` (иначе событие ляжет в активный мир,
+который мог смениться). `seq` — номер последнего снимка, только для
+диагностики; **не** использовать как `event_id`: снимки идут раз в 500 мс и
+два события в одном окне получили бы один id.
+
+`npc_focus` не требует ответа: взгляд — не разговор. `dialog_open` требует
+как минимум `npc_say`, иначе игроку нечем продолжить диалог.
 
 ### 2.4 `command_result`, `dialog_line`, `speech_request`
 

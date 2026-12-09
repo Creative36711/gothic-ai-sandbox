@@ -35,6 +35,9 @@ constexpr double kUnitsToMeters = 0.01;
 constexpr size_t kNearbyLimit = 10;
 constexpr int64_t kSnapshotMs = 500;
 constexpr int64_t kReconnectMs = 5000;
+// Не чаще одного `npc_focus` на смену цели: иначе каждый взгляд по стороне
+// тратит ход режиссёра.
+constexpr int64_t kFocusEventMs = 1500;
 
 struct State {
   bool     enabled   = false;
@@ -52,6 +55,20 @@ struct State {
   // не перебирая весь мир.
   std::vector<std::pair<std::string, Npc*>> nearby;
   bool     eventSent = false;
+
+  // Наблюдение за диалогом. `Npc::startDialog` не зовёт наш код, но ставит
+  // собеседника в `lookAtTarget` — по этому полю и видно, что игрок с кем-то
+  // заговорил. Пара (id собеседника, тик) нужна, чтобы не отправлять событие
+  // каждый кадр: режиссёр должен получать одно `dialog_open` на диалог.
+  int32_t     eventSeq = 0;        // счётчик id событий (не путать со снимками)
+  bool        dialogBound = false; // подписка на onDialogPipe уже сделана
+  std::string dialogNpc;           // "NPC:<id>" открытого диалога ("" — нет)
+
+  // Фокус игрока: на кого он смотрит. `npc_focus` — самое частое событие и
+  // главный вход режиссёра, поэтому шлём только при смене цели и не чаще
+  // kFocusEventMs, иначе очередь команд забьётся пустыми ходами.
+  std::string focusNpc;
+  int64_t     lastFocusEventMs = 0;
   };
 
 State& st() {
@@ -327,6 +344,107 @@ void sendHello() {
   s.helloDone = true;
   }
 
+// ------------------------------------------------------------- события мира
+//
+// Режиссёр просыпается только на событие. До сих пор таким событием было
+// `session_started`, то есть «мир загрузился»: одна реплика на весь сеанс.
+// Ниже — два события, которые делают игру игрой:
+//
+//   npc_focus   — игрок навёл фокус на NPC (в игре это подсветка цели);
+//   dialog_open — с NPC заговорили действием (use), движок открыл диалог.
+//
+// Оба берутся из движка, без правки его тика:
+//   `Gothic::onDialogPipe` — единственный вход в диалог (`Npc::nextAiAction` →
+//   `Ai_Dialog` → `openDlgOuput`). Сигнал испускается ровно один раз на диалог,
+//   поэтому это идеальный триггер, в отличие от «кто на кого смотрит».
+//   `Npc::target()` у игрока — то, что `PlayerControl::tickFocus` выставляет
+//   каждый кадр из `currentFocus.npc`; совпадает с подсветкой на экране.
+//
+// Почему не `lookAtTarget()`: это поворот головы NPC, он срабатывает и на
+// трупы, и на бой. Почему не `PlayerControl::focus()` напрямую: он приватный
+// в MainWindow, а сигнал `onDialogPipe` уже торчит наружу.
+
+// id события обязан быть уникальным: режиссёр пишет события в базу по
+// `event_id` с REPLACE, а `seq` растёт только по снимкам (раз в 500 мс). Два
+// события в одном окне получили бы один id и затёрли друг друга — поэтому
+// отдельный счётчик.
+auto eventFrame(std::string_view kind, std::string_view npcId, std::string_view worldName,
+                std::string_view extra) -> std::string {
+  auto& s = st();
+  const auto id = ++s.eventSeq;
+  std::string out = "{\"type\":\"event\",\"event_id\":\"e-";
+  out += std::to_string(id);
+  out += "\",\"seq\":";
+  out += std::to_string(s.seq);
+  out += ",\"kind\":\"";
+  out += kind;
+  out += "\",\"world_name\":\"";
+  out += worldName;
+  out += "\",\"npc_id\":\"";
+  out += npcId;
+  out += "\"";
+  if(!extra.empty()) {
+    out += ",";
+    out += extra;
+    }
+  out += "}";
+  return out;
+  }
+
+// Висит на `Gothic::onDialogPipe`. Сигнал даёт и игрока, и собеседника, то есть
+// ровно ту пару, которую режиссёр ждёт в `dialog_open`. Заодно держим пару в
+// состоянии: по ней потом можно понять, чей это диалог, когда приходит
+// `dialog_choice` (③) — там движок присылает только текст вариантов.
+class DialogHook {
+  public:
+    void open(Npc&, Npc& npc, AiOuputPipe*&) {
+      auto& s = st();
+      std::string id, worldName;
+      if(auto* w = Gothic::inst().world()) {
+        id        = npcIdOf(*w, npc);
+        worldName = toUtf8(w->name());
+        }
+      s.dialogNpc = id;
+      Tempest::Log::i("[bridge] event dialog_open ", id);
+      s.ws.sendText(eventFrame("dialog_open", id, worldName, "\"topic_hint\":\"\""));
+      }
+  };
+
+DialogHook& dialogHook() {
+  static DialogHook h;
+  return h;
+  }
+
+void emitWorldEvents(int64_t now) {
+  auto& s = st();
+  auto* w = Gothic::inst().world();
+  if(w == nullptr || w->player() == nullptr)
+    return;
+  auto& pl = *w->player();
+
+  // --- фокус игрока
+  // `target()` — ровно то, что подсвечено на экране, и то же, что уйдёт в
+  // `startDialog`. Мир не должен получать событие на каждую смену мишени:
+  // идти по колонии — это десятки «посмотрел на стражника» в минуту.
+  std::string focus;
+  Npc* target = pl.target();
+  if(target != nullptr && target != &pl)
+    focus = npcIdOf(*w, *target);
+
+  if(focus != s.focusNpc) {
+    s.focusNpc = focus;
+    if(!focus.empty() && now - s.lastFocusEventMs >= kFocusEventMs) {
+      s.lastFocusEventMs = now;
+      std::string extra = "\"distance\":";
+      const auto d = pl.position() - target->position();
+      extra += std::to_string(double(d.quadLength()) * kUnitsToMeters).substr(0, 6);
+      Tempest::Log::i("[bridge] event npc_focus ", focus);
+      s.ws.sendText(eventFrame("npc_focus", focus, s.worldName, extra));
+      }
+    }
+
+  }
+
 } // namespace
 
 void bridgeInitFromCommandLine() {
@@ -346,6 +464,14 @@ void bridgeInitFromCommandLine() {
     s.addr   = s.host + ":" + std::to_string(s.port);
     s.enabled = true;
     Tempest::Log::i("[bridge] enabled, target=", s.addr);
+    }
+
+  // `dialog_open` — из сигнала: он испускается ровно в момент открытия диалога
+  // и уже имеет в аргументах обоих собеседников. Опрос состояния диалога дал
+  // бы только «кто-то говорит», без надёжного момента начала.
+  if(s.enabled && !s.dialogBound) {
+    s.dialogBound = true;
+    Gothic::inst().onDialogPipe.bind(&dialogHook(), &DialogHook::open);
     }
   }
 
@@ -435,6 +561,10 @@ void bridgeOnTick() {
     ev += "\",\"text\":\"player entered the colony\"}";
     s.ws.sendText(ev);
     }
+
+  // Дальше мир говорит сам: фокус на NPC и начало диалога. Без этого игра
+  // оставалась «одной репликой при загрузке».
+  emitWorldEvents(now);
 
   }
 

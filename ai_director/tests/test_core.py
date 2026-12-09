@@ -696,9 +696,41 @@ class TestBridge(unittest.TestCase):
         self.assertFalse(unknown["ok"])
         self.assertIn("goal", unknown["reason"])
 
+    def test_focus_and_dialog_are_two_different_turns(self):
+        """npc_focus не обязан давать реплику, dialog_open — даёт и варианты.
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
+        Это проверка контракта с движком: оба события шлются теперь из самого
+        моста, и раньше на любое из них режиссёр обязан был что-то сказать.
+        """
+        self.bridge.feed({"type": "hello", "profile_id": "p1", "capabilities": ["npc_say", "dialog_choice"]})
+        self.bridge.feed({"type": "world_snapshot", "world_name": "WORLD.ZEN", "seq": 1,
+                          "game_time": 481,
+                          "npcs_nearby": [{"npc_id": "NPC:13", "display_name": "Торус"}]})
+
+        # взгляд: модель решила промолчать — в движок не уходит ничего
+        self.llm.replies = [LlmReply(text="(молчит)", tool_calls=[])]
+        self.bridge.feed({"type": "event", "event_id": "e-1", "kind": "npc_focus",
+                          "world_name": "WORLD.ZEN", "npc_id": "NPC:13", "distance": 1.8})
+        self.assertFalse(any(f["type"] == "commands" for f in self.out))
+
+        # разговор: одна реплика и варианты ответа игроку
+        self.llm.replies = [LlmReply(tool_calls=[
+            {"id": "1", "function": {"name": "npc_say",
+                                     "arguments": {"npc_id": "NPC:13", "text": "Чего надо?"}}},
+            {"id": "2", "function": {"name": "dialog_choice",
+                                     "arguments": {"npc_id": "NPC:13",
+                                                   "options": ["Я к тебе по делу", "Ничего. Проходил мимо"]}}},
+        ])]
+        self.bridge.feed({"type": "event", "event_id": "e-2", "kind": "dialog_open",
+                          "world_name": "WORLD.ZEN", "npc_id": "NPC:13"})
+        batch = next(f for f in self.out if f["type"] == "commands")
+        tools = [c["tool"] for c in batch["commands"]]
+        self.assertEqual(tools, ["npc_say", "dialog_choice"])
+
+        for c in batch["commands"]:
+            self.bridge.feed({"type": "command_result", "cmd_id": c["cmd_id"], "status": "ok"})
+        choice = next(f for f in self.out if f["type"] == "dialog_choice")
+        self.assertEqual(len(choice["options"]), 2)
 
 
 class TestSnapshotEchoLlm(unittest.TestCase):
@@ -714,7 +746,8 @@ class TestSnapshotEchoLlm(unittest.TestCase):
 
     def test_takes_first_npc_id_from_context(self):
         from ai_director.llm import SnapshotEchoLlm, first_npc_id
-        messages = [{"role": "system", "content": "Рядом: NPC:212 (Стражник) NPC:415 (Диего)"}]
+        messages = [{"role": "system",
+                     "content": "Рядом:\n- NPC:212 (Стражник) 2 [NEUTRAL]\n- NPC:415 (Диего) 8"}]
         self.assertEqual(first_npc_id(messages), "NPC:212")
 
         reply = SnapshotEchoLlm("Привет").complete(messages)
@@ -728,3 +761,78 @@ class TestSnapshotEchoLlm(unittest.TestCase):
         from ai_director.llm import SnapshotEchoLlm
         reply = SnapshotEchoLlm("Привет").complete([{"role": "user", "content": "пусто"}])
         self.assertEqual(reply.tool_calls, [])
+
+    def test_player_is_never_the_addressee(self):
+        """Регрессия живого бага: герой получал собственную реплику (`npc_say NPC:0`).
+
+        В прогоне 19:50 снимок пришёл с пустым `npcs_nearby`, поиск провалился
+        до досье, а там первым стоит сам игрок — и заглушка заговорила его
+        голосом. Строка игрока теперь `Игрок: NPC:0 (…)`, id героя исключён.
+        """
+        from ai_director.llm import first_npc_id
+        messages = [
+            {"role": "system", "content": 'ДОСЬЕ NPC\n[{"npc_id": "NPC:0"}, {"npc_id": "NPC:13"}]'},
+            {"role": "user", "content": "СРЕЗ МИРА\nИгрок: NPC:0 (Я), hp=40\n"
+                                       "Рядом никого: только ты и мир."},
+        ]
+        self.assertNotEqual(first_npc_id(messages), "NPC:0")
+        self.assertEqual(first_npc_id(messages), "NPC:13")
+
+    def test_empty_world_gives_no_speech_at_all(self):
+        """Рядом никого и в событии нет адресата — молчим, а не говорим героем."""
+        from ai_director.llm import SnapshotEchoLlm, first_npc_id
+        messages = [
+            {"role": "system", "content": 'ДОСЬЕ NPC\n[{"npc_id": "NPC:0"}]'},
+            {"role": "user", "content": "СРЕЗ МИРА\nИгрок: NPC:0 (Я), hp=40\n"
+                                       "Рядом никого: только ты и мир."},
+        ]
+        self.assertEqual(first_npc_id(messages), "")
+        self.assertEqual(SnapshotEchoLlm("Привет").complete(messages).tool_calls, [])
+
+    def test_event_names_the_addressee(self):
+        """Фокус на NPC без соседей в срезе — говорим с тем, на кого смотрит игрок."""
+        from ai_director.llm import first_npc_id
+        messages = [{"role": "user", "content":
+                     "СРЕЗ МИРА\nИгрок: NPC:0 (Я)\nРядом никого\n\n"
+                     'СОБЫТИЕ\n{"event": "npc_focus", "npc_id": "NPC:17", "distance": 1.8}'}]
+        self.assertEqual(first_npc_id(messages), "NPC:17")
+
+    def test_focus_may_stay_silent(self):
+        """На взгляд можно не отвечать; в открытом диалоге молчание запрещено.
+
+        Игрок водит камерой постоянно. Если инструкция требует реплику на
+        каждый `npc_focus`, NPC говорят без остановки, и разговор перестаёт
+        быть событием.
+        """
+        from ai_director.prompts import ask_directive
+        focus = ask_directive(slot="dialog", npc_name="Торус", event_kind="npc_focus")
+        talk = ask_directive(slot="dialog", npc_name="Торус", event_kind="dialog_open")
+        self.assertIn("Молчание", focus)
+        self.assertIn("npc_say", talk)
+        self.assertIn("dialog_choice", talk)
+
+
+class TestEventPayload(unittest.TestCase):
+    """Событие движка несёт только npc_id — имя и роль добирает режиссёр."""
+
+    def test_display_name_comes_from_snapshot(self):
+        from ai_director.director import Director
+        with tempfile.TemporaryDirectory() as d:
+            store = WorldStateStore(pathlib.Path(d) / "w.sqlite")
+            store.apply_snapshot(WorldSnapshot.from_raw({
+                "type": "world_snapshot", "seq": 1, "world_name": "WORLD.ZEN", "game_time": 481,
+                "npcs_nearby": [{"npc_id": "NPC:13", "script_name": "NPC:13",
+                                 "display_name": "Торус", "distance": 2.0, "hp": 100,
+                                 "guild": "1", "dead": False}],
+            }))
+            llm = ScriptedLlm([LlmReply(text="", tool_calls=[])])
+            mem = Memory(store=store)
+            dr = Director(store=store, memory=mem, client=llm, tools=load_tools_spec())
+            ev = Event(kind="npc_focus", payload={"npc_id": "NPC:13", "distance": 2.0})
+            dr.handle(slot=slot_for(ev.kind), world_name="WORLD.ZEN", event=ev)
+            prompt = "\n".join(m["content"] for m in llm.calls[0])
+            self.assertIn("Торус", prompt)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
