@@ -25,6 +25,11 @@
 | Vulkan SDK 1.4.357.0 | **есть** (2026-12-09): `C:\Users\Creative\gothic-ai-dev\VulkanSDK\1.4.357.0\x86_64`, `glslangValidator` 11:16.4.0 |
 | `ffmpeg`/`ffprobe` | нет — нужны для замера длительности TTS (сейчас проверка опциональна) |
 
+Отдельная сборка OpenGothic (2026-12-09): исходники `C:\Users\Creative\gothic-ai-dev\OpenGothic-upstream`,
+каталог сборки `C:\Users\Creative\gothic-ai-dev\OpenGothic-build2`, Vulkan SDK
+`C:\Users\Creative\gothic-ai-dev\VulkanSDK\1.4.357.0\x86_64`. Работает только Vulkan (`-dx12` падает
+на создании DX12-устройства). Проверено: меню, заставки, загрузка мира Хориниса.
+
 `Gothic2Notr.exe` (OpenGothic, 498 МБ) уже собран и запускается: в
 `log.txt` видно загрузку мира, `WayNet`, NPC и `LEAVE_GAME` по действию предмета.
 То есть запуск игры через OpenGothic на этой машине **уже работает** — это
