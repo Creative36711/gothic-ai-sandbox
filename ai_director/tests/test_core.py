@@ -195,6 +195,28 @@ class TestDirector(unittest.TestCase):
         second = self.llm.calls[1][-1]["content"]
         self.assertIn("ОТКАЗЫ ВАЛИДАТОРА", second)
 
+    def test_retry_with_only_invalid_commands_does_not_emit_or_apply_them(self):
+        invalid = {"id": "1", "function": {"name": "npc_say", "arguments": {
+            "npc_id": "NPC:7777", "text": "Я есть!"}}}
+        self.llm.replies = [LlmReply(tool_calls=[invalid]), LlmReply(tool_calls=[invalid])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN")
+        self.assertEqual(len(self.llm.calls), 2)
+        self.assertEqual(res.commands, [])
+        self.assertEqual(res.lines, [])
+        self.assertEqual(len(res.rejects), 2)
+        self.assertEqual(self.store.recent_dialogues("NPC:7777", 4), [])
+
+    def test_retry_with_mixed_commands_only_emits_valid_ones(self):
+        invalid = {"id": "1", "function": {"name": "npc_say", "arguments": {
+            "npc_id": "NPC:7777", "text": "Я есть!"}}}
+        valid = {"id": "2", "function": {"name": "npc_say", "arguments": {
+            "npc_id": "NPC:2211", "text": "Я здесь."}}}
+        self.llm.replies = [LlmReply(tool_calls=[invalid]), LlmReply(tool_calls=[invalid, valid])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN")
+        self.assertEqual([cmd.args["npc_id"] for cmd in res.commands], ["NPC:2211"])
+        self.assertEqual([line["npc_id"] for line in res.lines], ["NPC:2211"])
+        self.assertEqual(len(res.rejects), 2)
+
     def test_prompt_caching_prefix_is_stable(self):
         msgs_a = self.d.build_messages(slot="dialog", event=None, world_name="WORLD.ZEN")
         self.store.set_attitude("NPC:2211", "HOSTILE")
@@ -450,6 +472,39 @@ class TestBridge(unittest.TestCase):
         kinds = {f["type"] for f in self.out}
         self.assertIn("commands", kinds)
         self.assertIn("dialog_line", kinds)
+
+    def test_capabilities_filter_model_tools_and_block_unadvertised_calls(self):
+        self.bridge.feed({"type": "hello", "capabilities": ["npc_say"]})
+        self.assertEqual(self.out[-1]["tools"], ["npc_say"])
+        captured_tools = []
+        original_complete = self.llm.complete
+
+        def capture(messages, **kwargs):
+            captured_tools.append(kwargs["tools"])
+            return original_complete(messages, **kwargs)
+
+        self.llm.complete = capture
+        unsupported = {"id": "1", "function": {"name": "set_world_flag", "arguments": {
+            "world_name": "WORLD.ZEN", "flag": "CAP_TEST", "value": True}}}
+        self.llm.replies = [LlmReply(tool_calls=[unsupported]), LlmReply(tool_calls=[unsupported])]
+        self.out.clear()
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN",
+                          "npc_id": "NPC:2211", "text": "привет"})
+        self.assertEqual([[t["function"]["name"] for t in tools] for tools in captured_tools],
+                         [["npc_say"], ["npc_say"]])
+        self.assertFalse(any(f["type"] == "commands" for f in self.out))
+        self.assertNotIn("CAP_TEST", self.store.flags("WORLD.ZEN"))
+
+    def test_empty_capabilities_clear_previous_hello(self):
+        self.bridge.feed({"type": "hello", "capabilities": ["npc_say"]})
+        self.bridge.feed({"type": "hello", "capabilities": []})
+        self.assertEqual(self.out[-1]["tools"], [])
+        self.assertEqual(self.store.get_setting("engine_capabilities"), "[]")
+        self.llm.replies = [LlmReply(tool_calls=[{"id": "1", "function": {
+            "name": "npc_say", "arguments": {"npc_id": "NPC:2211", "text": "Привет."}}}])] * 2
+        self.out.clear()
+        self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
+        self.assertFalse(any(f["type"] in ("commands", "dialog_line") for f in self.out))
 
     def test_unknown_frame_is_survivable(self):
         self.bridge.feed({"type": "wat"})

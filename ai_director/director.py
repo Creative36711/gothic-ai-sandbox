@@ -93,8 +93,11 @@ class Director:
 
     # ------------------------------------------------------------------
     def handle(self, *, slot: str, world_name: str, event: Event | None = None,
-               extra_dynamic: list[str] | None = None) -> TurnResult:
+               extra_dynamic: list[str] | None = None,
+               capabilities: set[str] | None = None) -> TurnResult:
         result = TurnResult()
+        tools = [t for t in self.tools if capabilities is None or
+                 t["function"]["name"] in capabilities]
         rejects: list[str] = []       # отказы текущей попытки — уходят модели
         all_rejects: list[str] = []   # копятся для отчёта: видно, что модель лечилась
         calls: list[ToolCall] = []
@@ -102,7 +105,7 @@ class Director:
         for attempt in range(2):
             messages = self.build_messages(slot=slot, event=event, world_name=world_name,
                                           extra_dynamic=extra_dynamic, rejects=rejects)
-            reply: LlmReply = self.client.complete(messages, tools=self.tools)
+            reply: LlmReply = self.client.complete(messages, tools=tools)
             result.usage.add(reply.usage)
             if not reply.ok:
                 result.error = reply.error
@@ -114,10 +117,14 @@ class Director:
                 break
             good, bad = self.validator.filter_batch(calls, world_name)
             rejects = [msg for _, msg in bad]
+            if capabilities is not None:
+                unsupported = [c for c in good if c.tool not in capabilities]
+                good = [c for c in good if c.tool in capabilities]
+                rejects.extend(f"unsupported_tool: {c.tool} не поддерживается движком" for c in unsupported)
             all_rejects.extend(rejects)
-            if bad and attempt == 0:
+            if rejects and attempt == 0:
                 continue                       # дали модели шанс исправиться
-            calls = good if good else calls    # вторую попытку не режем дважды
+            calls = good  # даже если все вызовы отклонены, в движок ничего не уйдёт
             break
 
         if len(calls) > self.max_tools:

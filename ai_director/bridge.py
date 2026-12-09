@@ -150,6 +150,8 @@ class Bridge:
         self.navigation = navigation
         self.send = send
         self.seq = 0
+        # Возможности относятся к соединению, а не к общей базе/прошлой сессии.
+        self.capabilities: set[str] = set()
         self.stats = {"frames_in": 0, "frames_out": 0, "events": 0, "turns": 0, "errors": 0}
 
     # ------------------------------------------------------------------
@@ -178,14 +180,15 @@ class Bridge:
     # ------------------------------------------------------------------
     def _on_hello(self, frame: dict[str, Any]) -> None:
         self.store.set_setting("profile_id", str(frame.get("profile_id", "")))
-        caps = set(frame.get("capabilities") or [])
-        if caps:
-            self.store.set_setting("engine_capabilities", json.dumps(sorted(caps)))
+        raw_caps = frame.get("capabilities")
+        self.capabilities = {c for c in raw_caps if isinstance(c, str)} if isinstance(raw_caps, list) else set()
+        self.store.set_setting("engine_capabilities", json.dumps(sorted(self.capabilities)))
         worlds = [w.get("world_name") for w in frame.get("worlds", []) if w.get("world_name")]
         if worlds:
             self.store.set_setting("engine_worlds", json.dumps(sorted(worlds)))
         self._out({"type": "hello_ack", "protocol": "0.1",
-                   "tools": [t["function"]["name"] for t in self.director.tools]})
+                   "tools": [t["function"]["name"] for t in self.director.tools
+                             if t["function"]["name"] in self.capabilities]})
 
     def _on_snapshot(self, frame: dict[str, Any]) -> None:
         snap = WorldSnapshot.from_raw(frame)
@@ -200,7 +203,8 @@ class Bridge:
 
         slot = slot_for(ev.kind)
         t0 = time.perf_counter()
-        res = self.director.handle(slot=slot, world_name=world, event=ev)
+        res = self.director.handle(slot=slot, world_name=world, event=ev,
+                                   capabilities=self.capabilities)
         self.stats["turn_ms"] = int((time.perf_counter() - t0) * 1000)  # type: ignore[assignment]
 
         if res.error:
