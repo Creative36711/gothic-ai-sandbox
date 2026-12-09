@@ -1,5 +1,6 @@
 #include "gothic_ai_dev.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -35,6 +36,18 @@ Args& cfg() {
 bool& initDone() {
   static bool v = false;
   return v;
+  }
+
+struct State {
+  bool                        armed   = false; // мир загружен, отсчёт пошёл
+  std::chrono::steady_clock::time_point start;
+  bool                        saved   = false;
+  bool                        exited  = false;
+  };
+
+State& state() {
+  static State s;
+  return s;
   }
 
 std::vector<std::string> commandLine() {
@@ -93,26 +106,13 @@ void parse(const std::vector<std::string>& a) {
     }
   }
 
-// Отложенные действия: движок не даёт «тика» в нашем распоряжении, а лезть в
-// главный цикл ради отладки не хочется. Поэтому ждём в отдельном потоке —
-// оба действия (save/exit) просят движок сделать работу сам, а не лезут в мир.
-#ifdef _WIN32
-DWORD WINAPI delayedProc(LPVOID) {
-  const int saveSec = cfg().saveAfterSec;
-  const int exitSec = cfg().exitAfterSec;
-  if(saveSec >= 0) {
-    Sleep(DWORD(saveSec) * 1000);
-    Gothic::inst().quickSave();
-    }
-  if(exitSec >= 0) {
-    Sleep(DWORD(exitSec) * 1000);
-    std::exit(0);
-    }
-  return 0;
-  }
-#endif
-
+// Отложенные действия выполняются из Gothic::tick — то есть в главном
+// потоке и в кадре. Отдельный поток для этого не годится: save() делает
+// снимок кадра через device.readPixels, а GPU-вызовы из чужого потока
+// роняют процесс.
 void afterWorldLoaded() {
+  state().armed = true;
+  state().start = std::chrono::steady_clock::now();
   if(!cfg().teleport.empty())
     teleportToWaypoint(cfg().teleport);
   if(cfg().hasPos)
@@ -164,13 +164,31 @@ bool writeReadyMarker(std::string_view path) {
   const auto& pl = w->player();
   f << "{\"ready\":true"
     << ",\"world\":\"" << w->name() << "\""
-    << ",\"time\":" << int64_t(w->time().hour() * 60 + w->time().minute()) << "}";
+    << ",\"time\":" << int64_t(w->time().hour() * 60 + w->time().minute());
   if(pl != nullptr) {
     const auto p = pl->position();
     f << ",\"player\":[" << p.x << "," << p.y << "," << p.z << "]";
     }
   f << "}\n";
   return bool(f);
+  }
+
+void onTick() {
+  auto& st = state();
+  if(!st.armed)
+    return;
+  const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::steady_clock::now() - st.start).count();
+
+  if(!st.saved && cfg().saveAfterSec >= 0 && ms >= int64_t(cfg().saveAfterSec) * 1000) {
+    st.saved = true;
+    Gothic::inst().quickSave();
+    }
+
+  if(!st.exited && cfg().exitAfterSec >= 0 && ms >= int64_t(cfg().exitAfterSec) * 1000) {
+    st.exited = true;
+    std::exit(0);
+    }
   }
 
 void initFromCommandLine() {
@@ -180,14 +198,6 @@ void initFromCommandLine() {
 
   parse(commandLine());
   Gothic::inst().onWorldLoaded.bind(&hook(), &WorldHook::onLoaded);
-
-#ifdef _WIN32
-  if(cfg().saveAfterSec >= 0 || cfg().exitAfterSec >= 0) {
-    HANDLE th = CreateThread(nullptr, 0, &delayedProc, nullptr, 0, nullptr);
-    if(th != nullptr)
-      CloseHandle(th);
-    }
-#endif
   }
 
 } // namespace GothicAi

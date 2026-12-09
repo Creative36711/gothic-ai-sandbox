@@ -17,7 +17,7 @@ engine/integration/bridge_net.cpp     -> common/ai/bridge_net.cpp
 повторной конфигурации — после копирования нужно один раз прогнать `cmake` по
 существующему каталогу сборки.
 
-## 2. Единственная правка движка — две строки в `game/main.cpp`
+## 2. Правки движка — две строки в `game/main.cpp` и одна в `common/gothic.cpp`
 
 ```diff
  #include "commandline.h"
@@ -26,6 +26,19 @@ engine/integration/bridge_net.cpp     -> common/ai/bridge_net.cpp
    Gothic               gothic;
 +  GothicAi::initFromCommandLine();
    GameMusic            music;
+```
+
+И один вызов в тике — единственное место, откуда можно безопасно отложенно
+сохраняться (save делает снимок кадра через `device.readPixels`, поэтому
+из отдельного потока он роняет игру):
+
+```diff
+ #include "gothic.h"
++#include "ai/gothic_ai_dev.h"
+@@
+ void Gothic::tick(uint64_t dt) {
++  GothicAi::onTick();
+   if(pendingChapter){
 ```
 
 Больше ничего не меняется: всё остальное — подписка на существующий

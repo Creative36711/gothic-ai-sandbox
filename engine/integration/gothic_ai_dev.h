@@ -29,6 +29,10 @@ namespace GothicAi {
 // Вызывать один раз после создания Gothic.
 void initFromCommandLine();
 
+// Вызывается из Gothic::tick (главный поток, каждый кадр): отсюда выполняются
+// отложенные save/exit, чтобы не трогать GPU из чужого потока.
+void onTick();
+
 // Переносит героя на вейпоинт. false — мира нет или точки с таким именем нет.
 bool teleportToWaypoint(std::string_view waypoint);
 
