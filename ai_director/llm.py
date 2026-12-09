@@ -190,11 +190,23 @@ _NPC_ID_RE = re.compile(r"NPC:\d+")
 
 
 def first_npc_id(messages) -> str:
-    """Первый id NPC, который встретился в контексте запроса.
+    """Id NPC, с которым идёт разговор.
 
-    Нужен живой заглушке: на настоящей игре id персонажа заранее неизвестен,
-    а валидатор справедливо отклоняет реплики несуществующим адресатам.
+    Нужен живой заглушке: на настоящей игре id персонажа заранее неизвестен, а
+    валидатор справедливо отклоняет реплики несуществующим адресатам.
+
+    Порядок поиска важен: сначала блок «Рядом:» (кто реально перед игроком),
+    и только потом досье. Досье содержит всех, кого мир когда-либо показывал,
+    включая самого игрока (NPC:0), и заглушка начинала говорить «от героя».
     """
+    for msg in messages or []:
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, str) or "Рядом" not in content:
+            continue
+        tail = content[content.index("Рядом"):]
+        m = _NPC_ID_RE.search(tail)
+        if m:
+            return m.group(0)
     for msg in messages or []:
         content = msg.get("content") if isinstance(msg, dict) else None
         if isinstance(content, str):

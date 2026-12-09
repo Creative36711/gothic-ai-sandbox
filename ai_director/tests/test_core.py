@@ -704,6 +704,14 @@ if __name__ == "__main__":
 class TestSnapshotEchoLlm(unittest.TestCase):
     """Живая заглушка для проверки моста: адресат берётся из контекста."""
 
+    def test_prefers_nearby_block_over_dossier(self):
+        from ai_director.llm import first_npc_id
+        messages = [
+            {"role": "system", "content": 'ДОСЬЕ NPC\n[{"npc_id": "NPC:0"}]'},
+            {"role": "user", "content": "Рядом:\n- NPC:212 (Стражник) GUARD"},
+        ]
+        self.assertEqual(first_npc_id(messages), "NPC:212")
+
     def test_takes_first_npc_id_from_context(self):
         from ai_director.llm import SnapshotEchoLlm, first_npc_id
         messages = [{"role": "system", "content": "Рядом: NPC:212 (Стражник) NPC:415 (Диего)"}]
