@@ -65,6 +65,12 @@ class PlayerInput {
     bool pump();
 
     const std::string& text() const { return lastText; }
+
+    // Для автотеста: через `ms` миллисекунд после открытия подставить `text` и
+    // нажать Enter, как будто игрок набрал и подтвердил. Это единственный
+    // способ проверить полный круг «режиссёр → поле → player_say → ответ NPC»
+    // без человека за клавиатурой. Живому игроку не мешает: по умолчанию выкл.
+    void setAutoSubmit(std::string_view text, int ms);
     // Готовый текст из поля ввода: у TextModel нет неявного string_view.
     void submitModel(const Tempest::TextModel& m);
 
@@ -82,6 +88,10 @@ class PlayerInput {
     bool     finished = false;
     std::string lastText;
     std::string promptText;
+    std::string autoText;          // что подставить в поле в режиме автотеста
+    int64_t     autoAtMs   = 0;    // когда подставить (0 — не надо)
+    int         autoDelayMs = 1500;
+    int64_t     openedAtMs = 0;    // когда открыли: от этого считается таймаут
 };
 
 } // namespace GothicAi

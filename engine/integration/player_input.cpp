@@ -1,14 +1,26 @@
 #include "player_input.h"
 
+#include <chrono>
 #include <string_view>
 
 #include <Tempest/Application>
 #include <Tempest/LineEdit>
+#include <Tempest/Log>
 #include <Tempest/SystemApi>
 #include <Tempest/TextModel>
 
 namespace GothicAi {
 namespace {
+
+int64_t wallMs() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+
+// Сколько поле может висеть открытым. Игра на это время встаёт, поэтому
+// «забыл закрыть» не должно означать «процесс повис навсегда»: через три
+// минуты реплика отменяется сама, и мир продолжается без неё.
+constexpr int64_t kAutoCancelMs = 180000;
 
 // Строка ввода. Клавиатуру забирает оверлей, а поле только принимает текст —
 // так же устроен ConsoleWidget, и это единственный путь, проверенный в бою.
@@ -73,6 +85,10 @@ bool PlayerInput::open(std::string_view prompt) {
   lastText.clear();
   promptText.assign(prompt);
   overlay->setVisible(true);
+  openedAtMs = wallMs();
+  if(!autoText.empty())
+    autoAtMs = openedAtMs + autoDelayMs;
+  finished = false;
   return true;
   }
 
@@ -90,12 +106,34 @@ void PlayerInput::cancel() {
   finished = true;
   }
 
+void PlayerInput::setAutoSubmit(std::string_view text, int ms) {
+  autoText   = text;
+  autoDelayMs = ms;
+  // Срок считается от открытия поля. Если поле ещё не открыто — от момента,
+  // когда его откроют: `open` выставит `autoAtMs` сам.
+  autoAtMs = opened ? openedAtMs + autoDelayMs : 0;
+  }
+
 bool PlayerInput::pump() {
   if(!opened)
     return true;
   // Мир стоит, пока игрок печатает: это не блокировка, а пауза по замыслу.
-  while(!finished && Tempest::Application::isRunning())
+  // `Application::isRunning()` здесь не годится: в этом билде он возвращает
+  // false во время загрузки, и цикл выходил бы сразу — поле закрывалось, не
+  // дождавшись ни игрока, ни автотеста. Крутим ровно до результата или до
+  // аварийного таймаута.
+  while(!finished) {
     Tempest::Application::processEvents();
+    const auto now = wallMs();
+    if(autoAtMs!=0 && now>=autoAtMs) {
+      autoAtMs = 0;
+      submit(autoText);
+      }
+    if(!finished && now-openedAtMs>kAutoCancelMs) {
+      Tempest::Log::i("[bridge] поле ввода открыто слишком долго — отменяю");
+      cancel();
+      }
+    }
   close();
   return true;
   }

@@ -10,7 +10,15 @@ engine/integration/gothic_ai_dev.h    -> common/ai/gothic_ai_dev.h
 engine/integration/gothic_ai_dev.cpp  -> common/ai/gothic_ai_dev.cpp
 engine/integration/bridge_net.h       -> common/ai/bridge_net.h
 engine/integration/bridge_net.cpp     -> common/ai/bridge_net.cpp
+engine/integration/bridge_game.h      -> common/ai/bridge_game.h
+engine/integration/bridge_game.cpp    -> common/ai/bridge_game.cpp
+engine/integration/player_input.h     -> common/ai/player_input.h
+engine/integration/player_input.cpp   -> common/ai/player_input.cpp
 ```
+
+`player_input.*` — поле ввода реплики игрока (шаг ③, см. `docs/PLAYER_INPUT.md`).
+Список для копирования продублирован в `tools/dev/update-upstream.ps1`; новый
+файл слоя надо добавить в оба места, иначе он не попадёт в сборку на ПК.
 
 `CMakeLists.txt` править не нужно: `file(GLOB_RECURSE OPENGOTHIC_SOURCES
 "common/*.h" "common/*.cpp")` подхватывает новые файлы сам, но только при

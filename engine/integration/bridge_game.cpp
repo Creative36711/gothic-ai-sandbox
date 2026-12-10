@@ -67,6 +67,10 @@ struct State {
   int32_t     eventSeq = 0;        // счётчик id событий (не путать со снимками)
   bool        dialogBound = false; // подписка на onDialogPipe уже сделана
   PlayerInput playerInput;         // поле ввода реплики игрока (шаг ③)
+  std::string autoSay;             // -bridge-autosay: за игрока вводит тест
+  bool        autoDone    = false; // тест уже прогнан: второй раз не надо
+  bool        autoHold    = false; // -bridge-holdinput: открыть и не подтверждать
+  int64_t     autoStartMs = 0;     // когда заметили загруженный мир
   std::string dialogNpc;           // "NPC:<id>" открытого диалога ("" — нет)
   std::string lastSayId;           // кому адресован последний npc_say
   std::string lastSayText;         // его текст — нужен, если озвучка придёт позже
@@ -490,6 +494,10 @@ void executeAskPlayer(const Command& cmd) {
     }
   prompt += ":";
 
+  // `-bridge-autosay "текст"` — проверка круга без человека (см. player_input.h).
+  // Ставить надо ДО open: open вычисляет срок подстановки от момента открытия.
+  if(!s.autoSay.empty())
+    s.playerInput.setAutoSubmit(s.autoSay, 1500);
   s.playerInput.open(prompt);
   const bool submitted = s.playerInput.pump();
   const std::string text = s.playerInput.text();
@@ -583,6 +591,22 @@ void bridgeInitFromCommandLine() {
     s.addr   = s.host + ":" + std::to_string(s.port);
     s.enabled = true;
     Tempest::Log::i("[bridge] enabled, target=", s.addr);
+    }
+
+  // Автотест: за игрока вводит текстовый ключ, а не человек. Нужен, чтобы
+  // прогонять круг «ask_player → player_say → ответ NPC» на живой игре без
+  // клавиатуры; в обычном запуске ключа нет.
+  for(size_t i = 1; i + 1 < argv.size(); ++i) {
+    if(argv[i] != "-bridge-autosay")
+      continue;
+    s.autoSay = argv[i + 1];
+    Tempest::Log::i("[bridge] autosay=", s.autoSay);
+    }
+  for(size_t i = 1; i < argv.size(); ++i) {
+    if(argv[i] != "-bridge-holdinput")
+      continue;
+    s.autoHold = true;
+    Tempest::Log::i("[bridge] holdinput: поле останется открытым");
     }
 
   // `dialog_open` — из сигнала: он испускается ровно в момент открытия диалога
@@ -684,6 +708,33 @@ void bridgeOnTick() {
   // Дальше мир говорит сам: фокус на NPC и начало диалога. Без этого игра
   // оставалась «одной репликой при загрузке».
   emitWorldEvents(now);
+
+  // Автотест поля ввода: через 6 с после загрузки мира открыть поле и
+  // подтвердить текст. Так проверяется весь путь виджета (оверлей → LineEdit →
+  // Enter → player_say) на живой игре, без человека и без диалога с NPC.
+  if((!s.autoSay.empty() || s.autoHold) && !s.autoDone && s.worldName != "") {
+    if(s.autoStartMs == 0)
+      s.autoStartMs = now;
+    if(now - s.autoStartMs > 6000) {
+      s.autoDone = true;
+      Tempest::Log::i("[bridge] autosay: открываю поле ввода");
+      const std::string npc = s.dialogNpc.empty() ? s.focusNpc : s.dialogNpc;
+      // `-bridge-holdinput` — поле остаётся открытым: так его можно снять на
+      // скриншот. Автоподстановка включается, только если холда не просили.
+      if(!s.autoHold && !s.autoSay.empty())
+        s.playerInput.setAutoSubmit(s.autoSay, 1200);
+      s.playerInput.open("Сказать:");
+      const bool sub = s.playerInput.pump();
+      const auto txt = s.playerInput.text();
+      Tempest::Log::i("[bridge] autosay: sub=", int(sub), " text=", txt);
+      if(sub && !txt.empty()) {
+        std::string extra = "\"text\":\"" + jsonEscape(txt) + "\"";
+        if(!npc.empty())
+          extra += ",\"npc_id\":\"" + jsonEscape(npc) + "\"";
+        s.ws.sendText(eventFrame("player_say", npc, s.worldName, extra));
+        }
+      }
+    }
 
   // Озвучка, отложенная из потока сокета.
   if(!s.voicePath.empty()) {
