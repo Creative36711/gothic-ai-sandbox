@@ -45,7 +45,7 @@ constexpr int64_t kReconnectMs = 5000;
 constexpr int64_t kFocusEventMs = 1500;
 
 struct State {
-  bool     enabled   = false;
+  bool        enabled = false;
   std::string host   = "127.0.0.1";
   uint16_t port      = 8770;
   std::string addr;
@@ -663,12 +663,63 @@ void bridgeOnTick() {
     Tempest::Log::i("[bridge] shot: готово, ", s.shotPath);
     }
 
-  if(!s.enabled)
-    return;
-
   const int64_t now = nowMs();
+  const bool    haveNet = s.enabled && s.ws.connected();
+
+  // Ввод и автотест живут и без сети: человек должен увидеть поле, даже если
+  // режиссёр не запущен. Раньше тик выходил здесь, и поле не открывалось.
+  auto pollInput = [&]() {
+    if((!s.autoSay.empty() || s.autoHold) && !s.autoDone && s.worldName != "") {
+      if(s.autoStartMs == 0)
+        s.autoStartMs = now;
+      if(now - s.autoStartMs > 6000) {
+        s.autoDone = true;
+        Tempest::Log::i("[bridge] autosay: открываю поле ввода");
+        s.pendingAskAuto = true;
+        s.pendingAskNpc  = s.dialogNpc.empty() ? s.focusNpc : s.dialogNpc;
+        if(!s.autoHold && !s.autoSay.empty())
+          s.playerInput.setAutoSubmit(s.autoSay, 1200);
+        s.playerInput.open("Сказать:");
+        }
+      }
+    if(!s.playerInput.isOpen() || !s.playerInput.step())
+      return;
+    const std::string txt = s.playerInput.text();
+    const std::string npc = s.pendingAskNpc;
+    Tempest::Log::i("[bridge] ввод завершён: text=", txt);
+    if(!s.pendingAskAuto && s.pendingAsk.empty())
+      return;
+    std::string extra = "\"text\":\"" + jsonEscape(txt) + "\"";
+    if(!npc.empty())
+      extra += ",\"npc_id\":\"" + jsonEscape(npc) + "\"";
+    if(s.pendingAskAuto) {
+      // Автотест: ответ уходит как обычная реплика игрока, без команды.
+      s.pendingAskAuto = false;
+      if(!txt.empty() && haveNet)
+        s.ws.sendText(eventFrame("player_say", npc, s.worldName, extra));
+      } else if(!s.pendingAsk.empty()) {
+      // Порядок строгий: сначала результат `ask_player`, потом событие. Мост
+      // отклоняет события при висящих командах, так что «событие, потом
+      // результат» потеряло бы первую же реплику игрока.
+      if(txt.empty()) {
+        s.ws.sendText(commandResult(s.pendingAsk, "cancelled", "player_cancelled"));
+        } else {
+        s.ws.sendText(commandResult(s.pendingAsk, "ok"));
+        Tempest::Log::i("[bridge] event player_say ", npc, " <- ", txt);
+        s.ws.sendText(eventFrame("player_say", npc, s.worldName, extra));
+        }
+      }
+    s.pendingAsk.clear();
+    };
+
+  if(!s.enabled) {
+    pollInput();
+    return;
+    }
+
   if(!s.ws.connected()) {
     tryConnect(now);
+    pollInput();
     if(!s.ws.connected())
       return;
     }
@@ -731,55 +782,7 @@ void bridgeOnTick() {
   // оставалась «одной репликой при загрузке».
   emitWorldEvents(now);
 
-  // Автотест поля ввода: через 6 с после загрузки мира открыть поле и
-  // подтвердить текст. Так проверяется весь путь виджета (оверлей → LineEdit →
-  // Enter → player_say) на живой игре, без человека и без диалога с NPC.
-  if((!s.autoSay.empty() || s.autoHold) && !s.autoDone && s.worldName != "") {
-    if(s.autoStartMs == 0)
-      s.autoStartMs = now;
-    if(now - s.autoStartMs > 6000) {
-      s.autoDone = true;
-      Tempest::Log::i("[bridge] autosay: открываю поле ввода");
-      s.pendingAskAuto = true;
-      s.pendingAskNpc  = s.dialogNpc.empty() ? s.focusNpc : s.dialogNpc;
-      // `-bridge-holdinput` — поле остаётся открытым: так его можно снять на
-      // скриншот. Автоподстановка включается, только если холда не просили.
-      if(!s.autoHold && !s.autoSay.empty())
-        s.playerInput.setAutoSubmit(s.autoSay, 1200);
-      s.playerInput.open("Сказать:");
-      }
-    }
-
-  // Разбор завершённого ввода. Сам ввод не блокирует тик: пока человек
-  // печатает, `MainWindow` рисует кадр и оверлей, и подсказка видна на экране.
-  // Раньше здесь крутился цикл событий внутри тика — кадр не рисовался, и
-  // поле ввода не появлялось вообще.
-  if(s.playerInput.isOpen() && s.playerInput.step()) {
-    const std::string txt = s.playerInput.text();
-    const std::string npc = s.pendingAskNpc;
-    Tempest::Log::i("[bridge] ввод завершён: text=", txt);
-    std::string extra = "\"text\":\"" + jsonEscape(txt) + "\"";
-    if(!npc.empty())
-      extra += ",\"npc_id\":\"" + jsonEscape(npc) + "\"";
-    if(s.pendingAskAuto) {
-      // Автотест: ответ уходит как обычная реплика игрока, без команды.
-      s.pendingAskAuto = false;
-      if(!txt.empty())
-        s.ws.sendText(eventFrame("player_say", npc, s.worldName, extra));
-      } else if(!s.pendingAsk.empty()) {
-      // Порядок строгий: сначала результат `ask_player`, потом событие. Мост
-      // отклоняет события при висящих командах, так что «событие, потом
-      // результат» потеряло бы первую же реплику игрока.
-      if(txt.empty()) {
-        s.ws.sendText(commandResult(s.pendingAsk, "cancelled", "player_cancelled"));
-        } else {
-        s.ws.sendText(commandResult(s.pendingAsk, "ok"));
-        Tempest::Log::i("[bridge] event player_say ", npc, " <- ", txt);
-        s.ws.sendText(eventFrame("player_say", npc, s.worldName, extra));
-        }
-      }
-    s.pendingAsk.clear();
-    }
+  pollInput();
 
   // Озвучка, отложенная из потока сокета.
   if(!s.voicePath.empty()) {
