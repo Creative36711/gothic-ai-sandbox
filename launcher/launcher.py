@@ -111,17 +111,44 @@ def load_keys() -> dict:
         return {}
 
 
+def _example_config() -> dict:
+    return json.loads((pathlib.Path(__file__).with_name("config.example.json")).read_text(encoding="utf-8-sig"))
+
+
 def load_config() -> dict:
     # utf-8-sig, а не utf-8: конфиг правит человек в блокноте или PowerShell
     # 5.1, и они пишут BOM. Строгий utf-8 падает на первом же байте с
     # «Unexpected UTF-8 BOM» — при том что файл синтаксически верный.
-    if CONFIG.exists():
+    if not CONFIG.exists():
+        return _example_config()
+    try:
         return json.loads(CONFIG.read_text(encoding="utf-8-sig"))
-    return json.loads((pathlib.Path(__file__).with_name("config.example.json")).read_text(encoding="utf-8-sig"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        # Живой случай 2026-12-10: после BSOD на ПК `launcher/config.json`
+        # оказался 601 байтом нулей — файл «есть», но не читается. Падать
+        # трейсбеком из `load_config` нельзя: это единственный файл настроек,
+        # и человек видит «лаунчер сломан» вместо «конфиг побился».
+        # Побитый файл откладываем (он может пригодиться) и работаем на
+        # образце: пути к игре спросим позже, но подсказать сможем.
+        broken = CONFIG.with_suffix(".broken.json")
+        try:
+            broken.write_bytes(CONFIG.read_bytes())
+            CONFIG.unlink()
+        except OSError:
+            broken = CONFIG
+        print(f"! конфиг {CONFIG} побит ({e}); копия в {broken.name}, "
+              f"беру launcher/config.example.json")
+        print("  поправь пути и сохрани заново: `launcher.py doctor` покажет, чего не хватает")
+        return _example_config()
 
 
 def save_config(cfg: dict) -> None:
-    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Атомарно: запись во временный файл и замена. При обрыве питания (а он на
+    # этой машине уже дважды ронял ПК) `write_text` оставляет файл нулевой
+    # длины — и следующий запуск падает на «Expecting value: line 1 column 1».
+    tmp = CONFIG.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(CONFIG)
 
 
 # --- команды ---------------------------------------------------------------

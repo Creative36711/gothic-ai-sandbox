@@ -381,3 +381,41 @@ class FirstHello(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.shutdown)
         self.assertTrue(launcher.wait_first_hello(srv.server_address[1], timeout=5))
+
+
+class BrokenConfig(unittest.TestCase):
+    """Побитый конфиг — не «лаунчер сломан», а «файл побился».
+
+    Живой случай 2026-12-10: после BSOD на ПК `launcher/config.json` был
+    601 байтом нулей. `load_config` падал трейсбеком из `json.loads`, и
+    человек видел стек вместо подсказки. Файл настроек не должен быть
+    точкой отказа.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_cfg = launcher.CONFIG
+        launcher.CONFIG = base / "config.json"
+        self.addCleanup(lambda: setattr(launcher, "CONFIG", self._old_cfg))
+
+    def test_zeroed_config_falls_back_to_example(self) -> None:
+        launcher.CONFIG.write_bytes(b"\0" * 601)
+        cfg = launcher.load_config()
+        self.assertIn("game", cfg, "должен вернуться образец, а не трейсбек")
+        self.assertFalse(launcher.CONFIG.exists(), "побитый файл отложен в сторону")
+        self.assertTrue(launcher.CONFIG.with_suffix(".broken.json").exists(),
+                        "копия побитого файла должна остаться для разбора")
+
+    def test_truncated_json_falls_back(self) -> None:
+        launcher.CONFIG.write_text('{"preset": "anonym"', encoding="utf-8")
+        self.assertIn("game", launcher.load_config())
+
+    def test_save_is_atomic_no_tmp_left(self) -> None:
+        launcher.save_config({"preset": "anonym"})
+        self.assertEqual(launcher.load_config()["preset"], "anonym")
+        self.assertFalse(launcher.CONFIG.with_suffix(".tmp").exists())
+
+    def test_missing_config_still_works(self) -> None:
+        self.assertIn("game", launcher.load_config())
