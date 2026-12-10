@@ -562,7 +562,15 @@ def _search_roots() -> list[pathlib.Path]:
     ожидания при первом запуске и ложные находки (сохранения от другой копии).
     """
     home = pathlib.Path.home()
-    return [ROOT, ROOT.parent, home, home / "Desktop", home / "Documents"]
+    roots = [ROOT, ROOT.parent, home, home / "Desktop", home / "Documents"]
+    # Каталог, где на этой машине лежат копии игры и сборки (`gothic-ai-dev`).
+    # Именно там настоящая сборка с нашим слоем, а не в `C:/Games`.
+    for base in (home, pathlib.Path("C:/Users/Creative")):
+        for name in ("gothic-ai-dev", "gothic-ai"):
+            cand = base / name
+            if cand.is_dir():
+                roots.append(cand)
+    return roots
 
 
 def guess_paths(cfg: dict, roots: list[pathlib.Path] | None = None) -> dict:
@@ -595,6 +603,23 @@ def guess_paths(cfg: dict, roots: list[pathlib.Path] | None = None) -> dict:
     return cfg
 
 
+def pick_with_layer(exe: pathlib.Path) -> pathlib.Path:
+    """Из двух сборок взять ту, где есть наш слой.
+
+    На этой машине их две: `C:/Games/OpenGothic` (обычная, от 12-08) и
+    `gothic-ai-dev/OpenGothic-build2/opengothic` (наша). Поиск «первый
+    найденный» выбрал бы обычную, и человек играл бы с молчащими NPC.
+    """
+    if exe.is_file() and has_bridge_layer(exe):
+        return exe
+    for root in _search_roots():
+        for name in EXE_DIR_NAMES:
+            cand = root / name / "Gothic2Notr.exe"
+            if cand.is_file() and has_bridge_layer(cand):
+                return cand
+    return exe
+
+
 def cmd_setup(args: argparse.Namespace) -> int:
     """Один раз: найти игру, записать конфиг, проверить бесплатный шлюз.
 
@@ -621,6 +646,10 @@ def cmd_setup(args: argparse.Namespace) -> int:
         cfg.setdefault("game", {})["opengothic_exe"] = args.exe
     if not cfg.get("preset"):
         cfg["preset"] = "anonym"
+    chosen = pick_with_layer(pathlib.Path(cfg.get("game", {}).get("opengothic_exe", "")))
+    if chosen.is_file():
+        cfg.setdefault("game", {})["opengothic_exe"] = str(chosen)
+        cfg["game"]["opengothic_path"] = str(chosen.parent)
     save_config(cfg)
 
     game = cfg.get("game", {})
