@@ -302,7 +302,14 @@ class Detach(unittest.TestCase):
                 def terminate(self): pass
                 def kill(self): pass
 
-            launcher.subprocess.Popen = lambda *a, **k: (started.append(a) or FakeProc())
+            kwargs = []
+
+            def fake_popen(*a, **k):
+                started.append(a)
+                kwargs.append(k)
+                return FakeProc()
+
+            launcher.subprocess.Popen = fake_popen
             try:
                 rc = launcher.main(["play", "--no-bridge", "--detach", "--timeout", "1"])
             finally:
@@ -310,3 +317,229 @@ class Detach(unittest.TestCase):
                 launcher.CONFIG = old
             self.assertEqual(rc, 0)
             self.assertTrue(started, "игра должна быть запущена")
+            self.assertTrue(kwargs and kwargs[0].get("stdout") is launcher.subprocess.DEVNULL,
+                            "игра не должна наследовать pipe: relay-задача висела "
+                            "в claimed, пока игра держала вывод")
+
+
+class PlayWarnings(unittest.TestCase):
+    """`play` говорит человеку правду ДО запуска, а не молчит.
+
+    Живой урок: сборка без нашего слоя писала `-devready` и выглядела
+    здоровой — человек играл в обычную «Готику» и не понимал, почему NPC
+    молчат. Такие вещи нужно называть до того, как он полчаса искал причину.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_secrets = launcher._secrets_path
+        launcher._secrets_path = lambda: base / "secrets.json"
+        self.addCleanup(lambda: setattr(launcher, "_secrets_path", self._old_secrets))
+
+    def _cfg(self, preset: str, provider: str) -> dict:
+        return {"preset": preset, "provider": {"id": provider},
+                "tts": {"id": "fishaudio"}}
+
+    def test_fake_says_its_a_stub(self) -> None:
+        lines = launcher.play_warnings(self._cfg("anonym", "ovh"), fake=True)
+        self.assertTrue(any("--fake" in ln for ln in lines))
+
+    def test_no_key_on_paid_provider_is_named(self) -> None:
+        lines = launcher.play_warnings(self._cfg("naemnik", "proxyapi"))
+        self.assertTrue(any("нет ключа LLM" in ln for ln in lines),
+                        "человек должен узнать о молчании до запуска игры")
+
+    def test_no_key_suggests_keyless_gateway(self) -> None:
+        lines = " ".join(launcher.play_warnings(self._cfg("naemnik", "proxyapi")))
+        self.assertIn("anonym", lines, "должен быть назван бесплатный путь")
+
+    def test_keyless_provider_is_not_a_problem(self) -> None:
+        lines = " ".join(launcher.play_warnings(self._cfg("anonym", "ovh")))
+        self.assertNotIn("нет ключа LLM", lines,
+                         "бесплатный шлюз не требует ключа — это не ошибка")
+
+    def test_missing_tts_key_is_warning_not_error(self) -> None:
+        lines = " ".join(launcher.play_warnings(self._cfg("anonym", "ovh")))
+        self.assertIn("озвучк", lines)
+        self.assertIn("нормально", lines)
+
+
+class FirstHello(unittest.TestCase):
+    """Доказательство «мост слышит мир» — кадры в `/metrics`, не маркер мира."""
+
+    def test_no_hello_when_bridge_is_silent(self) -> None:
+        self.assertFalse(launcher.wait_first_hello(free_port(), timeout=0.5))
+
+    def test_hello_detected_from_bridge_metrics(self) -> None:
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                body = json.dumps({"stats": {"frames_in": 3}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):  # тишина в выводе тестов
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        self.assertTrue(launcher.wait_first_hello(srv.server_address[1], timeout=5))
+
+
+class BrokenConfig(unittest.TestCase):
+    """Побитый конфиг — не «лаунчер сломан», а «файл побился».
+
+    Живой случай 2026-12-10: после BSOD на ПК `launcher/config.json` был
+    601 байтом нулей. `load_config` падал трейсбеком из `json.loads`, и
+    человек видел стек вместо подсказки. Файл настроек не должен быть
+    точкой отказа.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_cfg = launcher.CONFIG
+        launcher.CONFIG = base / "config.json"
+        self.addCleanup(lambda: setattr(launcher, "CONFIG", self._old_cfg))
+
+    def test_zeroed_config_falls_back_to_example(self) -> None:
+        launcher.CONFIG.write_bytes(b"\0" * 601)
+        cfg = launcher.load_config()
+        self.assertIn("game", cfg, "должен вернуться образец, а не трейсбек")
+        self.assertFalse(launcher.CONFIG.exists(), "побитый файл отложен в сторону")
+        self.assertTrue(launcher.CONFIG.with_suffix(".broken.json").exists(),
+                        "копия побитого файла должна остаться для разбора")
+
+    def test_truncated_json_falls_back(self) -> None:
+        launcher.CONFIG.write_text('{"preset": "anonym"', encoding="utf-8")
+        self.assertIn("game", launcher.load_config())
+
+    def test_save_is_atomic_no_tmp_left(self) -> None:
+        launcher.save_config({"preset": "anonym"})
+        self.assertEqual(launcher.load_config()["preset"], "anonym")
+        self.assertFalse(launcher.CONFIG.with_suffix(".tmp").exists())
+
+    def test_missing_config_still_works(self) -> None:
+        self.assertIn("game", launcher.load_config())
+
+
+class OwnBridgePort(unittest.TestCase):
+    """Свой мост не должен считаться «чужим процессом на порту».
+
+    Живой случай 2026-12-10: `play` поднял мост на 8770, затем увидел, что
+    порт занят, взял свободный 50968 и запустил игру туда. Игра говорила в
+    пустоту, мост на 8770 ждал движок, которого никто не привёл. Признак
+    своего моста — pid в `proc`, а не ответ TCP.
+    """
+
+    def test_game_gets_the_port_our_bridge_listens_on(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "fake.exe"
+            exe.write_bytes(b"MZ")
+            port = free_port()
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe)},
+                "bridge": {"host": "127.0.0.1", "port": port},
+            }), encoding="utf-8")
+            old_cfg = launcher.CONFIG
+            launcher.CONFIG = cfg
+            argv_seen = []
+
+            class FakeProc:
+                pid = 5150
+                returncode = None
+                stdout = None
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+                def kill(self): pass
+
+            orig_popen = launcher.subprocess.Popen
+            orig_alive = launcher.bridge_alive
+            orig_owner = launcher.port_owner
+            orig_detach = launcher.wait_first_hello
+            launcher.subprocess.Popen = lambda a, **k: (argv_seen.append(a), FakeProc())[1]
+            launcher.bridge_alive = lambda p: True      # мост уже «слушает»
+            launcher.port_owner = lambda p: 4242        # и он опознан как наш
+            launcher.wait_first_hello = lambda p, timeout=30.0: True
+            try:
+                rc = launcher.main(["play", "--detach", "--timeout", "0.1",
+                                    "--hello-timeout", "0.1"])
+            finally:
+                launcher.subprocess.Popen = orig_popen
+                launcher.bridge_alive = orig_alive
+                launcher.port_owner = orig_owner
+                launcher.wait_first_hello = orig_detach
+                launcher.CONFIG = old_cfg
+            self.assertEqual(rc, 0)
+            game_argv = [a for a in argv_seen if a and a[0] == str(exe)]
+            self.assertTrue(game_argv, "игра должна быть запущена")
+            self.assertIn(f"127.0.0.1:{port}", game_argv[0],
+                          "игра ушла не на тот порт, где слушает наш мост")
+
+
+class QuickSaveFallback(unittest.TestCase):
+    """Нет сейва — не грузим несуществующий `q`, а начинаем новую игру.
+
+    Живой случай 2026-12-10: после BSOD каталог `Saves/current` был пуст,
+    `play` подал `-save q`, и игра висела на загрузке (CPU рос, маркер
+    `-devready` не появлялся). Со стороны это выглядело как «мост сломался»,
+    и я потратил на это полчаса. Проверка до запуска стоит трёх строк.
+    """
+
+    def test_quick_save_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            self.assertFalse(launcher.quick_save_exists(exe))
+
+    def test_quick_save_present(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            (pathlib.Path(d) / "save_slot_0.sav").write_bytes(b"SAV")
+            self.assertTrue(launcher.quick_save_exists(exe))
+
+    def test_play_without_save_starts_new_game(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe), "gothic2_path": ""},
+                "bridge": {"host": "127.0.0.1", "port": free_port()},
+            }), encoding="utf-8")
+            old_cfg = launcher.CONFIG
+            launcher.CONFIG = cfg
+            seen = []
+
+            class FakeProc:
+                pid = 700
+                returncode = None
+                stdout = None
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+                def kill(self): pass
+
+            orig = launcher.subprocess.Popen
+            launcher.subprocess.Popen = lambda a, **k: (seen.append(a), FakeProc())[1]
+            try:
+                launcher.main(["play", "--no-bridge", "--detach", "--timeout", "0.1"])
+            finally:
+                launcher.subprocess.Popen = orig
+                launcher.CONFIG = old_cfg
+            argv = seen[-1]
+            self.assertIn("-w", argv, "без сейва игра должна стартовать новой игрой")
+            self.assertNotIn("-save", argv, "нельзя просить несуществующий сейв")

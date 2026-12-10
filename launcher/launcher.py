@@ -111,17 +111,44 @@ def load_keys() -> dict:
         return {}
 
 
+def _example_config() -> dict:
+    return json.loads((pathlib.Path(__file__).with_name("config.example.json")).read_text(encoding="utf-8-sig"))
+
+
 def load_config() -> dict:
     # utf-8-sig, а не utf-8: конфиг правит человек в блокноте или PowerShell
     # 5.1, и они пишут BOM. Строгий utf-8 падает на первом же байте с
     # «Unexpected UTF-8 BOM» — при том что файл синтаксически верный.
-    if CONFIG.exists():
+    if not CONFIG.exists():
+        return _example_config()
+    try:
         return json.loads(CONFIG.read_text(encoding="utf-8-sig"))
-    return json.loads((pathlib.Path(__file__).with_name("config.example.json")).read_text(encoding="utf-8-sig"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        # Живой случай 2026-12-10: после BSOD на ПК `launcher/config.json`
+        # оказался 601 байтом нулей — файл «есть», но не читается. Падать
+        # трейсбеком из `load_config` нельзя: это единственный файл настроек,
+        # и человек видит «лаунчер сломан» вместо «конфиг побился».
+        # Побитый файл откладываем (он может пригодиться) и работаем на
+        # образце: пути к игре спросим позже, но подсказать сможем.
+        broken = CONFIG.with_suffix(".broken.json")
+        try:
+            broken.write_bytes(CONFIG.read_bytes())
+            CONFIG.unlink()
+        except OSError:
+            broken = CONFIG
+        print(f"! конфиг {CONFIG} побит ({e}); копия в {broken.name}, "
+              f"беру launcher/config.example.json")
+        print("  поправь пути и сохрани заново: `launcher.py doctor` покажет, чего не хватает")
+        return _example_config()
 
 
 def save_config(cfg: dict) -> None:
-    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Атомарно: запись во временный файл и замена. При обрыве питания (а он на
+    # этой машине уже дважды ронял ПК) `write_text` оставляет файл нулевой
+    # длины — и следующий запуск падает на «Expecting value: line 1 column 1».
+    tmp = CONFIG.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(CONFIG)
 
 
 # --- команды ---------------------------------------------------------------
@@ -335,6 +362,20 @@ def wait_bridge(port: int, timeout: float = 20.0) -> bool:
     return False
 
 
+def bridge_metrics(port: int, timeout: float = 3.0) -> dict:
+    """`GET /metrics` моста. Пустой словарь — «спросить не удалось».
+
+    Нужен, чтобы отличить «мост жив и уже играл» от «порт занят кем-то ещё»:
+    `bridge_alive` проверяет только TCP-соединение и на этот вопрос не отвечает.
+    """
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=timeout) as r:
+            return json.loads(r.read())
+    except Exception:
+        return {}
+
+
 def port_owner(port: int) -> int | None:
     """Кто слушает порт. Windows: netstat, потому что psutil на ПК нет.
 
@@ -405,10 +446,106 @@ def wait_bridge_free(port: int, timeout: float = 10.0) -> bool:
     return False
 
 
+def quick_save_exists(exe: pathlib.Path) -> bool:
+    """Есть ли сейв, который грузит `-save q`.
+
+    `-save q` — это `save_slot_0.sav` в каталоге процесса (см. `docs/DEV_MODE.md`).
+    Отсутствие файла не ошибка движка: он молча висит на загрузке, поэтому
+    проверяем сами и говорим об этом.
+    """
+    return (exe.parent / "save_slot_0.sav").is_file()
+
+
+def play_warnings(cfg: dict, fake: bool = False) -> list[str]:
+    """Что человеку мешает играть — до запуска, а не после.
+
+    Правило: здесь только то, что лаунчер знает наверняка. Молчать о проблеме
+    и потом показывать пустой мир хуже, чем сказать «будет молчание, но
+    поле ввода и реплики работают».
+    """
+    from ai_director.presets import DEFAULT_PRESETS
+
+    out: list[str] = []
+    preset_id = cfg.get("preset", "naemnik")
+    preset = DEFAULT_PRESETS.get(preset_id)
+    provider_id = cfg.get("provider", {}).get("id", "proxyapi")
+    key = ""
+    try:
+        key = load_keys().get("llm", {}).get(provider_id, "")
+    except OSError:
+        key = ""
+
+    if fake:
+        out.append("режим --fake: режиссёр — заглушка, одна фраза на всё. "
+                   "Круг «фокус → реплика → поле ввода» работает, смысла в репликах нет.")
+    elif not key and provider_id not in KEYLESS_PROVIDERS:
+        out.append(f"нет ключа LLM для {provider_id}: NPC промолчат. "
+                   f"Либо `key set --provider {provider_id}`, "
+                   f"либо бесплатный шлюз: `preset anonym` (без ключа и регистрации).")
+    elif preset is not None and preset.price_10h > 0 and provider_id in KEYLESS_PROVIDERS:
+        out.append(f"пресет «{preset.name}» ждёт платную модель, а провайдер {provider_id} "
+                   f"бесплатный: будет работать, но модели из пресета там нет. "
+                   f"Для бесплатного прогона: `preset anonym`.")
+
+    tts_key = ""
+    try:
+        tts_key = load_keys().get("tts", {}).get(cfg.get("tts", {}).get("id", "fishaudio"), "")
+    except OSError:
+        tts_key = ""
+    if not tts_key:
+        out.append("нет ключа озвучки: субтитры будут, голоса не будет. "
+                   "(Для прототипа это нормально.)")
+    return out
+
+
+def wait_first_hello(port: int, timeout: float = 30.0) -> bool:
+    """Дождаться, что мост получил `hello` от движка.
+
+    `-devready` говорит «мир загружен», но не «сборка игры содержит наш слой»:
+    игра без `-bridge` тоже загрузится и тоже напишет маркер. Единственное
+    доказательство, что мост слышит мир — выросший `frames_in` в `/metrics`.
+    """
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        stats = bridge_metrics(port).get("stats", {})
+        if int(stats.get("frames_in", 0) or 0) > 0:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def memory_note() -> str:
+    """Предупреждение про железо — один раз на машину, ненавязчиво.
+
+    На рабочей машине 2026-12-10 поставлена планка ОЗУ 8 ГБ, и начались BSOD
+    («экран смерти») и падения вкладки браузера. Если игра виснет на загрузке
+    при растущем CPU или файл настроек оказался нулями — это первое, о чём
+    стоит подумать, иначе полчаса уходит на поиск бага в коде.
+    """
+    return ("  (если странности повторяются: на этой машине есть подозрительная "
+            "планка ОЗУ — см. docs/PLAY.md, раздел «Если что-то не так»)")
+
+
 def cmd_play(args: argparse.Namespace) -> int:
     cfg = load_config()
     port = args.port or _bridge_port(cfg)
     game = cfg.get("game", {})
+
+    # 0. Окружение проверяем ДО запуска моста и игры. Человеку, которому игру
+    #    дали «на пробу», бесполезно поднимать половину системы и падать на
+    #    третьем шаге: он не поймёт, что именно не настроено. Здесь только
+    #    предупреждения — играть можно и без звука, и с заглушкой.
+    for line in play_warnings(cfg, fake=args.fake):
+        print(line)
+
+    # Порт мог остаться за процессом, который мы не сможем опознать (у него
+    # пустая командная строка). Решаем это ДО подъёма своего моста: иначе
+    # «порт занят» срабатывает уже на своём же мосте, и игра уходит на
+    # свободный порт, где никто не слушает. Живой случай 2026-12-10.
+    if not args.no_bridge and bridge_alive(port) and port_owner(port) is None:
+        port = free_port()
+        print(f"порт занят процессом, который не наш — беру свободный {port}")
 
     # 1. Мост. Ключ живёт в хранилище лаунчера и передаётся дочернему процессу
     #    через конфиг, а не через командную строку: аргументы видны всем.
@@ -448,12 +585,12 @@ def cmd_play(args: argparse.Namespace) -> int:
             return 1
         print(f"мост слушает 127.0.0.1:{port}")
 
-    # Порт может держать процесс, которого мы не хозяева: у него пустая
-    # командная строка, и отличить его от чужого нельзя. Воевать с ним
-    # бессмысленно — берём свободный порт и говорим об этом.
-    if not args.no_bridge and bridge_alive(port):
-        port = free_port()
-        print(f"порт занят процессом, который не наш — беру свободный {port}")
+    # Порт может держать процесс, которого мы не хозяева. Но проверять это
+    # надо ДО того, как мы сами подняли мост. Живой случай 2026-12-10: `play`
+    # поднял свой мост на 8770, потом увидел «порт занят», взял свободный
+    # 50968 и запустил игру туда — игра говорила в пустоту, а мост на 8770
+    # ждал движок, которого никто не привёл. Признак своего моста — pid в
+    # `proc`; если он есть, порт наш, и трогать его нельзя.
 
     if args.fresh:
         # Только теперь: мост погашен, файл отпущен. Раньше падало на
@@ -492,19 +629,40 @@ def cmd_play(args: argparse.Namespace) -> int:
     # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
     # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
     # `-save q` стартует за 9-11 секунд. Проверено на живых прогонах.
-    argv += ["-w", args.world] if args.world else ["-save", "q"]
+    #
+    # Но сейв может отсутствовать — и это не редкость: после BSOD 2026-12-10
+    # каталог `Saves/current` остался пустым, а `play` всё равно подавал
+    # `-save q`. Игра висела на загрузке (CPU рос, маркер не появлялся), и
+    # со стороны это выглядело как «мост сломался». Проверяем до запуска.
+    if args.world:
+        argv += ["-w", args.world]
+    elif quick_save_exists(exe):
+        argv += ["-save", "q"]
+    else:
+        print("! быстрого сейва нет — запускаю новую игру (-w), "
+              "а не гружу несуществующий `q`")
+        argv += ["-w", game.get("default_world", "WORLD.ZEN")]
     if args.tp:
         argv += ["-devtp", args.tp]
     print("запускаю игру:", " ".join(argv))
-    gproc = subprocess.Popen(argv, cwd=str(exe.parent))
+    # Вывод игры не наследуем. Живой случай 2026-12-10: `play` был запущен
+    # через relay, и мост ждал закрытия pipe — а pipe держала живая игра.
+    # Задача висела в `claimed` два шага подряд, хотя игра работала.
+    # Лог движка всё равно пишется в `log.txt` рядом с exe — читать надо его.
+    gproc = subprocess.Popen(argv, cwd=str(exe.parent),
+                             stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
 
     # 3. Ждём именно мир, а не таймаут: маркер пишет сам движок после загрузки.
     print(f"жду загрузку мира (маркер {ready})…")
     import time
     deadline = time.time() + args.timeout
+    loaded = False
     while time.time() < deadline:
         if ready.exists():
-            print("мир загружен — режиссёр слышит мир")
+            print("мир загружен")
+            loaded = True
             break
         if gproc.poll() is not None:
             print(f"игра закрылась с кодом {gproc.returncode}")
@@ -512,6 +670,22 @@ def cmd_play(args: argparse.Namespace) -> int:
         time.sleep(0.3)
     else:
         print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
+        if gproc.poll() is None:
+            print("  игра жива, но мир не загрузился. Первое подозрение — железо:")
+            print(memory_note())
+
+    # 4. Маркер — это про мир, а не про нас. Сборка без нашего слоя тоже
+    #    загрузится и тоже напишет `-devready`; тогда человек играет в обычную
+    #    «Готику» и не понимает, почему NPC молчат. Спрашиваем мост.
+    if loaded and not args.no_bridge:
+        if wait_first_hello(port, timeout=args.hello_timeout):
+            print("мост слышит мир — режиссёр на связи")
+        else:
+            print(f"! мост за {args.hello_timeout:g} с не получил hello: эта сборка игры "
+                  f"собрана БЕЗ нашего слоя.")
+            print("  игра работает, но NPC молчат. Нужен Gothic2Notr.exe из build-ai "
+                  "(см. docs/BUILD.md → build-ai.bat)")
+            print(memory_note())
 
     print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
     if args.detach:
@@ -564,6 +738,8 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--tp", default="", help="телепорт на вейпоинт при старте")
     pl.add_argument("--ready", default="", help="файл-маркер готовности мира")
     pl.add_argument("--timeout", type=float, default=180.0)
+    pl.add_argument("--hello-timeout", type=float, default=30.0,
+                    help="сколько ждать hello от движка (доказательство, что сборка с нашим слоем)")
     pl.add_argument("--fake", action="store_true", help="LLM-заглушка, без ключа")
     pl.add_argument("--no-bridge", action="store_true", help="игра к уже работающему мосту")
     pl.add_argument("--fresh", action="store_true",
