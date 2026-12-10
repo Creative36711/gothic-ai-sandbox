@@ -527,6 +527,30 @@ def memory_note() -> str:
             "планка ОЗУ — см. docs/PLAY.md, раздел «Если что-то не так»)")
 
 
+# Строка, которая есть только в сборке с нашим слоем: она печатается в лог
+# (`engine/integration/bridge_game.cpp`) и попадает в бинарник как литерал.
+# Это единственная дешёвая проверка «эта сборка умеет говорить с мостом» до
+# запуска игры. Пути из образца (`C:/Games/...`) ничего не доказывают: игра
+# там может быть обычной, и человек полчаса ищет, почему NPC молчат.
+BRIDGE_MARKER = b"bridge-autosay"
+
+
+def has_bridge_layer(exe: pathlib.Path) -> bool:
+    """Собран ли этот exe с нашим слоем. Проверка по литералу в бинарнике."""
+    try:
+        with exe.open("rb") as f:
+            tail = b""
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    return False
+                if BRIDGE_MARKER in tail + chunk:
+                    return True
+                tail = chunk[-32:]
+    except OSError:
+        return False
+
+
 GAME_DIR_NAMES = ("g2-g1mod-ru", "g2-g1mod", "Gothic II", "Gothic2")
 EXE_DIR_NAMES = ("OpenGothic-build2/opengothic", "OpenGothic/opengothic", "OpenGothic")
 
@@ -578,7 +602,13 @@ def cmd_setup(args: argparse.Namespace) -> int:
     раз. После `setup` человеку нужна одна команда (`play`) или один `.bat`.
     """
     cfg = load_config()
-    before = json.dumps(cfg, sort_keys=True)
+    # Пути из образца — не находка: в них игра бывает обычной, без нашего слоя.
+    # Начинаем с чистого листа и заполняем тем, что реально нашли.
+    example = _example_config().get("game", {})
+    game_cfg = cfg.setdefault("game", {})
+    for key in ("gothic2_path", "opengothic_exe", "opengothic_path"):
+        if game_cfg.get(key) and game_cfg.get(key) == example.get(key):
+            game_cfg.pop(key, None)
     cfg = guess_paths(cfg)
     if args.preset:
         cfg["preset"] = args.preset
@@ -604,6 +634,14 @@ def cmd_setup(args: argparse.Namespace) -> int:
         good = pathlib.Path(val).exists() if val else False
         ok &= good
         print(f"  {'ok  ' if good else 'НЕТ '}{key}: {val or '(не найден)'}")
+    exe = pathlib.Path(game.get("opengothic_exe", ""))
+    if exe.is_file():
+        if has_bridge_layer(exe):
+            print("  ok  наш слой в сборке есть — NPC смогут говорить")
+        else:
+            print("  !   в этой сборке НЕТ нашего слоя: игра запустится, но NPC промолчат.")
+            print("      нужен Gothic2Notr.exe из build-ai (docs/BUILD.md)")
+            ok = False
     if not ok:
         print("\nчего-то не хватает — укажи руками:")
         print("  python launcher/launcher.py setup --game \"C:/.../g2-g1mod-ru\" "
