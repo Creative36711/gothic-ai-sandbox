@@ -541,8 +541,51 @@ class QuickSaveFallback(unittest.TestCase):
                 launcher.subprocess.Popen = orig
                 launcher.CONFIG = old_cfg
             argv = seen[-1]
-            self.assertIn("-w", argv, "без сейва игра должна стартовать новой игрой")
+            # Без сейва и без `--new` не угадываем: открываем меню. Тихое `-w`
+            # (как было раньше) — это решение за человека, и на этой сборке
+            # `-w WORLD.ZEN` падал с 0xC0000005.
             self.assertNotIn("-save", argv, "нельзя просить несуществующий сейв")
+            self.assertNotIn("-w", argv, "без --new мир не выбираем за человека")
+
+    def test_play_new_flag_does_not_pass_world(self) -> None:
+        # `--new` тоже ведёт в меню, а не в `-w`. Живой прогон 2026-12-11:
+        # play.bat без сейва открыл главное меню «Ворона» — человек увидел его
+        # и не понял, что нажимать. Соблазн был подставить `-w`, но
+        # `-w WORLD.ZEN` на этой сборке падает (0xC0000005), а пункт
+        # «Новая игра» грузит мир через onStartGame(defaultWorld()) — тем
+        # самым кодом, который в игре работает.
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe), "gothic2_path": ""},
+                "bridge": {"host": "127.0.0.1", "port": free_port()},
+            }), encoding="utf-8")
+            old_cfg = launcher.CONFIG
+            launcher.CONFIG = cfg
+            seen = []
+
+            class FakeProc:
+                pid = 701
+                returncode = None
+                stdout = None
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+                def kill(self): pass
+
+            orig = launcher.subprocess.Popen
+            launcher.subprocess.Popen = lambda a, **k: (seen.append(a), FakeProc())[1]
+            try:
+                launcher.main(["play", "--no-bridge", "--detach", "--timeout", "0.1",
+                               "--new"])
+            finally:
+                launcher.subprocess.Popen = orig
+                launcher.CONFIG = old_cfg
+            self.assertNotIn("-w", seen[-1],
+                             "--new открывает меню: -w на этой сборке падает")
 
 
 class Setup(unittest.TestCase):
@@ -561,11 +604,36 @@ class Setup(unittest.TestCase):
         self.addCleanup(lambda: setattr(launcher, "CONFIG", self._old_cfg))
 
     def test_setup_writes_config_with_free_preset(self) -> None:
-        rc = launcher.main(["setup", "--preset", "anonym"])
+        # Шлюз проверяется по сети: без ответа setup уходит на запасной и это
+        # правильно. Тест про конфиг, поэтому сеть подменяем «не ответил».
+        old_probe = launcher.cmd_probe
+        launcher.cmd_probe = lambda a: 1
+        try:
+            rc = launcher.main(["setup", "--preset", "anonym"])
+        finally:
+            launcher.cmd_probe = old_probe
         cfg = launcher.load_config()
-        self.assertEqual(cfg["preset"], "anonym")
-        self.assertEqual(cfg["provider"]["id"], "ovh")
+        self.assertIn(cfg["preset"], ("anonym", "anonym_slow"),
+                      "пресет должен остаться бесплатным")
+        self.assertIn(cfg["provider"]["id"], ("ovh", "pollinations"))
         self.assertEqual(rc, 1, "без игры setup обязан сказать, что путей нет")
+
+    def test_setup_falls_back_when_first_gateway_fails(self) -> None:
+        """OVH отдаёт 429 — setup обязан попробовать запасной, а не молчать."""
+        calls = []
+
+        def probe(args):
+            calls.append(launcher.load_config().get("preset"))
+            return 0 if len(calls) == 2 else 1
+
+        old_probe = launcher.cmd_probe
+        launcher.cmd_probe = probe
+        try:
+            launcher.main(["setup", "--preset", "anonym"])
+        finally:
+            launcher.cmd_probe = old_probe
+        self.assertEqual(launcher.load_config()["preset"], "anonym_slow",
+                         "не сработал первый — должен остаться второй")
 
     def test_setup_accepts_explicit_paths(self) -> None:
         base = pathlib.Path(self.tmp.name)
@@ -629,3 +697,62 @@ class BridgeLayerCheck(unittest.TestCase):
                                     "путь из образца остался как будто найденный")
             finally:
                 launcher.CONFIG = old
+
+
+class QuickSaveLocation(unittest.TestCase):
+    """`-save q` ищет сейв как ресурс, а не как файл рядом с exe.
+
+    Живой случай 2026-12-11: `play` проверил `exe_parent/save_slot_0.sav`,
+    нашёл там 7.9 МБ копию и решил, что сейв есть. Движок искал в
+    `Saves/current`, не нашёл и открыл главное меню. Со стороны — «игра не
+    запустилась».
+    """
+
+    def test_save_next_to_resources_is_found(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            base = pathlib.Path(d)
+            exe = base / "opengothic" / "Gothic2Notr.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"MZ")
+            game = base / "g2"
+            (game / "Saves" / "current").mkdir(parents=True)
+            (game / "Saves" / "current" / "save_slot_0.sav").write_bytes(b"PK")
+            self.assertTrue(launcher.quick_save_exists(exe, str(game)))
+
+    def test_no_save_anywhere(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            self.assertFalse(launcher.quick_save_exists(exe, d))
+
+
+class DryRun(unittest.TestCase):
+    """`--dry-run` показывает решение лаунчера, но не открывает игру.
+
+    Живой вопрос 2026-12-11: «открылось меню „Ворона“, что нажимать?»
+    Ответить по описанию можно, но дешевле показать, что именно лаунчер
+    собирался запустить и где он искал сейв — без второго окна игры.
+    """
+
+    def test_dry_run_does_not_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe), "gothic2_path": ""},
+                "bridge": {"host": "127.0.0.1", "port": free_port()},
+            }), encoding="utf-8")
+            old_cfg = launcher.CONFIG
+            launcher.CONFIG = cfg
+            launched = []
+            orig = launcher.subprocess.Popen
+            launcher.subprocess.Popen = lambda a, **k: launched.append(a)
+            try:
+                rc = launcher.main(["play", "--no-bridge", "--dry-run"])
+            finally:
+                launcher.subprocess.Popen = orig
+                launcher.CONFIG = old_cfg
+            self.assertEqual(rc, 0)
+            self.assertEqual(launched, [], "dry-run не должен ничего запускать")
