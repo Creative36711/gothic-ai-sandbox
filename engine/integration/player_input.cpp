@@ -87,7 +87,7 @@ void PaintPanel::resizeEvent(Tempest::SizeEvent& e) {
   if(inner==nullptr)
     return;
   const int m   = std::max(h()/8, 6);
-  const int top = int(makeFont(float(h())/8.f).pixelSize()) + m;
+  const int top = int(makeFont(float(h())/9.f).pixelSize()) + m;
   inner->setGeometry(m, top, std::max(w()-2*m, 10), std::max(h()-top-m, 16));
   }
 
@@ -103,16 +103,26 @@ void PaintPanel::paintEvent(Tempest::PaintEvent& e) {
   p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.82f)));
   p.drawRect(0, 0, w(), h());
 
-  // Рамка: тёплый охристый цвет в духе интерфейса Готики. Внутри — прозрачно.
+  // Рамка. Именно линии, а не `drawRect` с прозрачной кистью: заливка
+  // прозрачным не рисует ничего, и рамки не было видно вообще.
   p.setPen(Tempest::Pen(Tempest::Color(0.85f, 0.72f, 0.40f, 0.95f), Tempest::Painter::Alpha, 2.f));
-  p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.f)));
-  p.drawRect(1, 1, w()-2, h()-2);
+  p.setBrush(Tempest::Brush(Tempest::Color(0.85f, 0.72f, 0.40f, 0.95f)));
+  const int b = 2;
+  p.drawRect(0, 0, w(), b);
+  p.drawRect(0, h()-b, w(), b);
+  p.drawRect(0, 0, b, h());
+  p.drawRect(w()-b, 0, b, h());
+
+  // Строка для печати: светлая линия-подложка внизу панели. Без неё пустое
+  // поле не отличить от дыры в кадре — игрок не понимает, что тут печатают.
+  const int m = std::max(h()/8, 6);
+  p.setBrush(Tempest::Brush(Tempest::Color(0.55f, 0.47f, 0.30f, 0.9f)));
+  p.drawRect(m, h()-m, std::max(w()-2*m, 8), 2);
 
   // Подсказка сверху — крупнее поля, чтобы её было видно сразу.
-  const Tempest::Font f = makeFont(float(h())/8.f);
+  const Tempest::Font f = makeFont(float(h())/9.f);
   p.setFont(f);
   p.setBrush(Tempest::Brush(Tempest::Color(1.f, 0.92f, 0.72f, 1.f)));
-  const int m = std::max(h()/8, 6);
   p.drawText(m, int(f.pixelSize()) + m/2, std::string_view(hint));
   }
 
