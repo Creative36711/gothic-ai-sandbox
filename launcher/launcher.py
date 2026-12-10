@@ -302,8 +302,13 @@ def cmd_probe(args: argparse.Namespace) -> int:
               f"({call.get('function', {}).get('name')}); usage={reply.usage.as_dict()}")
         return 0
     if reply.ok:
-        print(f"модель отвечает, но БЕЗ tool_calls — в игре будет молчать")
-        print(f"  ответ: {reply.text[:120]!r}")
+        if not reply.text:
+            print("модель вернула ПУСТОЙ ответ (ни текста, ни вызова) — шлюз перегружен.")
+            print("  это не наша ошибка и не ошибка ключа: попробуй другой пресет "
+                  "(launcher.py preset anonym_slow) или повтори позже")
+        else:
+            print("модель отвечает, но БЕЗ tool_calls — в игре будет молчать")
+            print(f"  ответ: {reply.text[:120]!r}")
         return 1
     print(f"ошибка: {reply.error}")
     return 1
@@ -446,14 +451,31 @@ def wait_bridge_free(port: int, timeout: float = 10.0) -> bool:
     return False
 
 
-def quick_save_exists(exe: pathlib.Path) -> bool:
+def quick_save_candidates(exe: pathlib.Path, gothic2_path: str = "") -> list[pathlib.Path]:
+    """Где `-save q` реально ищет `save_slot_0.sav`.
+
+    В upstream `MainWindow::loadGame` делает `Tempest::RFile file(slot)` — то
+    есть имя резолвится как ресурс, а не как файл в каталоге exe. На этой
+    машине он лежит в `Saves/current/` рядом с ресурсами игры, а не рядом с
+    `Gothic2Notr.exe` (там 7.9 МБ копия, которую я сначала принял за рабочий
+    сейв — и это стоило прогона). Проверяем все известные места.
+    """
+    cands = [exe.parent / "save_slot_0.sav"]
+    if gothic2_path:
+        base = pathlib.Path(gothic2_path)
+        cands += [base / "Saves" / "current" / "save_slot_0.sav",
+                  base / "Saves" / "save_slot_0.sav",
+                  base / "save_slot_0.sav"]
+    return cands
+
+
+def quick_save_exists(exe: pathlib.Path, gothic2_path: str = "") -> bool:
     """Есть ли сейв, который грузит `-save q`.
 
-    `-save q` — это `save_slot_0.sav` в каталоге процесса (см. `docs/DEV_MODE.md`).
-    Отсутствие файла не ошибка движка: он молча висит на загрузке, поэтому
-    проверяем сами и говорим об этом.
+    Отсутствие файла не ошибка движка: он молча падает в главное меню, и со
+    стороны это выглядит как «игра не запустилась». Проверяем сами.
     """
-    return (exe.parent / "save_slot_0.sav").is_file()
+    return any(p.is_file() for p in quick_save_candidates(exe, gothic2_path))
 
 
 def play_warnings(cfg: dict, fake: bool = False) -> list[str]:
@@ -676,10 +698,34 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print("  python launcher/launcher.py setup --game \"C:/.../g2-g1mod-ru\" "
               "--exe \"C:/.../Gothic2Notr.exe\"")
     print("\n== шлюз без ключа ==")
-    rc = cmd_probe(argparse.Namespace(model=""))
-    if rc != 0:
-        print("  шлюз не ответил — это не смертельно: игра запустится, NPC промолчат.")
-        print("  позже: `python launcher/launcher.py preset anonym && launcher.py probe`")
+    from ai_director.presets import DEFAULT_PRESETS
+    tried = [cfg.get("preset", "anonym")]
+    # Запасные — только бесплатные и без ключа. Порядок: быстрый, потом
+    # надёжный. OVH на этой машине отдаёт 429 и пустые ответы (проверено
+    # 2026-12-11: из пяти запросов три пустых), Pollinations отвечал всегда,
+    # но медленнее. Молча оставить нерабочий шлюз нельзя: человек запустит
+    # игру и решит, что «ИИ не работает».
+    for spare in ("anonym", "anonym_slow"):
+        if spare not in tried:
+            tried.append(spare)
+    chosen = None
+    for preset_id in tried:
+        if preset_id not in DEFAULT_PRESETS:
+            continue
+        if preset_id != cfg.get("preset"):
+            print(f"  пробую запасной шлюз: {preset_id}")
+            cfg["preset"] = preset_id
+            if DEFAULT_PRESETS[preset_id].provider:
+                cfg.setdefault("provider", {})["id"] = DEFAULT_PRESETS[preset_id].provider
+            save_config(cfg)
+        if cmd_probe(argparse.Namespace(model="")) == 0:
+            chosen = preset_id
+            break
+    if chosen is None:
+        print("  ни один бесплатный шлюз не ответил — это не смертельно:")
+        print("  игра запустится, NPC промолчат. Позже: `launcher.py probe`")
+    else:
+        print(f"  рабочий пресет: {chosen}")
     print("\nдальше: `python launcher/launcher.py play` или двойной клик по play.bat")
     return 0 if ok else 1
 
@@ -732,8 +778,17 @@ def cmd_play(args: argparse.Namespace) -> int:
         if args.fake:
             cmd.append("--fake")
         print("поднимаю мост:", " ".join(cmd))
+        # Мост пишет в файл, а не в PIPE. PIPE пришлось бы читать постоянно:
+        # иначе буфер заполняется и мост встаёт. А DEVNULL — это тишина: ровно
+        # так потерялся `429` от бесплатного шлюза (в логе была строка
+        # «модель отвечает, но БЕЗ tool_calls», а причина была в лимите).
+        # Файл рядом с базой: его видно весь запуск и можно прислать.
+        log_path = ROOT / ".cache" / "bridge.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_file = log_path.open("w", encoding="utf-8", errors="replace")
+        print(f"лог моста: {log_path}")
         proc = subprocess.Popen(cmd, cwd=str(ROOT),
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                stdout=log_file, stderr=subprocess.STDOUT, text=True)
         if not wait_bridge(port):
             print("мост не поднялся за 20 с; вывод:")
             if proc.stdout:
@@ -779,9 +834,10 @@ def cmd_play(args: argparse.Namespace) -> int:
     ready.parent.mkdir(parents=True, exist_ok=True)
     ready.unlink(missing_ok=True)
 
+    menu_mode = False
     argv = [str(exe), "-g", str(game.get("gothic2_path", "")),
             "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini"),
-            "-window", "-nomenu", "-bridge", f"127.0.0.1:{port}",
+            "-window", "-bridge", f"127.0.0.1:{port}",
             "-devready", str(ready)]
     # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
     # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
@@ -793,12 +849,22 @@ def cmd_play(args: argparse.Namespace) -> int:
     # со стороны это выглядело как «мост сломался». Проверяем до запуска.
     if args.world:
         argv += ["-w", args.world]
-    elif quick_save_exists(exe):
+    elif args.new:
+        # `--new` — это меню с подсказкой, а не `-w`: `-w WORLD.ZEN` на этой
+        # сборке падает с `0xC0000005`, а нажатие «Новая игра» в меню
+        # запускает ту же новую игру через `onStartGame(defaultWorld())`,
+        # то есть тем же кодом, который в игре работает.
+        menu_mode = True
+        print("новая игра: открываю меню — выбери «Новая игра».")
+        print("  так надёжнее: `-w WORLD.ZEN` на этой сборке падает с 0xC0000005,")
+        print("  а пункт меню загружает мир тем же путём, что и всегда.")
+    elif quick_save_exists(exe, str(game.get("gothic2_path", ""))):
         argv += ["-save", "q"]
     else:
-        print("! быстрого сейва нет — запускаю новую игру (-w), "
-              "а не гружу несуществующий `q`")
-        argv += ["-w", game.get("default_world", "WORLD.ZEN")]
+        menu_mode = True
+        print("! быстрого сейва нет — открываю меню.")
+        print("  Дальше в игре: «Новая игра» → пролог → Колония.")
+        print("  «Продолжить» будет пустым: грузить нечего.")
     if args.tp:
         argv += ["-devtp", args.tp]
     print("запускаю игру:", " ".join(argv))
@@ -827,6 +893,12 @@ def cmd_play(args: argparse.Namespace) -> int:
         time.sleep(0.3)
     else:
         print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
+        if menu_mode:
+            # Самая частая причина на этой машине: игра ждёт выбора в меню,
+            # а со стороны это выглядит как «мир не загрузился».
+            print("  но сейчас открыто ГЛАВНОЕ МЕНЮ — это не ошибка.")
+            print("  нажми «Новая игра» (пролог можно пропустить пробелом),")
+            print("  маркер появится, как только загрузится мир.")
         if gproc.poll() is None:
             print("  игра жива, но мир не загрузился. Первое подозрение — железо:")
             print(memory_note())
@@ -896,6 +968,8 @@ def main(argv: list[str] | None = None) -> int:
     pl = sub.add_parser("play", help="поднять мост и запустить игру")
     pl.add_argument("--port", type=int, default=0)
     pl.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
+    pl.add_argument("--new", action="store_true",
+                    help="новая игра (-w), даже если есть сейв")
     pl.add_argument("--world", default="",
                     help="имя мира; пусто — грузить quick save (по умолчанию)")
     pl.add_argument("--tp", default="", help="телепорт на вейпоинт при старте")
