@@ -515,6 +515,18 @@ def wait_first_hello(port: int, timeout: float = 30.0) -> bool:
     return False
 
 
+def memory_note() -> str:
+    """Предупреждение про железо — один раз на машину, ненавязчиво.
+
+    На рабочей машине 2026-12-10 поставлена планка ОЗУ 8 ГБ, и начались BSOD
+    («экран смерти») и падения вкладки браузера. Если игра виснет на загрузке
+    при растущем CPU или файл настроек оказался нулями — это первое, о чём
+    стоит подумать, иначе полчаса уходит на поиск бага в коде.
+    """
+    return ("  (если странности повторяются: на этой машине есть подозрительная "
+            "планка ОЗУ — см. docs/PLAY.md, раздел «Если что-то не так»)")
+
+
 def cmd_play(args: argparse.Namespace) -> int:
     cfg = load_config()
     port = args.port or _bridge_port(cfg)
@@ -658,6 +670,9 @@ def cmd_play(args: argparse.Namespace) -> int:
         time.sleep(0.3)
     else:
         print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
+        if gproc.poll() is None:
+            print("  игра жива, но мир не загрузился. Первое подозрение — железо:")
+            print(memory_note())
 
     # 4. Маркер — это про мир, а не про нас. Сборка без нашего слоя тоже
     #    загрузится и тоже напишет `-devready`; тогда человек играет в обычную
@@ -670,6 +685,7 @@ def cmd_play(args: argparse.Namespace) -> int:
                   f"собрана БЕЗ нашего слоя.")
             print("  игра работает, но NPC молчат. Нужен Gothic2Notr.exe из build-ai "
                   "(см. docs/BUILD.md → build-ai.bat)")
+            print(memory_note())
 
     print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
     if args.detach:
