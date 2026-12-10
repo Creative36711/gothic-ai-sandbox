@@ -603,7 +603,14 @@ def cmd_play(args: argparse.Namespace) -> int:
     if args.tp:
         argv += ["-devtp", args.tp]
     print("запускаю игру:", " ".join(argv))
-    gproc = subprocess.Popen(argv, cwd=str(exe.parent))
+    # Вывод игры не наследуем. Живой случай 2026-12-10: `play` был запущен
+    # через relay, и мост ждал закрытия pipe — а pipe держала живая игра.
+    # Задача висела в `claimed` два шага подряд, хотя игра работала.
+    # Лог движка всё равно пишется в `log.txt` рядом с exe — читать надо его.
+    gproc = subprocess.Popen(argv, cwd=str(exe.parent),
+                             stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
 
     # 3. Ждём именно мир, а не таймаут: маркер пишет сам движок после загрузки.
     print(f"жду загрузку мира (маркер {ready})…")

@@ -302,7 +302,14 @@ class Detach(unittest.TestCase):
                 def terminate(self): pass
                 def kill(self): pass
 
-            launcher.subprocess.Popen = lambda *a, **k: (started.append(a) or FakeProc())
+            kwargs = []
+
+            def fake_popen(*a, **k):
+                started.append(a)
+                kwargs.append(k)
+                return FakeProc()
+
+            launcher.subprocess.Popen = fake_popen
             try:
                 rc = launcher.main(["play", "--no-bridge", "--detach", "--timeout", "1"])
             finally:
@@ -310,6 +317,9 @@ class Detach(unittest.TestCase):
                 launcher.CONFIG = old
             self.assertEqual(rc, 0)
             self.assertTrue(started, "игра должна быть запущена")
+            self.assertTrue(kwargs and kwargs[0].get("stdout") is launcher.subprocess.DEVNULL,
+                            "игра не должна наследовать pipe: relay-задача висела "
+                            "в claimed, пока игра держала вывод")
 
 
 class PlayWarnings(unittest.TestCase):
