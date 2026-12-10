@@ -724,3 +724,35 @@ class QuickSaveLocation(unittest.TestCase):
             exe = pathlib.Path(d) / "Gothic2Notr.exe"
             exe.write_bytes(b"MZ")
             self.assertFalse(launcher.quick_save_exists(exe, d))
+
+
+class DryRun(unittest.TestCase):
+    """`--dry-run` показывает решение лаунчера, но не открывает игру.
+
+    Живой вопрос 2026-12-11: «открылось меню „Ворона“, что нажимать?»
+    Ответить по описанию можно, но дешевле показать, что именно лаунчер
+    собирался запустить и где он искал сейв — без второго окна игры.
+    """
+
+    def test_dry_run_does_not_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe), "gothic2_path": ""},
+                "bridge": {"host": "127.0.0.1", "port": free_port()},
+            }), encoding="utf-8")
+            old_cfg = launcher.CONFIG
+            launcher.CONFIG = cfg
+            launched = []
+            orig = launcher.subprocess.Popen
+            launcher.subprocess.Popen = lambda a, **k: launched.append(a)
+            try:
+                rc = launcher.main(["play", "--no-bridge", "--dry-run"])
+            finally:
+                launcher.subprocess.Popen = orig
+                launcher.CONFIG = old_cfg
+            self.assertEqual(rc, 0)
+            self.assertEqual(launched, [], "dry-run не должен ничего запускать")

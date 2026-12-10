@@ -867,6 +867,18 @@ def cmd_play(args: argparse.Namespace) -> int:
         print("  «Продолжить» будет пустым: грузить нечего.")
     if args.tp:
         argv += ["-devtp", args.tp]
+    if args.dry_run:
+        # Проверка на живом ПК без второго окна игры: что именно мы запустим
+        # и где искали сейв. Нужно, когда человек спрашивает «а что нажать» —
+        # гадать по его описанию дороже, чем показать решения лаунчера.
+        print("--dry-run: игру не запускаю. Что было бы запущено:")
+        print("  " + " ".join(argv))
+        if menu_mode:
+            print("  режим: меню (сейв не найден или --new)")
+        for cand in quick_save_candidates(exe, str(game.get("gothic2_path", ""))):
+            print(f"  сейв {'ЕСТЬ' if cand.is_file() else 'нет '} {cand}")
+        stop_bridge()
+        return 0
     print("запускаю игру:", " ".join(argv))
     # Вывод игры не наследуем. Живой случай 2026-12-10: `play` был запущен
     # через relay, и мост ждал закрытия pipe — а pipe держала живая игра.
@@ -968,10 +980,12 @@ def main(argv: list[str] | None = None) -> int:
     pl = sub.add_parser("play", help="поднять мост и запустить игру")
     pl.add_argument("--port", type=int, default=0)
     pl.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
+    pl.add_argument("--dry-run", action="store_true",
+                    help="показать команду запуска и не открывать игру")
     pl.add_argument("--new", action="store_true",
-                    help="новая игра (-w), даже если есть сейв")
+                    help="новая игра: открыть меню (даже если есть сейв)")
     pl.add_argument("--world", default="",
-                    help="имя мира; пусто — грузить quick save (по умолчанию)")
+                    help="конкретный мир через -w (на этой сборке -w падает; только для опытов)")
     pl.add_argument("--tp", default="", help="телепорт на вейпоинт при старте")
     pl.add_argument("--ready", default="", help="файл-маркер готовности мира")
     pl.add_argument("--timeout", type=float, default=180.0)
