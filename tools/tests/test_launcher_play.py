@@ -503,12 +503,26 @@ class QuickSaveFallback(unittest.TestCase):
             exe.write_bytes(b"MZ")
             self.assertFalse(launcher.quick_save_exists(exe))
 
-    def test_quick_save_present(self) -> None:
+    def test_quick_save_next_to_exe_is_not_a_save(self) -> None:
+        # Живой прогон 2026-12-11: рядом с Gothic2Notr.exe лежала копия
+        # save_slot_0.sav (7.9 МБ), движок её не загрузил и открыл меню.
+        # Значит, копия рядом с exe — не сейв, и `-save q` подавать нельзя.
         with tempfile.TemporaryDirectory() as d:
             exe = pathlib.Path(d) / "Gothic2Notr.exe"
             exe.write_bytes(b"MZ")
             (pathlib.Path(d) / "save_slot_0.sav").write_bytes(b"SAV")
-            self.assertTrue(launcher.quick_save_exists(exe))
+            self.assertFalse(launcher.quick_save_exists(exe, d),
+                             "копию рядом с exe движок не грузит")
+
+    def test_quick_save_in_saves_dir_is_a_save(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / "opengothic" / "Gothic2Notr.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"MZ")
+            game = pathlib.Path(d) / "g2"
+            (game / "Saves" / "current").mkdir(parents=True)
+            (game / "Saves" / "current" / "save_slot_0.sav").write_bytes(b"PK")
+            self.assertTrue(launcher.quick_save_exists(exe, str(game)))
 
     def test_play_without_save_starts_new_game(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
