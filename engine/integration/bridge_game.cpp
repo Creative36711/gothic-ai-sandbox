@@ -720,9 +720,13 @@ void bridgeOnTick() {
     return;
     }
 
+  // Ввод обслуживается ПЕРВЫМ и до всех `return` ниже: иначе он запускается
+  // только в кадрах, где случается снимок (раз в 500 мс), и Enter игрока
+  // ждёт полсекунды, а автотест и вовсе не успевает.
+  pollInput();
+
   if(!s.ws.connected()) {
     tryConnect(now);
-    pollInput();
     if(!s.ws.connected())
       return;
     }
@@ -784,8 +788,6 @@ void bridgeOnTick() {
   // Дальше мир говорит сам: фокус на NPC и начало диалога. Без этого игра
   // оставалась «одной репликой при загрузке».
   emitWorldEvents(now);
-
-  pollInput();
 
   // Озвучка, отложенная из потока сокета.
   if(!s.voicePath.empty()) {
