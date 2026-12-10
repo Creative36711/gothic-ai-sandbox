@@ -14,7 +14,15 @@ engine/integration/bridge_game.h      -> common/ai/bridge_game.h
 engine/integration/bridge_game.cpp    -> common/ai/bridge_game.cpp
 engine/integration/player_input.h     -> common/ai/player_input.h
 engine/integration/player_input.cpp   -> common/ai/player_input.cpp
+engine/integration/game_shot.h        -> common/ai/game_shot.h
+engine/integration/game_shot.cpp      -> common/ai/game_shot.cpp
 ```
+
+`game_shot.*` — съёмка кадра окна для проверки «что видит человек»
+(`-bridge-shot <файл.png>`). Почему такой путь: `PrintWindow` на Vulkan-окне
+отдаёт белый прямоугольник, `CopyFromScreen` ловит верхнее окно (у агента —
+консоль). Работает через `BitBlt` на GDI-совместимом бэкенде, поэтому кадр
+снимают после запуска с `-dx12`.
 
 `player_input.*` — поле ввода реплики игрока (шаг ③, см. `docs/PLAYER_INPUT.md`).
 Список для копирования продублирован в `tools/dev/update-upstream.ps1`; новый

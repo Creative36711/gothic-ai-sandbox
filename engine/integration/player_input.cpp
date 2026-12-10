@@ -258,25 +258,20 @@ void PlayerInput::cancel() {
   finished = true;
   }
 
-bool PlayerInput::pump() {
+bool PlayerInput::step() {
   if(!opened)
-    return true;
-  // `Application::isRunning()` здесь не годится: в этом билде он возвращает
-  // false во время загрузки, и цикл выходил бы сразу — поле закрывалось, не
-  // дождавшись ни игрока, ни автотеста. Крутим ровно до результата или до
-  // аварийного таймаута.
-  while(!finished) {
-    Tempest::Application::processEvents();
-    const auto now = wallMs();
-    if(autoAtMs!=0 && now>=autoAtMs) {
-      autoAtMs = 0;
-      submit(autoText);
-      }
-    if(!finished && now-openedAtMs>kAutoCancelMs) {
-      Tempest::Log::i("[bridge] поле ввода открыто слишком долго — отменяю");
-      cancel();
-      }
+    return false;
+  const auto now = wallMs();
+  if(autoAtMs!=0 && now>=autoAtMs) {
+    autoAtMs = 0;
+    submit(autoText);
     }
+  if(!finished && now-openedAtMs>kAutoCancelMs) {
+    Tempest::Log::i("[bridge] поле ввода открыто слишком долго — отменяю");
+    cancel();
+    }
+  if(!finished)
+    return false;
   close();
   return true;
   }
