@@ -1,13 +1,20 @@
 #include "player_input.h"
 
+#include <algorithm>
 #include <chrono>
 #include <string_view>
 
 #include <Tempest/Application>
+#include <Tempest/Brush>
+#include <Tempest/Color>
+#include <Tempest/Font>
 #include <Tempest/LineEdit>
 #include <Tempest/Log>
+#include <Tempest/Painter>
+#include <Tempest/Pen>
 #include <Tempest/SystemApi>
 #include <Tempest/TextModel>
+#include <Tempest/Widget>
 
 namespace GothicAi {
 namespace {
@@ -22,6 +29,15 @@ int64_t wallMs() {
 // минуты реплика отменяется сама, и мир продолжается без неё.
 constexpr int64_t kAutoCancelMs = 180000;
 
+// Шрифт поля. `Application::font()` в OpenGothic пустой (его никто не задаёт),
+// поэтому `LineEdit` рисовал бы текст размером ноль, то есть не рисовал бы
+// вообще. Берём встроенный Roboto — в нём есть кириллица — и укрупняем.
+Tempest::Font makeFont(float px) {
+  Tempest::Font f = Tempest::Application::defaultFont();
+  f.setPixelSize(std::max(px, 12.f));
+  return f;
+}
+
 // Строка ввода. Клавиатуру забирает оверлей, а поле только принимает текст —
 // так же устроен ConsoleWidget, и это единственный путь, проверенный в бою.
 class InputLine : public Tempest::LineEdit {
@@ -32,11 +48,70 @@ class InputLine : public Tempest::LineEdit {
 
     void onSubmitted() { owner.submitModel(this->text()); }
 
+    // Публичная обёртка над protected `keyDownEvent` базы: оверлей получает
+    // клавишу первым и передаёт её сюда, минуя фокус.
+    void forward(Tempest::KeyEvent& e) {
+      Tempest::LineEdit::keyDownEvent(e);
+      e.accept();
+      }
+
   private:
     PlayerInput& owner;
   };
 
 } // namespace
+
+// --------------------------------------------------------------- PaintPanel
+
+PaintPanel::PaintPanel(std::string hint) : hint(std::move(hint)) {
+  }
+
+PaintPanel::~PaintPanel() = default;
+
+void PaintPanel::setInner(Tempest::Widget* w) {
+  inner = w;
+  if(inner!=nullptr)
+    addWidget(inner);
+  }
+
+void PaintPanel::setHint(std::string_view h) {
+  hint.assign(h);
+  update();
+  }
+
+void PaintPanel::resizeEvent(Tempest::SizeEvent& e) {
+  Tempest::Widget::resizeEvent(e);
+  // Поле растягиваем на всю панель минус отступы. Ручная раскладка вместо
+  // LinearLayout: линейный слой раздаёт место по sizeHint, а нам нужно ровно
+  // «вся ширина минус поля».
+  if(inner==nullptr)
+    return;
+  const int m   = std::max(h()/8, 6);
+  const int top = int(makeFont(float(h())/8.f).pixelSize()) + m;
+  inner->setGeometry(m, top, std::max(w()-2*m, 10), std::max(h()-top-m, 16));
+  }
+
+void PaintPanel::paintEvent(Tempest::PaintEvent& e) {
+  Tempest::Painter p(e);
+
+  // Подложка: почти чёрная, чтобы текст читался на любом кадре игры.
+  p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.82f)));
+  p.drawRect(0, 0, w(), h());
+
+  // Рамка: тёплый охристый цвет в духе интерфейса Готики. Внутри — прозрачно.
+  p.setPen(Tempest::Pen(Tempest::Color(0.85f, 0.72f, 0.40f, 0.95f), Tempest::Painter::Alpha, 2.f));
+  p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.f)));
+  p.drawRect(1, 1, w()-2, h()-2);
+
+  // Подсказка сверху — крупнее поля, чтобы её было видно сразу.
+  const Tempest::Font f = makeFont(float(h())/8.f);
+  p.setFont(f);
+  p.setBrush(Tempest::Brush(Tempest::Color(1.f, 0.92f, 0.72f, 1.f)));
+  const int m = std::max(h()/8, 6);
+  p.drawText(m, int(f.pixelSize()) + m/2, std::string_view(hint));
+  }
+
+// --------------------------------------------------------- PlayerInputOverlay
 
 PlayerInputOverlay::PlayerInputOverlay(PlayerInput& owner) : owner(owner) {
   }
@@ -48,17 +123,31 @@ void PlayerInputOverlay::mouseMoveEvent(Tempest::MouseEvent& e)  { e.accept(); }
 void PlayerInputOverlay::mouseWheelEvent(Tempest::MouseEvent& e) { e.accept(); }
 
 void PlayerInputOverlay::keyDownEvent(Tempest::KeyEvent& e) {
-  // Esc — отказ от реплики. Всё остальное обязано дойти до поля ввода: если
-  // оверлей съест клавиши сам, игрок не наберёт ни буквы.
+  // Клавиатурный диспетчер Tempest НЕ пропускает невидимые оверлеи (в отличие
+  // от мышиного). Пока поле закрыто, оверлей обязан молчать — иначе он
+  // навсегда съест управление игры.
+  if(!owner.isOpen()) {
+    e.ignore();
+    return;
+    }
+  // Esc — отказ от реплики. Всё остальное уходит в поле ввода и считается
+  // обработанным: иначе событие провалится в окно игры.
   if(e.key==Tempest::Event::K_ESCAPE) {
     owner.cancel();
     e.accept();
     return;
     }
-  e.ignore();
+  owner.forwardKey(e);
+  e.accept();
   }
 
-void PlayerInputOverlay::keyRepeatEvent(Tempest::KeyEvent& e) { e.ignore(); }
+void PlayerInputOverlay::keyRepeatEvent(Tempest::KeyEvent& e) {
+  if(!owner.isOpen()) {
+    e.ignore();
+    return;
+    }
+  owner.forwardKey(e);
+  }
 void PlayerInputOverlay::keyUpEvent(Tempest::KeyEvent& e)     { e.ignore(); }
 
 void PlayerInputOverlay::closeEvent(Tempest::CloseEvent& e) {
@@ -66,30 +155,93 @@ void PlayerInputOverlay::closeEvent(Tempest::CloseEvent& e) {
   e.ignore();
   }
 
+void PlayerInputOverlay::resizeEvent(Tempest::SizeEvent& e) {
+  Tempest::UiOverlay::resizeEvent(e);
+  owner.layoutPanel();
+  }
+
+// -------------------------------------------------------------- PlayerInput
+
+PlayerInput::~PlayerInput() {
+  release();
+  }
+
 void PlayerInput::ensureBuilt() {
   if(overlay!=nullptr)
     return;
   overlay = new PlayerInputOverlay(*this);
-  overlay->setLayout(Tempest::Orientation::Vertical);
+  panel   = new PaintPanel(promptText);
+  overlay->addWidget(panel);
+
   line = new InputLine(*this);
-  overlay->addWidget(line);
+  panel->setInner(line);
+
   Tempest::SystemApi::addOverlay(overlay);
+  layoutPanel();
+  }
+
+void PlayerInput::layoutPanel() {
+  if(overlay==nullptr || panel==nullptr)
+    return;
+  const int W = overlay->w();
+  const int H = overlay->h();
+  if(W<=0 || H<=0)
+    return;
+  // Панель внизу кадра, во всю ширину минус поля. Высота от высоты кадра,
+  // чтобы поле было одинаково заметным и на 720p, и на 4K.
+  const int m  = std::max(H/40, 8);
+  const int ph = std::max(H/6, 110);
+  panel->setGeometry(m, H-ph-m, std::max(W-2*m, 10), ph);
+
+  // Шрифт считаем здесь, а не в `open`: до первого кадра у панели нет высоты,
+  // и размер получился бы минимальным.
+  if(line!=nullptr && panel->h()>0) {
+    line->setFont(makeFont(float(panel->h())/3.5f));
+    line->setTextColor(Tempest::Color(1.f, 0.97f, 0.88f, 1.f));
+    }
   }
 
 bool PlayerInput::open(std::string_view prompt) {
   if(opened)
     return false;
+  promptText.assign(prompt);
   ensureBuilt();
+
   opened   = true;
   finished = false;
   lastText.clear();
-  promptText.assign(prompt);
+
+  panel->setHint(promptText);
+  panel->setVisible(true);
+
+  // Шрифт считаем от высоты панели: у неё уже есть геометрия к этому моменту.
+  if(line!=nullptr) {
+    line->setText(std::string_view());
+    line->setFocus(true);
+    }
+
   overlay->setVisible(true);
+  layoutPanel();
+  overlay->update();
+
   openedAtMs = wallMs();
-  if(!autoText.empty())
-    autoAtMs = openedAtMs + autoDelayMs;
-  finished = false;
+  autoAtMs   = autoText.empty() ? 0 : openedAtMs + autoDelayMs;
   return true;
+  }
+
+void PlayerInput::setAutoSubmit(std::string_view text, int ms) {
+  autoText    = text;
+  autoDelayMs = ms;
+  // Срок считается от открытия поля. Если поле ещё не открыто — от момента,
+  // когда его откроют: `open` выставит `autoAtMs` сам.
+  autoAtMs = opened ? openedAtMs + autoDelayMs : 0;
+  }
+
+void PlayerInput::forwardKey(Tempest::KeyEvent& e) {
+  auto* inp = dynamic_cast<InputLine*>(line);
+  if(inp!=nullptr)
+    inp->forward(e); else
+    e.accept();
   }
 
 void PlayerInput::submitModel(const Tempest::TextModel& m) {
@@ -106,18 +258,9 @@ void PlayerInput::cancel() {
   finished = true;
   }
 
-void PlayerInput::setAutoSubmit(std::string_view text, int ms) {
-  autoText   = text;
-  autoDelayMs = ms;
-  // Срок считается от открытия поля. Если поле ещё не открыто — от момента,
-  // когда его откроют: `open` выставит `autoAtMs` сам.
-  autoAtMs = opened ? openedAtMs + autoDelayMs : 0;
-  }
-
 bool PlayerInput::pump() {
   if(!opened)
     return true;
-  // Мир стоит, пока игрок печатает: это не блокировка, а пауза по замыслу.
   // `Application::isRunning()` здесь не годится: в этом билде он возвращает
   // false во время загрузки, и цикл выходил бы сразу — поле закрывалось, не
   // дождавшись ни игрока, ни автотеста. Крутим ровно до результата или до
@@ -158,12 +301,18 @@ void PlayerInput::destroy() {
   // списка движка, и только затем delete. Если удалить раньше, диспетчер
   // продолжит рисовать по висячему указателю — падение в следующем кадре.
   overlay->setVisible(false);
-  if(line!=nullptr) {
-    overlay->takeWidget(line);
-    delete line;
-    line = nullptr;
+  if(panel!=nullptr) {
+    if(line!=nullptr) {
+      panel->takeWidget(line);
+      delete line;
+      line = nullptr;
+      }
+    overlay->takeWidget(panel);
+    delete panel;
+    panel = nullptr;
     }
-  Tempest::SystemApi::takeOverlay(overlay);
+  // `UiOverlay::~UiOverlay` сам зовёт `takeOverlay`, поэтому двойного снятия
+  // с диспетчера нет; `Widget::~Widget` сам снимет оставшихся детей.
   delete overlay;
   overlay = nullptr;
   }
