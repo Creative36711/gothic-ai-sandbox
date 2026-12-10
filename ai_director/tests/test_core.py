@@ -785,6 +785,76 @@ class TestBridge(unittest.TestCase):
         self.assertEqual(len(choice["options"]), 2)
 
 
+class TestPlayerSaysItself(unittest.TestCase):
+    def setUp(self):
+        self.store = fresh_store()
+        self.mem = Memory(self.store, HashingEmbedder(dim=64))
+        self.llm = ScriptedLlm()
+        self.out: list[dict] = []
+        self.tts = TtsEngine(cache_dir=pathlib.Path(tempfile.mkdtemp()))
+        self.director = Director(self.store, self.mem, self.llm)
+        self.bridge = Bridge(self.store, self.director, self.tts, self.mem, self.out.append)
+        self.validator = Validator(store=self.store)
+
+    """Шаг ③: игрок говорит своими словами, а не выбирает из вариантов.
+
+    Контракт между движком и режиссёром: `dialog_open` → NPC отвечает и зовёт
+    `ask_player`; игра открывает человеку поле ввода и шлёт `player_say`; на
+    `player_say` отвечает уже NPC, и снова `ask_player`. Скриптовые варианты
+    (`dialog_choice`) в этом круге не нужны, но и не запрещены.
+    """
+
+    def test_dialog_open_asks_player_and_echoes_hint(self):
+        self.bridge.feed({"type": "hello", "profile_id": "p3",
+                          "capabilities": ["npc_say", "ask_player"]})
+        self.bridge.feed({"type": "world_snapshot", "world_name": "WORLD.ZEN", "seq": 1,
+                          "game_time": 500,
+                          "npcs_nearby": [{"npc_id": "NPC:13", "display_name": "Торус"}]})
+
+        self.llm.replies = [LlmReply(tool_calls=[
+            {"id": "1", "function": {"name": "npc_say",
+                                     "arguments": {"npc_id": "NPC:13", "text": "Говори."}}},
+            {"id": "2", "function": {"name": "ask_player",
+                                     "arguments": {"npc_id": "NPC:13", "hint": "ответить Торуса"}}},
+        ])]
+        self.bridge.feed({"type": "event", "event_id": "e-31", "kind": "dialog_open",
+                          "world_name": "WORLD.ZEN", "npc_id": "NPC:13"})
+
+        batch = next(f for f in self.out if f["type"] == "commands")
+        self.assertEqual([c["tool"] for c in batch["commands"]], ["npc_say", "ask_player"])
+
+        for c in batch["commands"]:
+            self.bridge.feed({"type": "command_result", "cmd_id": c["cmd_id"], "status": "ok"})
+        awaiting = next(f for f in self.out if f["type"] == "awaiting_player")
+        self.assertEqual(awaiting["npc_id"], "NPC:13")
+        self.assertEqual(awaiting["hint"], "ответить Торуса")
+
+    def test_player_say_is_a_dialog_turn(self):
+        """Реплика игрока ведёт к ответу NPC, а не к молчанию."""
+        self.bridge.feed({"type": "hello", "profile_id": "p4",
+                          "capabilities": ["npc_say", "ask_player"]})
+        self.bridge.feed({"type": "world_snapshot", "world_name": "WORLD.ZEN", "seq": 1,
+                          "game_time": 501,
+                          "npcs_nearby": [{"npc_id": "NPC:13", "display_name": "Торус"}]})
+
+        self.bridge.feed({"type": "event", "event_id": "e-32", "kind": "player_say",
+                          "world_name": "WORLD.ZEN", "npc_id": "NPC:13",
+                          "text": "Мне нужен пропуск в Старый лагерь."})
+        self.assertEqual(slot_for("player_say"), "dialog")
+
+        messages = self.llm.calls[-1]
+        joined = "\n".join(str(m.get("content", "")) for m in messages)
+        self.assertIn("пропуск", joined)
+        self.assertIn("ask_player", joined)
+
+    def test_ask_player_requires_a_live_npc(self):
+        """Нельзя ждать реплику от мёртвого или несуществующего NPC."""
+        bad = ToolCall(call_id="1", tool="ask_player", args={"npc_id": "NPC:404"})
+        r = self.validator.validate(bad, world_name="WORLD.ZEN")
+        self.assertFalse(r.ok)
+        self.assertEqual(r.reason, "unknown_npc")
+
+
 class TestSnapshotEchoLlm(unittest.TestCase):
     """Живая заглушка для проверки моста: адресат берётся из контекста."""
 
