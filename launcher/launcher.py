@@ -527,6 +527,96 @@ def memory_note() -> str:
             "планка ОЗУ — см. docs/PLAY.md, раздел «Если что-то не так»)")
 
 
+GAME_DIR_NAMES = ("g2-g1mod-ru", "g2-g1mod", "Gothic II", "Gothic2")
+EXE_DIR_NAMES = ("OpenGothic-build2/opengothic", "OpenGothic/opengothic", "OpenGothic")
+
+
+def _search_roots() -> list[pathlib.Path]:
+    """Где искать игру: рядом с репозиторием, домашняя папка, рабочий стол.
+
+    Список короткий нарочно. Обход всего диска «на всякий случай» — это минуты
+    ожидания при первом запуске и ложные находки (сохранения от другой копии).
+    """
+    home = pathlib.Path.home()
+    return [ROOT, ROOT.parent, home, home / "Desktop", home / "Documents"]
+
+
+def guess_paths(cfg: dict, roots: list[pathlib.Path] | None = None) -> dict:
+    """Найти игру и сборку сами, если в конфиге пусто.
+
+    Человек не должен знать, что «ресурсы» и «движок» — разные папки. Ищем
+    рядом с собой и в типичных местах; ничего не находим — говорим об этом
+    прямо в `setup`, а не при первом запуске игры.
+    """
+    game = cfg.setdefault("game", {})
+    if not game.get("gothic2_path"):
+        for r in (roots if roots is not None else _search_roots()):
+            for name in GAME_DIR_NAMES:
+                cand = r / name
+                if (cand / "Data" / "Worlds.vdf").is_file():
+                    game["gothic2_path"] = str(cand)
+                    break
+            if game.get("gothic2_path"):
+                break
+    if not game.get("opengothic_exe"):
+        for r in (roots if roots is not None else _search_roots()):
+            for name in EXE_DIR_NAMES:
+                cand = r / name
+                if (cand / "Gothic2Notr.exe").is_file():
+                    game["opengothic_exe"] = str(cand / "Gothic2Notr.exe")
+                    game["opengothic_path"] = str(cand)
+                    break
+            if game.get("opengothic_exe"):
+                break
+    return cfg
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    """Один раз: найти игру, записать конфиг, проверить бесплатный шлюз.
+
+    Смысл — убрать из первого запуска всё, что можно сделать заранее и один
+    раз. После `setup` человеку нужна одна команда (`play`) или один `.bat`.
+    """
+    cfg = load_config()
+    before = json.dumps(cfg, sort_keys=True)
+    cfg = guess_paths(cfg)
+    if args.preset:
+        cfg["preset"] = args.preset
+        from ai_director.presets import DEFAULT_PRESETS
+        if DEFAULT_PRESETS.get(args.preset) and DEFAULT_PRESETS[args.preset].provider:
+            cfg.setdefault("provider", {})["id"] = DEFAULT_PRESETS[args.preset].provider
+    if args.game:
+        cfg.setdefault("game", {})["gothic2_path"] = args.game
+    if args.exe:
+        cfg.setdefault("game", {})["opengothic_exe"] = args.exe
+    if not cfg.get("preset"):
+        cfg["preset"] = "anonym"
+    save_config(cfg)
+
+    game = cfg.get("game", {})
+    print("== конфиг ==")
+    print(f"  {CONFIG}")
+    print(f"  preset        {cfg.get('preset')}")
+    print(f"  провайдер     {cfg.get('provider', {}).get('id', '?')}")
+    ok = True
+    for key in ("gothic2_path", "opengothic_exe"):
+        val = game.get(key, "")
+        good = pathlib.Path(val).exists() if val else False
+        ok &= good
+        print(f"  {'ok  ' if good else 'НЕТ '}{key}: {val or '(не найден)'}")
+    if not ok:
+        print("\nчего-то не хватает — укажи руками:")
+        print("  python launcher/launcher.py setup --game \"C:/.../g2-g1mod-ru\" "
+              "--exe \"C:/.../Gothic2Notr.exe\"")
+    print("\n== шлюз без ключа ==")
+    rc = cmd_probe(argparse.Namespace(model=""))
+    if rc != 0:
+        print("  шлюз не ответил — это не смертельно: игра запустится, NPC промолчат.")
+        print("  позже: `python launcher/launcher.py preset anonym && launcher.py probe`")
+    print("\nдальше: `python launcher/launcher.py play` или двойной клик по play.bat")
+    return 0 if ok else 1
+
+
 def cmd_play(args: argparse.Namespace) -> int:
     cfg = load_config()
     port = args.port or _bridge_port(cfg)
@@ -710,6 +800,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     d = sub.add_parser("doctor"); d.set_defaults(func=cmd_doctor)
+
+    st = sub.add_parser("setup", help="найти игру, записать конфиг, проверить шлюз")
+    st.add_argument("--game", default="", help="папка ресурсов (где Data/Worlds.vdf)")
+    st.add_argument("--exe", default="", help="путь к Gothic2Notr.exe с нашим слоем")
+    st.add_argument("--preset", default="anonym", help="пресет моделей (по умолчанию бесплатный)")
+    st.set_defaults(func=cmd_setup)
 
     k = sub.add_parser("key")
     ksub = k.add_subparsers(dest="sub", required=True)

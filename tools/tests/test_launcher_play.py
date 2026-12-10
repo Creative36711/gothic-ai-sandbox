@@ -543,3 +543,46 @@ class QuickSaveFallback(unittest.TestCase):
             argv = seen[-1]
             self.assertIn("-w", argv, "без сейва игра должна стартовать новой игрой")
             self.assertNotIn("-save", argv, "нельзя просить несуществующий сейв")
+
+
+class Setup(unittest.TestCase):
+    """`setup` — один раз, чтобы потом человеку хватало одной кнопки.
+
+    Он должен уметь сам найти игру рядом с собой и сказать правду, если не
+    нашёл. Молчаливое «ok» после которого `play` падает — худший вариант.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_cfg = launcher.CONFIG
+        launcher.CONFIG = base / "config.json"
+        self.addCleanup(lambda: setattr(launcher, "CONFIG", self._old_cfg))
+
+    def test_setup_writes_config_with_free_preset(self) -> None:
+        rc = launcher.main(["setup", "--preset", "anonym"])
+        cfg = launcher.load_config()
+        self.assertEqual(cfg["preset"], "anonym")
+        self.assertEqual(cfg["provider"]["id"], "ovh")
+        self.assertEqual(rc, 1, "без игры setup обязан сказать, что путей нет")
+
+    def test_setup_accepts_explicit_paths(self) -> None:
+        base = pathlib.Path(self.tmp.name)
+        game = base / "g2-g1mod-ru"
+        (game / "Data").mkdir(parents=True)
+        (game / "Data" / "Worlds.vdf").write_bytes(b"VDF")
+        exe = base / "Gothic2Notr.exe"
+        exe.write_bytes(b"MZ")
+        rc = launcher.main(["setup", "--game", str(game), "--exe", str(exe)])
+        cfg = launcher.load_config()
+        self.assertEqual(cfg["game"]["gothic2_path"], str(game))
+        self.assertEqual(cfg["game"]["opengothic_exe"], str(exe))
+
+    def test_guess_paths_finds_game_by_worlds_vdf(self) -> None:
+        base = pathlib.Path(self.tmp.name)
+        game = base / "g2-g1mod-ru"
+        (game / "Data").mkdir(parents=True)
+        (game / "Data" / "Worlds.vdf").write_bytes(b"VDF")
+        cfg = launcher.guess_paths({}, roots=[base])
+        self.assertIn("gothic2_path", cfg["game"])
