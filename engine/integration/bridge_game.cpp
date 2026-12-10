@@ -642,10 +642,13 @@ std::string_view bridgeAddress() {
 
 void bridgeOnWorldLoaded() {
   auto& s = st();
-  if(!s.enabled)
-    return;
+  // Имя мира нужно не только протоколу: по нему автотест понимает, что мир
+  // загружен. Раньше он заполнялся только при включённом мосте, и в обычном
+  // запуске поле ввода не открывалось вовсе.
   if(auto* w = Gothic::inst().world())
     s.worldName = toUtf8(w->name());
+  if(!s.enabled)
+    return;
   // Соединение установится в ближайшем тике: здесь нельзя блокировать
   // загрузку мира сетевым таймаутом.
   s.nextConnectMs = 0;
