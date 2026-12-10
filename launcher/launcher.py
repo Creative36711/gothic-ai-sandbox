@@ -517,6 +517,14 @@ def cmd_play(args: argparse.Namespace) -> int:
     for line in play_warnings(cfg, fake=args.fake):
         print(line)
 
+    # Порт мог остаться за процессом, который мы не сможем опознать (у него
+    # пустая командная строка). Решаем это ДО подъёма своего моста: иначе
+    # «порт занят» срабатывает уже на своём же мосте, и игра уходит на
+    # свободный порт, где никто не слушает. Живой случай 2026-12-10.
+    if not args.no_bridge and bridge_alive(port) and port_owner(port) is None:
+        port = free_port()
+        print(f"порт занят процессом, который не наш — беру свободный {port}")
+
     # 1. Мост. Ключ живёт в хранилище лаунчера и передаётся дочернему процессу
     #    через конфиг, а не через командную строку: аргументы видны всем.
     proc = None
@@ -555,12 +563,12 @@ def cmd_play(args: argparse.Namespace) -> int:
             return 1
         print(f"мост слушает 127.0.0.1:{port}")
 
-    # Порт может держать процесс, которого мы не хозяева: у него пустая
-    # командная строка, и отличить его от чужого нельзя. Воевать с ним
-    # бессмысленно — берём свободный порт и говорим об этом.
-    if not args.no_bridge and bridge_alive(port):
-        port = free_port()
-        print(f"порт занят процессом, который не наш — беру свободный {port}")
+    # Порт может держать процесс, которого мы не хозяева. Но проверять это
+    # надо ДО того, как мы сами подняли мост. Живой случай 2026-12-10: `play`
+    # поднял свой мост на 8770, потом увидел «порт занят», взял свободный
+    # 50968 и запустил игру туда — игра говорила в пустоту, а мост на 8770
+    # ждал движок, которого никто не привёл. Признак своего моста — pid в
+    # `proc`; если он есть, порт наш, и трогать его нельзя.
 
     if args.fresh:
         # Только теперь: мост погашен, файл отпущен. Раньше падало на
@@ -633,12 +641,13 @@ def cmd_play(args: argparse.Namespace) -> int:
     #    загрузится и тоже напишет `-devready`; тогда человек играет в обычную
     #    «Готику» и не понимает, почему NPC молчат. Спрашиваем мост.
     if loaded and not args.no_bridge:
-        if wait_first_hello(port):
+        if wait_first_hello(port, timeout=args.hello_timeout):
             print("мост слышит мир — режиссёр на связи")
         else:
-            print("! мост за 30 с не получил hello: эта сборка игры собрана БЕЗ нашего слоя.")
+            print(f"! мост за {args.hello_timeout:g} с не получил hello: эта сборка игры "
+                  f"собрана БЕЗ нашего слоя.")
             print("  игра работает, но NPC молчат. Нужен Gothic2Notr.exe из build-ai "
-                  "(см. docs/BUILD.md → build-ai.bat).")
+                  "(см. docs/BUILD.md → build-ai.bat)")
 
     print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
     if args.detach:
@@ -691,6 +700,8 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--tp", default="", help="телепорт на вейпоинт при старте")
     pl.add_argument("--ready", default="", help="файл-маркер готовности мира")
     pl.add_argument("--timeout", type=float, default=180.0)
+    pl.add_argument("--hello-timeout", type=float, default=30.0,
+                    help="сколько ждать hello от движка (доказательство, что сборка с нашим слоем)")
     pl.add_argument("--fake", action="store_true", help="LLM-заглушка, без ключа")
     pl.add_argument("--no-bridge", action="store_true", help="игра к уже работающему мосту")
     pl.add_argument("--fresh", action="store_true",

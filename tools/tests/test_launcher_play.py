@@ -429,3 +429,60 @@ class BrokenConfig(unittest.TestCase):
 
     def test_missing_config_still_works(self) -> None:
         self.assertIn("game", launcher.load_config())
+
+
+class OwnBridgePort(unittest.TestCase):
+    """Свой мост не должен считаться «чужим процессом на порту».
+
+    Живой случай 2026-12-10: `play` поднял мост на 8770, затем увидел, что
+    порт занят, взял свободный 50968 и запустил игру туда. Игра говорила в
+    пустоту, мост на 8770 ждал движок, которого никто не привёл. Признак
+    своего моста — pid в `proc`, а не ответ TCP.
+    """
+
+    def test_game_gets_the_port_our_bridge_listens_on(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "fake.exe"
+            exe.write_bytes(b"MZ")
+            port = free_port()
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe)},
+                "bridge": {"host": "127.0.0.1", "port": port},
+            }), encoding="utf-8")
+            old_cfg = launcher.CONFIG
+            launcher.CONFIG = cfg
+            argv_seen = []
+
+            class FakeProc:
+                pid = 5150
+                returncode = None
+                stdout = None
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+                def kill(self): pass
+
+            orig_popen = launcher.subprocess.Popen
+            orig_alive = launcher.bridge_alive
+            orig_owner = launcher.port_owner
+            orig_detach = launcher.wait_first_hello
+            launcher.subprocess.Popen = lambda a, **k: (argv_seen.append(a), FakeProc())[1]
+            launcher.bridge_alive = lambda p: True      # мост уже «слушает»
+            launcher.port_owner = lambda p: 4242        # и он опознан как наш
+            launcher.wait_first_hello = lambda p, timeout=30.0: True
+            try:
+                rc = launcher.main(["play", "--detach", "--timeout", "0.1",
+                                    "--hello-timeout", "0.1"])
+            finally:
+                launcher.subprocess.Popen = orig_popen
+                launcher.bridge_alive = orig_alive
+                launcher.port_owner = orig_owner
+                launcher.wait_first_hello = orig_detach
+                launcher.CONFIG = old_cfg
+            self.assertEqual(rc, 0)
+            game_argv = [a for a in argv_seen if a and a[0] == str(exe)]
+            self.assertTrue(game_argv, "игра должна быть запущена")
+            self.assertIn(f"127.0.0.1:{port}", game_argv[0],
+                          "игра ушла не на тот порт, где слушает наш мост")
