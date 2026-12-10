@@ -335,6 +335,20 @@ def wait_bridge(port: int, timeout: float = 20.0) -> bool:
     return False
 
 
+def bridge_metrics(port: int, timeout: float = 3.0) -> dict:
+    """`GET /metrics` моста. Пустой словарь — «спросить не удалось».
+
+    Нужен, чтобы отличить «мост жив и уже играл» от «порт занят кем-то ещё»:
+    `bridge_alive` проверяет только TCP-соединение и на этот вопрос не отвечает.
+    """
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=timeout) as r:
+            return json.loads(r.read())
+    except Exception:
+        return {}
+
+
 def port_owner(port: int) -> int | None:
     """Кто слушает порт. Windows: netstat, потому что psutil на ПК нет.
 
@@ -405,10 +419,76 @@ def wait_bridge_free(port: int, timeout: float = 10.0) -> bool:
     return False
 
 
+def play_warnings(cfg: dict, fake: bool = False) -> list[str]:
+    """Что человеку мешает играть — до запуска, а не после.
+
+    Правило: здесь только то, что лаунчер знает наверняка. Молчать о проблеме
+    и потом показывать пустой мир хуже, чем сказать «будет молчание, но
+    поле ввода и реплики работают».
+    """
+    from ai_director.presets import DEFAULT_PRESETS
+
+    out: list[str] = []
+    preset_id = cfg.get("preset", "naemnik")
+    preset = DEFAULT_PRESETS.get(preset_id)
+    provider_id = cfg.get("provider", {}).get("id", "proxyapi")
+    key = ""
+    try:
+        key = load_keys().get("llm", {}).get(provider_id, "")
+    except OSError:
+        key = ""
+
+    if fake:
+        out.append("режим --fake: режиссёр — заглушка, одна фраза на всё. "
+                   "Круг «фокус → реплика → поле ввода» работает, смысла в репликах нет.")
+    elif not key and provider_id not in KEYLESS_PROVIDERS:
+        out.append(f"нет ключа LLM для {provider_id}: NPC промолчат. "
+                   f"Либо `key set --provider {provider_id}`, "
+                   f"либо бесплатный шлюз: `preset anonym` (без ключа и регистрации).")
+    elif preset is not None and preset.price_10h > 0 and provider_id in KEYLESS_PROVIDERS:
+        out.append(f"пресет «{preset.name}» ждёт платную модель, а провайдер {provider_id} "
+                   f"бесплатный: будет работать, но модели из пресета там нет. "
+                   f"Для бесплатного прогона: `preset anonym`.")
+
+    tts_key = ""
+    try:
+        tts_key = load_keys().get("tts", {}).get(cfg.get("tts", {}).get("id", "fishaudio"), "")
+    except OSError:
+        tts_key = ""
+    if not tts_key:
+        out.append("нет ключа озвучки: субтитры будут, голоса не будет. "
+                   "(Для прототипа это нормально.)")
+    return out
+
+
+def wait_first_hello(port: int, timeout: float = 30.0) -> bool:
+    """Дождаться, что мост получил `hello` от движка.
+
+    `-devready` говорит «мир загружен», но не «сборка игры содержит наш слой»:
+    игра без `-bridge` тоже загрузится и тоже напишет маркер. Единственное
+    доказательство, что мост слышит мир — выросший `frames_in` в `/metrics`.
+    """
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        stats = bridge_metrics(port).get("stats", {})
+        if int(stats.get("frames_in", 0) or 0) > 0:
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def cmd_play(args: argparse.Namespace) -> int:
     cfg = load_config()
     port = args.port or _bridge_port(cfg)
     game = cfg.get("game", {})
+
+    # 0. Окружение проверяем ДО запуска моста и игры. Человеку, которому игру
+    #    дали «на пробу», бесполезно поднимать половину системы и падать на
+    #    третьем шаге: он не поймёт, что именно не настроено. Здесь только
+    #    предупреждения — играть можно и без звука, и с заглушкой.
+    for line in play_warnings(cfg, fake=args.fake):
+        print(line)
 
     # 1. Мост. Ключ живёт в хранилище лаунчера и передаётся дочернему процессу
     #    через конфиг, а не через командную строку: аргументы видны всем.
@@ -502,9 +582,11 @@ def cmd_play(args: argparse.Namespace) -> int:
     print(f"жду загрузку мира (маркер {ready})…")
     import time
     deadline = time.time() + args.timeout
+    loaded = False
     while time.time() < deadline:
         if ready.exists():
-            print("мир загружен — режиссёр слышит мир")
+            print("мир загружен")
+            loaded = True
             break
         if gproc.poll() is not None:
             print(f"игра закрылась с кодом {gproc.returncode}")
@@ -512,6 +594,17 @@ def cmd_play(args: argparse.Namespace) -> int:
         time.sleep(0.3)
     else:
         print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
+
+    # 4. Маркер — это про мир, а не про нас. Сборка без нашего слоя тоже
+    #    загрузится и тоже напишет `-devready`; тогда человек играет в обычную
+    #    «Готику» и не понимает, почему NPC молчат. Спрашиваем мост.
+    if loaded and not args.no_bridge:
+        if wait_first_hello(port):
+            print("мост слышит мир — режиссёр на связи")
+        else:
+            print("! мост за 30 с не получил hello: эта сборка игры собрана БЕЗ нашего слоя.")
+            print("  игра работает, но NPC молчат. Нужен Gothic2Notr.exe из build-ai "
+                  "(см. docs/BUILD.md → build-ai.bat).")
 
     print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
     if args.detach:

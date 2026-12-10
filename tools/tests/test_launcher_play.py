@@ -310,3 +310,74 @@ class Detach(unittest.TestCase):
                 launcher.CONFIG = old
             self.assertEqual(rc, 0)
             self.assertTrue(started, "игра должна быть запущена")
+
+
+class PlayWarnings(unittest.TestCase):
+    """`play` говорит человеку правду ДО запуска, а не молчит.
+
+    Живой урок: сборка без нашего слоя писала `-devready` и выглядела
+    здоровой — человек играл в обычную «Готику» и не понимал, почему NPC
+    молчат. Такие вещи нужно называть до того, как он полчаса искал причину.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = pathlib.Path(self.tmp.name)
+        self._old_secrets = launcher._secrets_path
+        launcher._secrets_path = lambda: base / "secrets.json"
+        self.addCleanup(lambda: setattr(launcher, "_secrets_path", self._old_secrets))
+
+    def _cfg(self, preset: str, provider: str) -> dict:
+        return {"preset": preset, "provider": {"id": provider},
+                "tts": {"id": "fishaudio"}}
+
+    def test_fake_says_its_a_stub(self) -> None:
+        lines = launcher.play_warnings(self._cfg("anonym", "ovh"), fake=True)
+        self.assertTrue(any("--fake" in ln for ln in lines))
+
+    def test_no_key_on_paid_provider_is_named(self) -> None:
+        lines = launcher.play_warnings(self._cfg("naemnik", "proxyapi"))
+        self.assertTrue(any("нет ключа LLM" in ln for ln in lines),
+                        "человек должен узнать о молчании до запуска игры")
+
+    def test_no_key_suggests_keyless_gateway(self) -> None:
+        lines = " ".join(launcher.play_warnings(self._cfg("naemnik", "proxyapi")))
+        self.assertIn("anonym", lines, "должен быть назван бесплатный путь")
+
+    def test_keyless_provider_is_not_a_problem(self) -> None:
+        lines = " ".join(launcher.play_warnings(self._cfg("anonym", "ovh")))
+        self.assertNotIn("нет ключа LLM", lines,
+                         "бесплатный шлюз не требует ключа — это не ошибка")
+
+    def test_missing_tts_key_is_warning_not_error(self) -> None:
+        lines = " ".join(launcher.play_warnings(self._cfg("anonym", "ovh")))
+        self.assertIn("озвучк", lines)
+        self.assertIn("нормально", lines)
+
+
+class FirstHello(unittest.TestCase):
+    """Доказательство «мост слышит мир» — кадры в `/metrics`, не маркер мира."""
+
+    def test_no_hello_when_bridge_is_silent(self) -> None:
+        self.assertFalse(launcher.wait_first_hello(free_port(), timeout=0.5))
+
+    def test_hello_detected_from_bridge_metrics(self) -> None:
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                body = json.dumps({"stats": {"frames_in": 3}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):  # тишина в выводе тестов
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        self.assertTrue(launcher.wait_first_hello(srv.server_address[1], timeout=5))
