@@ -460,22 +460,42 @@ def quick_save_candidates(exe: pathlib.Path, gothic2_path: str = "") -> list[pat
     `Gothic2Notr.exe` (там 7.9 МБ копия, которую я сначала принял за рабочий
     сейв — и это стоило прогона). Проверяем все известные места.
     """
-    cands = [exe.parent / "save_slot_0.sav"]
-    if gothic2_path:
-        base = pathlib.Path(gothic2_path)
-        cands += [base / "Saves" / "current" / "save_slot_0.sav",
-                  base / "Saves" / "save_slot_0.sav",
-                  base / "save_slot_0.sav"]
+    cands = game_save_candidates(gothic2_path, exe)
+    cands.append(exe.parent / "save_slot_0.sav")
+    return cands
+
+
+def game_save_candidates(gothic2_path: str, exe: pathlib.Path | None = None) -> list[pathlib.Path]:
+    """Места, где `-save q` действительно находит `save_slot_0.sav`.
+
+    Проверено на живом ПК 2026-12-11: рядом с `Gothic2Notr.exe` лежит копия
+    `save_slot_0.sav` (7.9 МБ), но `-save q` её НЕ грузит — движок открывает
+    главное меню. Значит, копия рядом с exe не считается сейвом: иначе `play`
+    подаёт `-save q`, игра показывает меню, и человек спрашивает «что нажимать».
+    """
+    if not gothic2_path:
+        return []
+    base = pathlib.Path(gothic2_path)
+    cands = [base / "Saves" / "current" / "save_slot_0.sav",
+             base / "Saves" / "save_slot_0.sav",
+             base / "save_slot_0.sav"]
+    # Если exe лежит прямо в папке игры, «файл в корне игры» и «копия рядом с
+    # exe» — один и тот же файл. Такой случай считаем «сейва нет»: открыть
+    # меню — безопасный провал (человек нажмёт «Продолжить» и загрузит), а
+    # лишний `-save q` — это гарантированное меню без объяснения.
+    if exe is not None:
+        cands = [c for c in cands if c.parent != exe.parent]
     return cands
 
 
 def quick_save_exists(exe: pathlib.Path, gothic2_path: str = "") -> bool:
-    """Есть ли сейв, который грузит `-save q`.
+    """Есть ли сейв, который `-save q` реально загрузит.
 
-    Отсутствие файла не ошибка движка: он молча падает в главное меню, и со
-    стороны это выглядит как «игра не запустилась». Проверяем сами.
+    Копию рядом с exe не считаем: движок её не находит (см. выше). Если сейва
+    нет, честнее открыть меню и сказать, что нажать, — движок всё равно
+    окажется в меню, только без объяснения.
     """
-    return any(p.is_file() for p in quick_save_candidates(exe, gothic2_path))
+    return any(p.is_file() for p in game_save_candidates(gothic2_path, exe))
 
 
 def play_warnings(cfg: dict, fake: bool = False) -> list[str]:
@@ -876,7 +896,10 @@ def cmd_play(args: argparse.Namespace) -> int:
         if menu_mode:
             print("  режим: меню (сейв не найден или --new)")
         for cand in quick_save_candidates(exe, str(game.get("gothic2_path", ""))):
-            print(f"  сейв {'ЕСТЬ' if cand.is_file() else 'нет '} {cand}")
+            note = ""
+            if cand.parent == exe.parent:
+                note = "  (копия рядом с exe — движок её не грузит)"
+            print(f"  сейв {'ЕСТЬ' if cand.is_file() else 'нет '} {cand}{note}")
         stop_bridge()
         return 0
     print("запускаю игру:", " ".join(argv))
