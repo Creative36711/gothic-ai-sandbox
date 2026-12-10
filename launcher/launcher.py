@@ -446,6 +446,16 @@ def wait_bridge_free(port: int, timeout: float = 10.0) -> bool:
     return False
 
 
+def quick_save_exists(exe: pathlib.Path) -> bool:
+    """Есть ли сейв, который грузит `-save q`.
+
+    `-save q` — это `save_slot_0.sav` в каталоге процесса (см. `docs/DEV_MODE.md`).
+    Отсутствие файла не ошибка движка: он молча висит на загрузке, поэтому
+    проверяем сами и говорим об этом.
+    """
+    return (exe.parent / "save_slot_0.sav").is_file()
+
+
 def play_warnings(cfg: dict, fake: bool = False) -> list[str]:
     """Что человеку мешает играть — до запуска, а не после.
 
@@ -607,7 +617,19 @@ def cmd_play(args: argparse.Namespace) -> int:
     # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
     # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
     # `-save q` стартует за 9-11 секунд. Проверено на живых прогонах.
-    argv += ["-w", args.world] if args.world else ["-save", "q"]
+    #
+    # Но сейв может отсутствовать — и это не редкость: после BSOD 2026-12-10
+    # каталог `Saves/current` остался пустым, а `play` всё равно подавал
+    # `-save q`. Игра висела на загрузке (CPU рос, маркер не появлялся), и
+    # со стороны это выглядело как «мост сломался». Проверяем до запуска.
+    if args.world:
+        argv += ["-w", args.world]
+    elif quick_save_exists(exe):
+        argv += ["-save", "q"]
+    else:
+        print("! быстрого сейва нет — запускаю новую игру (-w), "
+              "а не гружу несуществующий `q`")
+        argv += ["-w", game.get("default_world", "WORLD.ZEN")]
     if args.tp:
         argv += ["-devtp", args.tp]
     print("запускаю игру:", " ".join(argv))

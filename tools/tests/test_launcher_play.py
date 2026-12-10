@@ -486,3 +486,60 @@ class OwnBridgePort(unittest.TestCase):
             self.assertTrue(game_argv, "игра должна быть запущена")
             self.assertIn(f"127.0.0.1:{port}", game_argv[0],
                           "игра ушла не на тот порт, где слушает наш мост")
+
+
+class QuickSaveFallback(unittest.TestCase):
+    """Нет сейва — не грузим несуществующий `q`, а начинаем новую игру.
+
+    Живой случай 2026-12-10: после BSOD каталог `Saves/current` был пуст,
+    `play` подал `-save q`, и игра висела на загрузке (CPU рос, маркер
+    `-devready` не появлялся). Со стороны это выглядело как «мост сломался»,
+    и я потратил на это полчаса. Проверка до запуска стоит трёх строк.
+    """
+
+    def test_quick_save_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            self.assertFalse(launcher.quick_save_exists(exe))
+
+    def test_quick_save_present(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            (pathlib.Path(d) / "save_slot_0.sav").write_bytes(b"SAV")
+            self.assertTrue(launcher.quick_save_exists(exe))
+
+    def test_play_without_save_starts_new_game(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe), "gothic2_path": ""},
+                "bridge": {"host": "127.0.0.1", "port": free_port()},
+            }), encoding="utf-8")
+            old_cfg = launcher.CONFIG
+            launcher.CONFIG = cfg
+            seen = []
+
+            class FakeProc:
+                pid = 700
+                returncode = None
+                stdout = None
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+                def kill(self): pass
+
+            orig = launcher.subprocess.Popen
+            launcher.subprocess.Popen = lambda a, **k: (seen.append(a), FakeProc())[1]
+            try:
+                launcher.main(["play", "--no-bridge", "--detach", "--timeout", "0.1"])
+            finally:
+                launcher.subprocess.Popen = orig
+                launcher.CONFIG = old_cfg
+            argv = seen[-1]
+            self.assertIn("-w", argv, "без сейва игра должна стартовать новой игрой")
+            self.assertNotIn("-save", argv, "нельзя просить несуществующий сейв")
