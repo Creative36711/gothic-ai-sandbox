@@ -92,6 +92,11 @@ void PaintPanel::resizeEvent(Tempest::SizeEvent& e) {
   }
 
 void PaintPanel::paintEvent(Tempest::PaintEvent& e) {
+  static bool logged = false;
+  if(!logged) {
+    logged = true;
+    Tempest::Log::i("[bridge] paintPanel: ", w(), "x", h(), " hint=", hint);
+    }
   Tempest::Painter p(e);
 
   // Подложка: почти чёрная, чтобы текст читался на любом кадре игры.
@@ -189,6 +194,7 @@ void PlayerInput::layoutPanel() {
     return;
   // Панель внизу кадра, во всю ширину минус поля. Высота от высоты кадра,
   // чтобы поле было одинаково заметным и на 720p, и на 4K.
+  Tempest::Log::i("[bridge] layoutPanel: overlay=", W, "x", H);
   const int m  = std::max(H/40, 8);
   const int ph = std::max(H/6, 110);
   panel->setGeometry(m, H-ph-m, std::max(W-2*m, 10), ph);
