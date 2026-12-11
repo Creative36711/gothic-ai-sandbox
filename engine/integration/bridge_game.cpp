@@ -395,10 +395,20 @@ void executeSay(const Command& cmd) {
 
   const std::string line = speaker.empty() ? text : (speaker + ": " + text);
   Tempest::Log::i("[bridge] npc_say ", id, " -> ", line);
-  showLine(speaker, text, lineSeconds(text));
+  const int sec = lineSeconds(text);
+  showLine(speaker, text, sec);
   st().lastSayId    = id;
   st().lastLineText = text;
   st().lastLineSpeaker = speaker;
+
+  // Панель «Сказать:» обязана появиться САМА после реплики NPC, не надеясь на
+  // `ask_player`: иначе разговор умирает после первой же фразы игрока (на живой
+  // игре ушло ровно одно сообщение, дальше поле не открывалось).
+  if(!st().playerInput.isOpen() && st().pendingAsk.empty()) {
+    st().talkDueMs = nowMs() + int64_t(sec) * 1000 + 400;
+    st().talkNpc   = id;
+    }
+
   st().ws.sendText(commandResult(cmd.cmdId, "ok"));
   }
 
@@ -1097,8 +1107,21 @@ void bridgeOnTick() {
         }
       return;
       }
-    if(!s.pendingAskAuto && s.pendingAsk.empty())
+    if(!s.pendingAskAuto && s.pendingAsk.empty()) {
+      // Поле открылось само (после реплики NPC) и режиссёр не просил ответа:
+      // текст всё равно уходит событием, а не пропадает. Иначе игрок говорит в
+      // пустоту — именно это и случилось на живой игре.
+      if(!txt.empty() && haveNet) {
+        const std::string who = npc.empty() ? s.dialogNpc : npc;
+        std::string ex = "\"text\":\"" + jsonEscape(txt) + "\"";
+        if(!who.empty())
+          ex += ",\"npc_id\":\"" + jsonEscape(who) + "\"";
+        Tempest::Log::i("[bridge] event player_say(сам) ", who, " <- ", txt);
+        showLine({}, txt, lineSeconds(txt), true);
+        s.ws.sendText(eventFrame("player_say", who, s.worldName, ex));
+        }
       return;
+      }
     std::string extra = "\"text\":\"" + jsonEscape(txt) + "\"";
     if(!npc.empty())
       extra += ",\"npc_id\":\"" + jsonEscape(npc) + "\"";
