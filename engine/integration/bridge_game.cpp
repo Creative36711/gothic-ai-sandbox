@@ -68,6 +68,7 @@ struct State {
   // каждый кадр: режиссёр должен получать одно `dialog_open` на диалог.
   int32_t     eventSeq = 0;        // счётчик id событий (не путать со снимками)
   bool        dialogBound = false; // подписка на onDialogPipe уже сделана
+  bool        dialogStateHooked = false;
   PlayerInput playerInput;         // поле ввода реплики игрока (шаг ③)
   std::string autoSay;             // -bridge-autosay: за игрока вводит тест
   bool        autoDone    = false; // тест уже прогнан: второй раз не надо
@@ -101,6 +102,8 @@ struct State {
   // возвращает ванильное поведение).
   bool        aiDialogs = false;
   uint32_t    scriptDialogNpc = ~0u;  // с кем шёл перехваченный диалог
+  int64_t     aiDialogUntilMs = 0;    // до какого момента считаемся «в диалоге»
+  uint32_t    aiDialogPlayer  = ~0u;
   int         scriptLines = 0;        // сколько реплик скрипта ушло в лог
   bool        talkFree = false;    // поле открыто хуком, а не командой
   std::string talkFreeNpc;
@@ -698,7 +701,13 @@ bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
     return false;
 
   s.scriptDialogNpc = w->npcId(&npc);
+  s.aiDialogPlayer  = w->npcId(&player);
   s.dialogNpc       = npcIdOf(*w, npc);
+  // Скрипт узнаёт «мы в диалоге» только через `Gothic::isNpcInDialog`, а его
+  // в нашем режиме никто не подтверждает: DialogMenu не открывался. Без этого
+  // NPC считал разговор незавершённым и каждые 4 секунды начинал его заново —
+  // в логе было 15 подряд `dialog_open` на одного и того же Диего.
+  s.aiDialogUntilMs = nowMs() + 120000;
   out               = &scriptPipe();
 
   Tempest::Log::i("[bridge] диалог забран у движка: ", s.dialogNpc,
@@ -763,6 +772,31 @@ void bridgeInitFromCommandLine() {
   if(s.enabled && !s.dialogBound) {
     s.dialogBound = true;
     Gothic::inst().onDialogPipe.bind(&dialogHook(), &DialogHook::open);
+    }
+
+  // В режиме «рельсы вырезаны» меню диалога не открывается, поэтому движок
+  // считает, что разговора нет: скрипт не получает ответа, а NPC заново
+  // начинает разговор по восприятию каждые пару секунд. Своей обёрткой
+  // подтверждаем состояние на время нашего диалога и отпускаем его сами:
+  // иначе игрок навсегда останется «в разговоре» без управления.
+  if(s.aiDialogs && !s.dialogStateHooked) {
+    s.dialogStateHooked = true;
+    const auto prev = Gothic::inst().isNpcInDialogFn;
+    Gothic::inst().isNpcInDialogFn = [prev](const Npc* npc) -> bool {
+      auto& st0 = st();
+      if(st0.aiDialogs && st0.aiDialogUntilMs > nowMs()) {
+        if(npc == nullptr)
+          return true;
+        auto* w = Gothic::inst().world();
+        if(w == nullptr)
+          return true;
+        const auto id = w->npcId(npc);
+        if(id == st0.scriptDialogNpc || id == st0.aiDialogPlayer)
+          return true;
+        }
+      return prev ? prev(npc) : false;
+      };
+    Tempest::Log::i("[bridge] ai-dialog: состояние диалога ведём сами");
     }
   }
 
@@ -852,6 +886,9 @@ void bridgeOnTick() {
     const std::string txt = s.playerInput.text();
     const std::string npc = s.pendingAskNpc;
     Tempest::Log::i("[bridge] ввод завершён: text=", txt);
+    // Разговор закончился (Enter или Esc): отпускаем состояние «в диалоге»
+    // через несколько секунд, иначе управление не вернётся никогда.
+    s.aiDialogUntilMs = nowMs() + 4000;
     if(s.talkFree) {
       // Поле открыл хук диалога: реплика уходит событием, команды нет.
       s.talkFree = false;
