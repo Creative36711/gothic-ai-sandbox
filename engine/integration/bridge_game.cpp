@@ -359,7 +359,8 @@ auto argString(std::string_view argsJson, std::string_view key) -> std::string {
 // `onPrintScreen` — тот же слой отрисовки, что и у скриптового `PrintScreen`:
 // шрифты берём те же (`Yellow` для реплики), координаты в процентах экрана,
 // `x = -1` — по центру.
-void showLine(std::string_view speaker, std::string_view text, int seconds) {
+void showLine(std::string_view speaker, std::string_view text, int seconds,
+              bool playerLine = false) {
   if(text.empty())
     return;
   const int sec = std::clamp(seconds, 2, 30);
@@ -367,11 +368,12 @@ void showLine(std::string_view speaker, std::string_view text, int seconds) {
     const auto& f = Resources::font(Resources::FontType::Normal, 1.0f);
     Gothic::inst().onPrintScreen(fromUtf8(speaker), -1, 58, sec, f);
     }
-  // Реплика игрока — без имени, как в самой игре: белым шрифтом.
-  const auto& f = speaker.empty() ? Resources::font(Resources::FontType::Normal, 1.0f)
-                                  : Resources::font(Resources::FontType::Yellow, 1.0f);
+  // Реплика игрока — без имени и белым, как в самой игре. Реплика NPC, чьего
+  // имени мы не знаем, всё равно жёлтая: это голос мира, а не героя.
+  const auto& f = playerLine ? Resources::font(Resources::FontType::Normal, 1.0f)
+                             : Resources::font(Resources::FontType::Yellow, 1.0f);
   Gothic::inst().onPrintScreen(fromUtf8(text), -1, 66, sec, f);
-  Tempest::Log::i("[bridge] субтитр [", speaker.empty() ? "герой" : std::string(speaker),
+  Tempest::Log::i("[bridge] субтитр [", playerLine ? "герой" : std::string(speaker),
                   "] ", text, " (", sec, " с)");
   }
 
@@ -1090,7 +1092,7 @@ void bridgeOnTick() {
         ex += ",\"npc_id\":\"" + jsonEscape(who) + "\"";
       if(!txt.empty() && haveNet) {
         Tempest::Log::i("[bridge] event player_say(хук) ", who, " <- ", txt);
-        showLine({}, txt, lineSeconds(txt));
+        showLine({}, txt, lineSeconds(txt), true);
         s.ws.sendText(eventFrame("player_say", who, s.worldName, ex));
         }
       return;
@@ -1114,7 +1116,7 @@ void bridgeOnTick() {
         } else {
         s.ws.sendText(commandResult(s.pendingAsk, "ok"));
         Tempest::Log::i("[bridge] event player_say ", npc, " <- ", txt);
-        showLine({}, txt, lineSeconds(txt));
+        showLine({}, txt, lineSeconds(txt), true);
         s.ws.sendText(eventFrame("player_say", npc, s.worldName, extra));
         }
       }
