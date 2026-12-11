@@ -30,6 +30,13 @@ Tempest::Font makeFont(float px) {
   return f;
   }
 
+// Отступы и высоты строк — в одном месте: раскладка и отрисовка обязаны
+// считать одинаково, иначе имя обрезается сверху (первый живой кадр).
+int padFor(int namePx)     { return std::max(namePx, 8); }
+int nameLineH(int namePx)  { return int(float(namePx) * 1.35f); }
+int nameGap(int namePx)    { return std::max(namePx / 3, 4); }
+int lineHFor(int textPx)   { return int(float(textPx) * 1.35f); }
+
 constexpr float kNameK   = 0.20f;   // имя — пятой части высоты плашки
 constexpr float kTextK   = 0.34f;   // реплика — трети
 
@@ -92,15 +99,16 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
 
   // Поля от шрифта, а не от высоты плашки: иначе при двух строках и при
   // четырёх текст оказывается в разных местах.
-  const int pad = std::max(namePx / 2, 6);
+  const int pad = padFor(namePx);
   int y = pad;
   if(!speaker.empty()) {
     const auto f = makeFont(float(namePx));
     p.setFont(f);
     p.setBrush(Tempest::Brush(Tempest::Color(0.86f, 0.80f, 0.68f, 1.f)));
-    // Имя — по центру, как в диалоговом окне игры.
-    p.drawText(0, y, w(), namePx, std::string_view(speaker), Tempest::AlignHCenter);
-    y += namePx + std::max(namePx / 3, 4);
+    // Имя — по центру, как в диалоговом окне игры. Высота строки с запасом:
+    // в неё должны влезть выносные элементы букв.
+    p.drawText(0, y, w(), nameLineH(namePx), std::string_view(speaker), Tempest::AlignHCenter);
+    y += nameLineH(namePx) + nameGap(namePx);
     }
 
   if(!text.empty()) {
@@ -113,7 +121,7 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
       p.setBrush(Tempest::Brush(Tempest::Color(0.96f, 0.86f, 0.52f, 1.f)));
     const int x0   = std::max(w() / 30, 8);
     const int maxW = w() - 2 * x0;
-    const int lh   = int(float(textPx) * 1.3f);
+    const int lh   = lineHFor(textPx);
     for(const auto& line : wrapLines(f, maxW, text)) {
       p.drawText(x0, y, maxW, lh, std::string_view(line), Tempest::AlignHCenter);
       y += lh;
@@ -154,15 +162,15 @@ void LineBoard::layout() {
   const int pw     = std::max(std::min(W * 3 / 5, W - 2 * m), 420);
   const int namePx = std::max(H / 40, 13);
   const int textPx = std::max(H / 30, 18);
-  const int pad    = std::max(namePx / 2, 6);
+  const int pad    = padFor(namePx);
 
   // Высоту считаем по содержимому: две строки текста и пять — разная высота.
   // Фиксированная высота обрезала третью строку (кадр `docs/shots/shotB.jpg`).
   Tempest::Font tf = makeFont(float(textPx));
   const int innerW = pw - 2 * std::max(pw / 30, 8);
   const int lines  = std::max(int(wrapLines(tf, innerW, text).size()), 1);
-  const int textH  = lines * int(float(textPx) * 1.3f);
-  const int nameH  = speaker.empty() ? 0 : namePx + std::max(namePx / 3, 4);
+  const int textH  = lines * lineHFor(textPx);
+  const int nameH  = speaker.empty() ? 0 : nameLineH(namePx) + nameGap(namePx);
 
   int ph = pad + nameH + textH + pad;
   ph = std::clamp(ph, std::max(H / 12, 60), H / 2);

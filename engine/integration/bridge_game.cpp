@@ -107,10 +107,12 @@ struct State {
   int64_t     talkDueMs = 0;       // когда открыть поле (0 — не надо)
   std::string talkNpc;             // с кем говорит игрок в этом поле
   // «Рельсы вырезаны»: скриптовые диалоги не открываются, меню с готовыми
-  // вариантами не появляется, разговор ведёт режиссёр. Включается ключом
-  // `-bridge-ai-dialog` (лаунчер передаёт по умолчанию, `play --scripted`
-  // возвращает ванильное поведение).
-  bool        aiDialogs = false;
+  // вариантами не появляется, разговор ведёт режиссёр. Включено по умолчанию —
+  // ванильные диалоги в проекте не нужны и мешают играть: готовые варианты
+  // отвечают за игрока и сбивают с мысли. `play --scripted` возвращает
+  // поведение оригинала (и `-bridge-scripted` для запуска мимо лаунчера).
+  bool        aiDialogs = true;
+  bool        scriptedDialogs = false;
   bool        hardRails = false;   // -bridge-hard-rails: забирать трубу диалога
   uint32_t    scriptDialogNpc = ~0u;  // с кем шёл перехваченный диалог
   int64_t     aiDialogUntilMs = 0;    // до какого момента считаемся «в диалоге»
@@ -924,7 +926,7 @@ void answerScriptDialog(int64_t now) {
 
 bool railsOff() {
   auto& s = st();
-  return s.aiDialogs && s.enabled;
+  return s.aiDialogs && !s.scriptedDialogs;
   }
 
 // Скрипт хочет начать разговор (`AI_ProcessInfos`). Скриптовых info-диалогов в
@@ -954,13 +956,14 @@ bool npcWantsTalk(Npc& npc) {
   s.aiDialogUntilMs = now + 30000;
 
   Tempest::Log::i("[bridge] NPC ", id, " хочет говорить: скриптовый диалог не пускаю");
-  s.ws.sendText(eventFrame("dialog_open", id, s.worldName, "\"topic_hint\":\"\""));
+  if(s.ws.connected())
+    s.ws.sendText(eventFrame("dialog_open", id, s.worldName, "\"topic_hint\":\"\""));
   return true;
   }
 
 bool playerTalk(Npc& npc) {
   auto& s = st();
-  if(!s.aiDialogs || !s.enabled)
+  if(!railsOff())
     return false;
   auto* w = Gothic::inst().world();
   if(w == nullptr || w->player() == nullptr)
@@ -1007,10 +1010,18 @@ void bridgeInitFromCommandLine() {
     }
   // Режим «рельсы вырезаны»: диалоги ведёт режиссёр, скриптовые меню молчат.
   for(size_t i = 1; i < argv.size(); ++i) {
+    if(argv[i] != "-bridge-scripted")
+      continue;
+    s.aiDialogs       = false;
+    s.scriptedDialogs = true;
+    Tempest::Log::i("[bridge] scripted: ванильные диалоги вернулись (как в оригинале)");
+    }
+  for(size_t i = 1; i < argv.size(); ++i) {
     if(argv[i] != "-bridge-ai-dialog")
       continue;
+    // Только режим реплик. Трубу диалога (hardRails) включаем отдельным
+    // ключом: она роняла тик до 2 кадров в секунду, и по умолчанию ей не место.
     s.aiDialogs = true;
-    s.hardRails = true;
     Tempest::Log::i("[bridge] ai-dialog: скриптовые диалоги выключены");
     }
   for(size_t i = 1; i < argv.size(); ++i) {
