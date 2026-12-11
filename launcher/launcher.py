@@ -506,6 +506,23 @@ def fresh_state(cache_dir: pathlib.Path) -> str:
     return f"прошлая база отложена в {dst.name}"
 
 
+def bridge_code_stamp() -> str:
+    """Отпечаток кода моста: размеры и mtime всех `ai_director/*.py`.
+
+    Нужен, чтобы не играть со старым мостом после правки кода. Живой процесс
+    переживает перезапуск игры, и получается худший вид бага: исправление в
+    репозитории есть, тесты зелёные, а в игре работает прошлая версия. Именно
+    так «отложенные события» не попали в прогон и выглядели как неработающий
+    фикс.
+    """
+    import hashlib
+    h = hashlib.sha256()
+    for f in sorted((ROOT / "ai_director").rglob("*.py")):
+        st = f.stat()
+        h.update(f"{f.relative_to(ROOT)}:{st.st_size}:{int(st.st_mtime)}".encode())
+    return h.hexdigest()[:16]
+
+
 def free_port() -> int:
     """Свободный порт у ОС: для случая, когда настроенный занят чужим."""
     import socket
@@ -866,7 +883,12 @@ def cmd_play(args: argparse.Namespace) -> int:
         # Живой мост от прошлого запуска — не «готовый к работе», а чужая
         # сессия: он держит старую базу. Гасим и поднимаем свой, если не
         # попросили явно обратного.
-        if args.fresh and owner:
+        stamp_file = ROOT / ".cache" / "bridge.code"
+        old_stamp = stamp_file.read_text().strip() if stamp_file.exists() else ""
+        stale = bool(owner) and old_stamp != bridge_code_stamp()
+        if stale and not args.fresh:
+            print(f"мост на 127.0.0.1:{port} поднят прошлой версией кода — перезапускаю")
+        if (args.fresh or stale) and owner:
             print(f"порт {port} занят pid {owner} — гашу: сессия от прошлого запуска")
             try:
                 subprocess.run(["taskkill", "/PID", str(owner), "/F"], capture_output=True,
@@ -901,6 +923,8 @@ def cmd_play(args: argparse.Namespace) -> int:
                 print(proc.stdout.read()[-2000:])
             proc.terminate()
             return 1
+        (ROOT / ".cache").mkdir(parents=True, exist_ok=True)
+        (ROOT / ".cache" / "bridge.code").write_text(bridge_code_stamp())
         print(f"мост слушает 127.0.0.1:{port}")
 
     # Порт может держать процесс, которого мы не хозяева. Но проверять это

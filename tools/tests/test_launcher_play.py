@@ -7,8 +7,11 @@
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
+import os
 import pathlib
 import socket
 import sys
@@ -600,6 +603,70 @@ class QuickSaveFallback(unittest.TestCase):
                 launcher.CONFIG = old_cfg
             self.assertNotIn("-w", seen[-1],
                              "--new открывает меню: -w на этой сборке падает")
+
+
+class BridgeCodeStamp(unittest.TestCase):
+    """Живой мост после правки кода = старая версия в игре.
+
+    Мост переживает перезапуск игры, поэтому «фикс есть в репозитории, тесты
+    зелёные, а в игре не работает» — типичный сбой. Отпечаток кода ловит его.
+    """
+
+    def test_stamp_changes_with_code(self) -> None:
+        stamp = launcher.bridge_code_stamp()
+        self.assertRegex(stamp, r"^[0-9a-f]{16}$")
+        target = launcher.ROOT / "ai_director" / "bridge.py"
+        old = target.stat().st_mtime
+        try:
+            target.touch()
+            self.assertNotEqual(stamp, launcher.bridge_code_stamp())
+        finally:
+            os.utime(target, (old, old))
+
+    def test_stale_bridge_is_restarted(self) -> None:
+        """play не должен молча использовать мост прошлой версии."""
+        seen: list[list[str]] = []
+        old = (launcher.bridge_alive, launcher.port_owner, launcher.subprocess.Popen,
+               launcher.wait_bridge, launcher.CONFIG)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = pathlib.Path(tmp.name)
+        cache = launcher.ROOT / ".cache"
+        cache.mkdir(exist_ok=True)
+        stamp_file = cache / "bridge.code"
+        backup = stamp_file.read_text() if stamp_file.exists() else None
+        stamp_file.write_text("deadbeefdeadbeef")
+
+        class P:
+            pid = 1
+            returncode = None
+            def poll(self): return None
+            def wait(self, timeout=None): return 0
+            def terminate(self): pass
+            def kill(self): pass
+
+        killed: list[list[str]] = []
+        launcher.bridge_alive = lambda port: True
+        launcher.port_owner = lambda port: 4242 if port == 8770 else None
+        launcher.subprocess.run = lambda argv, **kw: killed.append(argv) or None
+        launcher.subprocess.Popen = lambda argv, **kw: (seen.append(argv), P())[1]
+        launcher.wait_bridge = lambda port, timeout=20: True
+        (base / "config.json").write_text(json.dumps({"game": {"gothic2_path": str(base),
+                                                              "opengothic_exe": str(base / "no.exe")}}))
+        launcher.CONFIG = base / "config.json"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                launcher.main(["play", "--dry-run"])
+        finally:
+            (launcher.bridge_alive, launcher.port_owner, launcher.subprocess.Popen,
+             launcher.wait_bridge, launcher.CONFIG) = old
+            if backup is None:
+                stamp_file.unlink(missing_ok=True)
+            else:
+                stamp_file.write_text(backup)
+        self.assertTrue(any("taskkill" in " ".join(k) for k in killed),
+                        "старый мост обязан быть погашен")
+        self.assertIn("прошлой версией кода", out.getvalue())
 
 
 class ModFlag(unittest.TestCase):
