@@ -446,6 +446,17 @@ void executeSay(const Command& cmd) {
 
   const auto speaker = speakerName(id);
 
+  if(const char* diag = std::getenv("GOTHIC_AI_TRACE"); diag != nullptr) {
+    FILE* f = std::fopen("bridge_trace.txt", "a");
+    if(f != nullptr) {
+      std::fprintf(f, "say len=%d hex=", int(text.size()));
+      for(size_t i = 0; i < text.size() && i < 24; ++i)
+        std::fprintf(f, "%02X ", (unsigned char)text[i]);
+      std::fprintf(f, "\n");
+      std::fclose(f);
+      }
+    }
+
   const std::string line = speaker.empty() ? text : (speaker + ": " + text);
   Tempest::Log::i("[bridge] npc_say ", id, " -> ", line);
   const int sec = lineSeconds(text);
