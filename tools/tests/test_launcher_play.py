@@ -708,18 +708,20 @@ def _play_argv(extra_args: list[str]) -> list[str]:
 
 
 class RailsOff(unittest.TestCase):
-    """По умолчанию скриптовые диалоги выключены — это решение концепта.
+    """Перехват скриптовых диалогов — опытный режим, не поведение по умолчанию.
 
-    `DialogMenu` в игре открывает меню с готовыми ответами, а он конфликтует с
-    режиссёром: игрок должен говорить своими словами. `--scripted` возвращает
-    ванильное поведение для сравнения.
+    Механика работает: меню скрипта не открывается, реплики уходят в лог как
+    контекст, панель «Сказать:» появляется. Но порт перезапускает вступление, и
+    тик проседает с 14 до 2 кадров в секунду (живые прогоны 2026-12-09). Пока
+    это не вылечено, по умолчанию играем ванильно, а перехват включается
+    флагом `play --ai-dialog`.
     """
 
-    def test_rails_off_by_default(self) -> None:
-        self.assertIn("-bridge-ai-dialog", _play_argv([]))
+    def test_rails_off_is_not_default(self) -> None:
+        self.assertNotIn("-bridge-ai-dialog", _play_argv([]))
 
-    def test_scripted_flag_returns_vanilla(self) -> None:
-        self.assertNotIn("-bridge-ai-dialog", _play_argv(["--scripted"]))
+    def test_ai_dialog_flag_enables_interception(self) -> None:
+        self.assertIn("-bridge-ai-dialog", _play_argv(["--ai-dialog"]))
 
 
 class ModFlag(unittest.TestCase):
