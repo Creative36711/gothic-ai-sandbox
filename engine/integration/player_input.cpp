@@ -88,8 +88,8 @@ void PaintPanel::resizeEvent(Tempest::SizeEvent& e) {
   // «вся ширина минус поля».
   if(inner==nullptr)
     return;
-  const int m   = std::max(h()/8, 6);
-  const int top = int(makeFont(float(h())/9.f).pixelSize()) + m;
+  const int m   = std::max(h()/10, 5);
+  const int top = int(makeFont(float(h())/11.f).pixelSize()) + m;
   inner->setGeometry(m, top, std::max(w()-2*m, 10), std::max(h()-top-m, 16));
   }
 
@@ -102,7 +102,7 @@ void PaintPanel::paintEvent(Tempest::PaintEvent& e) {
   Tempest::Painter p(e);
 
   // Подложка: почти чёрная, чтобы текст читался на любом кадре игры.
-  p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.82f)));
+  p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.72f)));
   p.drawRect(0, 0, w(), h());
 
   // Рамка. Именно линии, а не `drawRect` с прозрачной кистью: заливка
@@ -119,10 +119,10 @@ void PaintPanel::paintEvent(Tempest::PaintEvent& e) {
   // поле не отличить от дыры в кадре — игрок не понимает, что тут печатают.
   const int m = std::max(h()/8, 6);
   p.setBrush(Tempest::Brush(Tempest::Color(0.55f, 0.47f, 0.30f, 0.9f)));
-  p.drawRect(m, h()-m, std::max(w()-2*m, 8), 2);
+  p.drawRect(m, h()-m, std::max(w()-2*m, 8), 1);
 
   // Подсказка сверху — крупнее поля, чтобы её было видно сразу.
-  const Tempest::Font f = makeFont(float(h())/9.f);
+  const Tempest::Font f = makeFont(float(h())/11.f);
   p.setFont(f);
   p.setBrush(Tempest::Brush(Tempest::Color(1.f, 0.92f, 0.72f, 1.f)));
   p.drawText(m, int(f.pixelSize()) + m/2, std::string_view(hint));
@@ -210,14 +210,20 @@ void PlayerInput::layoutPanel() {
   // Окно игры в оконном режиме бывает выше рабочего стола и уходит нижним
   // краем за экран. Панель поэтому держим в верхней половине кадра: там её
   // видно всегда, как бы окно ни было растянуто.
+  // Панель по центру в нижней трети: во всю ширину она читалась как «полоса
+  // через экран», а вверху закрывала диалоговое окно игры (первый кадр это
+  // показал). Ширина — 3/5 кадра, но не меньше 420 px, чтобы строка влезала.
   const int m  = std::max(H/40, 8);
-  const int ph = std::max(H/6, 110);
-  panel->setGeometry(m, std::max(H/6, m), std::max(W-2*m, 10), ph);
+  const int ph = std::max(H/9, 76);
+  const int pw = std::max(std::min(W*3/5, W-2*m), 420);
+  const int px = (W-pw)/2;
+  const int py = std::max(H - ph - H/6, m);
+  panel->setGeometry(px, py, std::min(pw, W-2*m), ph);
 
   // Шрифт считаем здесь, а не в `open`: до первого кадра у панели нет высоты,
   // и размер получился бы минимальным.
   if(line!=nullptr && panel->h()>0) {
-    line->setFont(makeFont(float(panel->h())/3.5f));
+    line->setFont(makeFont(float(panel->h())/2.6f));
     line->setTextColor(Tempest::Color(1.f, 0.97f, 0.88f, 1.f));
     }
   }

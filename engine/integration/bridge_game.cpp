@@ -1039,7 +1039,7 @@ void bridgeOnTick() {
   // бесполезен (9 с от старта — это ещё логотип).
   if(!s.shotPath.empty() && !s.shotDone) {
     if(s.shotDueMs == 0 && s.worldLoadedMs >= 0)
-      s.shotDueMs = s.worldLoadedMs + 14000;
+      s.shotDueMs = s.worldLoadedMs + 8000;
     }
   if(!s.shotPath.empty() && !s.shotDone && s.shotDueMs > 0 && nowMs() >= s.shotDueMs) {
     s.shotDone = true;
