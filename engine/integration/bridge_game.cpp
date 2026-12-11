@@ -372,6 +372,20 @@ void handleFrame(const std::string& frame) {
         }
       }
     Tempest::Log::i("[bridge] hello_ack, tools=", tools);
+    // Прошлая сессия не успела подтвердить команды — мост помнит их как
+    // висящие и отклоняет ЛЮБОЕ событие (`reason: pending_commands`). Движок
+    // этих команд уже не исполнит (он перезапустился), поэтому обязан честно
+    // закрыть их сам: иначе режиссёр молчит до конца запуска — ровно то, что
+    // человек видел как «заговорил с Ксарадасом, а в ответ тишина».
+    if(auto p = d.FindMember("pending_cmd_ids"); p != d.MemberEnd() && p->value.IsArray()) {
+      for(const auto& v : p->value.GetArray()) {
+        if(!v.IsString())
+          continue;
+        const std::string id(v.GetString(), v.GetStringLength());
+        Tempest::Log::i("[bridge] закрываю висящую команду прошлой сессии: ", id);
+        s.ws.sendText(commandResult(id, "failed", "engine_restarted"));
+        }
+      }
     return;
     }
 

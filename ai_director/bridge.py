@@ -207,6 +207,10 @@ class Bridge:
         worlds = [w.get("world_name") for w in frame.get("worlds", []) if w.get("world_name")]
         if worlds:
             self.store.set_setting("engine_worlds", json.dumps(sorted(worlds)))
+        # `pending_cmd_ids` — единственный способ узнать, что прошлая сессия не
+        # успела подтвердить команды. Сами по себе они блокируют ВСЕ события
+        # (`reason: pending_commands`), поэтому движок сразу закрывает их
+        # результатом `failed`: см. `bridge_game.cpp`, разбор `hello_ack`.
         self._out({"type": "hello_ack", "protocol": "0.1",
                    "tools": [t["function"]["name"] for t in self.director.tools
                              if t["function"]["name"] in self.capabilities],
