@@ -135,5 +135,18 @@ Save-Screen "$Name-world.png"
 $log = Join-Path (Get-GothicPath) 'log.txt'
 if (Test-Path $log) {
   Write-Output '--- log: bridge ---'
-  Get-Content $log | Select-String -Pattern '\[bridge\]' | Select-Object -Last 15 | ForEach-Object { $_.Line }
+  # Игра держит log.txt открытым на запись: Get-Content падает с «used by
+  # another process». Читаем с FileShare.ReadWrite — проверять лог нужно
+  # именно на живой игре, а не после её закрытия.
+  try {
+    $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+    $sr = New-Object System.IO.StreamReader($fs)
+    $lines = @()
+    while (-not $sr.EndOfStream) { $lines += $sr.ReadLine() }
+    $sr.Close(); $fs.Close()
+    $lines | Select-String -Pattern '\[bridge\]' | Select-Object -Last 15 | ForEach-Object { $_.Line }
+    if ($lines -match 'hint: подсказка') { Write-Output 'hint: НАПЕЧАТАНА' } else { Write-Output 'hint: не найдена' }
+  } catch {
+    Write-Output ('log read failed: ' + $_.Exception.Message)
+  }
 }

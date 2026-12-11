@@ -685,6 +685,9 @@ void bridgeOnTick() {
   if(!s.hintShown && !s.worldName.empty() && s.worldLoadedMs >= 0 &&
      now - s.worldLoadedMs > 4000) {
     s.hintShown = true;
+    // Строка в log.txt — доказательство, что подсказка была показана, а не
+    // «мы её написали и забыли»: субтитр на снимке уже может погаснуть.
+    Tempest::Log::i("[bridge] hint: подсказка про Ctrl и панель «Сказать:» напечатана");
     Gothic::inst().onPrint(fromUtf8("Подсказка: подойди к NPC вплотную и нажми Ctrl — он заговорит."));
     Gothic::inst().onPrint(fromUtf8("Ответ печатается в панели «Сказать:» сверху: Enter — отправить, Esc — отмена."));
     }
