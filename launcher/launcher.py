@@ -979,6 +979,12 @@ def cmd_play(args: argparse.Namespace) -> int:
         print("  «Продолжить» будет пустым: грузить нечего.")
     if args.tp:
         argv += ["-devtp", args.tp]
+    if args.save_after > 0:
+        # Быстрый сейв нужен человеку, а не нам: без него каждый запуск — это
+        # меню, «Новая игра» и пролог, и человек спрашивает «а что нажимать».
+        # `-devsave` живёт в нашем слое и зовёт `Gothic::quickSave` из тика.
+        argv += ["-devsave", str(int(args.save_after))]
+        print(f"быстрый сейв: через {int(args.save_after)} с после загрузки мира")
     if args.dry_run:
         # Проверка на живом ПК без второго окна игры: что именно мы запустим
         # и где искали сейв. Нужно, когда человек спрашивает «а что нажать» —
@@ -1123,6 +1129,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="погасить мост прошлого запуска и отложить его базу")
     pl.add_argument("--detach", action="store_true",
                     help="поднять и выйти, оставив мост и игру работать")
+    pl.add_argument("--save-after", type=float, default=0.0,
+                    help="через N секунд после загрузки мира сделать быстрый сейв "
+                         "(дальше play стартует сразу, без меню и пролога)")
     pl.add_argument("--window", action="store_true",
                     help="окно вместо полного экрана (для снимков; в окне курсор и камера мышью не работают)")
     pl.set_defaults(func=cmd_play)

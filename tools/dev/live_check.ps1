@@ -24,6 +24,7 @@ param(
   [int]   $MenuWait  = 30,     # сколько ждать главное меню
   [int]   $ReadyWait = 150,    # сколько ждать маркер загруженного мира
   [int]   $HintWait  = 7,      # подсказка печатается через 4 с после мира
+  [string]$PlayArgs = '',        # доп. аргументы лаунчеру, например '--save-after 50'
   [switch]$SkipKeys,
   [switch]$Window               # оконный режим (для сравнения «курсор виден»)
 )
@@ -96,6 +97,7 @@ Start-Sleep -Milliseconds 800
 # 2. Запуск через лаунчер: маркер мира и мост — его работа, не наша.
 $args = @('launcher/launcher.py', 'play', '--detach', '--fresh', '--timeout', '5')
 if ($Window) { $args += '--window' }
+if ($PlayArgs) { $args += $PlayArgs.Split(' ') }
 $env:PYTHONUTF8 = '1'
 $out = & $Python @args 2>&1
 $out | ForEach-Object { $_.ToString() }
