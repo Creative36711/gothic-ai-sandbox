@@ -170,6 +170,9 @@ class Bridge:
         # выбрасывать: движок шлёт снимок и события пачкой, и первый же
         # `dialog_open` терялся — разговор обрывался, не начавшись.
         self._deferred: list[dict[str, Any]] = []
+        # Ждём ответа игрока: пока это так, NPC не должен говорить снова. Иначе
+        # реплики валятся одна за другой, и человек не успевает печатать.
+        self._awaiting_player = False
 
     # ------------------------------------------------------------------
     def feed(self, frame: dict[str, Any]) -> None:
@@ -241,6 +244,15 @@ class Bridge:
         world = str(frame.get("world_name") or self.store.active_world())
         self.store.log_event(ev, world_name=world)
         self.stats["events"] += 1
+        if ev.kind == "player_say":
+            # Слово снова у NPC — и теперь он может говорить.
+            self._awaiting_player = False
+            npc_id = str(ev.payload.get("npc_id") or "")
+            if npc_id and str(ev.payload.get("text", "")).strip():
+                # Реплику игрока до сих пор нигде не хранили: в истории
+                # разговора был только один голос. Без неё модель не может
+                # ссылаться на сказанное игроком.
+                self.store.log_dialogue(npc_id, "player", str(ev.payload["text"]), world_name=world)
 
         slot = slot_for(ev.kind)
         t0 = time.perf_counter()
@@ -254,12 +266,54 @@ class Bridge:
             return
 
         self.stats["turns"] += 1
+        if not res.commands:
+            # Модель промолчала (или сказала не реплику). Молчащий NPC — не
+            # «баг», но игрок в этот момент смотрит в пустое поле ввода и не
+            # понимает, услышали ли его. Одна короткая заготовка держит
+            # разговор живым, пока бесплатный шлюз не ответил как надо.
+            self._fallback_line(ev, world, capabilities=self.capabilities)
         if res.commands:
             batch = res.as_batch()
             self.store.queue_commands(self.profile_id, world, batch["commands"])
             self._out(batch)
         # Событие произошло независимо от результата команд; реплики пока не факт.
         self.director.remember_turn(world, [], ev)
+
+    # Заготовки на случай молчания модели. Нарочно короткие и грубоватые: это
+    # не «характер NPC», а подпорка на один ход. В историю разговора они не
+    # идут, чтобы не портить память NPC.
+    _FALLBACKS = {
+        "dialog_open": "{name}: Чего тебе? Говори, да поживее.",
+        "player_say": "{name}: Хм. Я тебя услышал.",
+    }
+
+    def _fallback_line(self, ev: Event, world: str, *, capabilities: set[str]) -> None:
+        """NPC не должен молчать, когда к нему обратились.
+
+        Правило простое: заготовка уходит только в разговор и только если
+        слово у NPC. Иначе получается ровно то, на что жаловался игрок —
+        три реплики подряд, пока он ещё печатает первую.
+        """
+        if "npc_say" not in capabilities:
+            return
+        if self._awaiting_player or ev.kind not in self._FALLBACKS:
+            return
+        npc_id = str(ev.payload.get("npc_id") or "")
+        if not npc_id:
+            return
+        recent = self.store.recent_dialogues(npc_id, 1)
+        if recent and recent[0]["speaker"] == "npc":
+            # NPC уже говорил последним: ждём игрока, а не добавляем ещё.
+            return
+        name = str(ev.payload.get("display_name") or "").strip()
+        text = self._FALLBACKS[ev.kind].format(name=name or "Незнакомец")
+        self.director.log.append(f"fallback: модель промолчала, подпорка {npc_id}")
+        batch = {"type": "commands", "cmd_batch_id": "fb_" + str(self.seq),
+                 "commands": [{"cmd_id": "fb_" + str(self.seq), "tool": "npc_say",
+                               "args": {"npc_id": npc_id, "text": text}}]}
+        self.seq += 1
+        self.store.queue_commands(self.profile_id, world, batch["commands"])
+        self._out(batch)
 
     def _drain_deferred(self) -> None:
         """Отдать отложенные события, когда очередь команд опустела."""

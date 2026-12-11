@@ -20,8 +20,9 @@ from typing import Any
 from .llm import ChatClient, LlmReply, ScriptedLlm, Usage, build_system_prompt
 from .memory import Memory
 from .models import Command, Event, ToolCall, WorldSnapshot
-from .prompts import (TOOL_GUIDE, WORLD_RULES, ask_directive, correction_block,
-                      event_block, npc_dossier_block, world_slice_block)
+from .prompts import (DIALOG_RULES, TOOL_GUIDE, WORLD_RULES, ask_directive,
+                      correction_block, dialog_history_block, event_block,
+                      npc_dossier_block, world_slice_block)
 from .validator import Validator
 from .worldstate import WorldStateStore
 
@@ -84,6 +85,47 @@ def _strip_tool_calls(text: str) -> tuple[str, bool]:
     return " ".join(found.group(2).split()), True
 
 
+# Служебные обороты, которые модель вставляет в реплику. Живой кадр
+# 2026-12-11: в диалоговом окне стояло «Диего сказал: "Ты, что ли…"? Теперь
+# нужно вызвать ask_player, чтобы игрок ответил» — это режиссёрский текст,
+# а не речь NPC. Игроку такое показывать нельзя ни при каких условиях.
+_META_MARKERS = (
+    "ask_player", "npc_say", "dialog_choice", "log_thought",
+    "теперь нужно", "нужно вызвать", "чтобы игрок ответил",
+    "вызвать ", "вызываю ", "вызываем ",
+)
+
+
+def _trim_to_speech(text: str) -> str:
+    """Вырезать из ответа собственно речь NPC.
+
+    Два частых вида брака у слабых моделей:
+      * `Диего сказал: "…"` — пересказ в третьем лице (его и видно на кадре);
+      * `… Теперь нужно вызвать ask_player, чтобы игрок ответил` — режиссёрская
+        инструкция, попавшая в субтитр.
+    Возвращает только то, что похоже на реплику, иначе пусто.
+    """
+    t = " ".join(str(text).split())
+    if not t:
+        return ""
+    low = t.lower()
+    # Служебный оборот всегда идёт хвостом: отрезаем от него и до конца.
+    cut = len(t)
+    for marker in _META_MARKERS:
+        pos = low.find(marker)
+        if pos > 0:
+            cut = min(cut, pos)
+    if cut < len(t):
+        t = t[:cut].rstrip(" ,.;:—-")
+    # `Имя сказал: "…"` / `Имя говорит: «…»` — берём то, что в кавычках.
+    m = re.search(r'[:\uFF1A]\s*["\u00ab\u201c]([^"\u00bb\u201d]{2,})["\u00bb\u201d]', t)
+    if m:
+        head = t[:m.start()].lower()
+        if any(w in head for w in ("сказал", "говорит", "ответил", "спросил")):
+            t = m.group(1)
+    return t.strip()
+
+
 def _looks_like_line(text: str) -> bool:
     """Похоже ли это на речь человека.
 
@@ -130,10 +172,12 @@ def _as_npc_line(thoughts: list[str]) -> str:
                     text = text[1:end]
                 break
         text = text.replace("**", "").replace("*", "").strip()
+        text = _trim_to_speech(text)
         if not _looks_like_line(text):
             continue
-        if len(text) > 240:
-            text = text[:237].rstrip() + "…"
+        if len(text) > 220:
+            # Обрыв по слову: многоточие посреди слова выглядит как баг.
+            text = text[:220].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…"
         if text:
             return text
     return ""
@@ -155,7 +199,12 @@ class Director:
     def build_messages(self, *, slot: str, event: Event | None, world_name: str,
                        extra_dynamic: list[str] | None = None,
                        rejects: list[str] | None = None) -> list[dict[str, Any]]:
-        frozen = [WORLD_RULES, TOOL_GUIDE]
+        # В разговоре «библия мира» и каталог примитивов только мешают: модель
+        # начинает режиссировать вслух («теперь нужно вызвать…»). Ей нужны
+        # правила разговора и один инструмент — npc_say.
+        dialoging = slot == "dialog" or slot == "focus" or (
+            event is not None and event.kind in {"dialog_open", "player_say", "npc_focus"})
+        frozen = [WORLD_RULES, DIALOG_RULES if dialoging else TOOL_GUIDE]
         dossiers = npc_dossier_block(self.store.npcs(world_name))
         if dossiers:
             frozen.append(dossiers)
@@ -175,10 +224,14 @@ class Director:
                                                 name=str(event.payload.get("display_name", "")))
                 if ctx:
                     extra.append(ctx)
-                recent = self.store.recent_dialogues(npc_id, 4)
+                # История разговора: без неё модель на каждом ходу знакомится
+                # заново и повторяет одни и те же вопросы. 12 реплик — это
+                # примерно один разговор целиком, и он ещё дешёвый.
+                recent = self.store.recent_dialogues(npc_id, 12)
                 if recent:
-                    extra.append("Последние реплики:\n" + "\n".join(
-                        f"- {'NPC' if r['speaker'] == 'npc' else 'Игрок'}: {r['text']}" for r in reversed(recent)))
+                    extra.append(dialog_history_block(
+                        [{"speaker": r["speaker"], "text": r["text"]} for r in reversed(recent)],
+                        npc_name=str(event.payload.get("display_name", ""))))
             moving.append(event_block(event.kind, event.payload, extra))
         moving.append(ask_directive(slot=slot,
                                     npc_name=str((event.payload.get("display_name") if event else "") or ""),

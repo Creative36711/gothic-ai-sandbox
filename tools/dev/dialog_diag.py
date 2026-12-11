@@ -28,6 +28,9 @@ DEV = pathlib.Path(r"C:/Users/Creative/gothic-ai-dev")
 
 # Кандидаты в клон upstream: хуки ищем в исходниках, которые реально собраны.
 SRC_CANDIDATES = [
+    # Имя по умолчанию из update-upstream.ps1 — иначе диагностика говорила
+    # «no-src» и вопрос «есть ли хук в сборке» оставался без ответа.
+    DEV / "OpenGothic-upstream",
     DEV / "opengothic",
     DEV / "upstream",
     DEV / "OpenGothic",

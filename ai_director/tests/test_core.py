@@ -1067,7 +1067,12 @@ class TestSnapshotEchoLlm(unittest.TestCase):
         talk = ask_directive(slot="dialog", npc_name="Торус", event_kind="dialog_open")
         self.assertIn("Молчание", focus)
         self.assertIn("npc_say", talk)
-        self.assertIn("dialog_choice", talk)
+        # `dialog_choice` из инструкции убран намеренно: живые прогоны показали,
+        # что модель от этого начинает «режиссировать» в субтитре — пересказывать
+        # действия игрока и называть инструменты. В разговоре нужен ровно один
+        # инструмент: npc_say, затем ask_player.
+        self.assertNotIn("dialog_choice", talk)
+        self.assertIn("ask_player", talk)
 
 
 class TestEventPayload(unittest.TestCase):
@@ -1094,3 +1099,67 @@ class TestEventPayload(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestReferenceSkipsMeta(unittest.TestCase):
+    """Режиссёрский мусор не должен попадать в субтитр.
+
+    Живой кадр 2026-12-11: в диалоговом окне стояло «Диего сказал: "Ты, что ли,
+    хоть какой-то старый дровосек?.." Теперь нужно вызвать ask_player, чтобы
+    игрок ответил». Это не реплика NPC, а рассуждение режиссёра, и игрок видел
+    его вместо разговора.
+    """
+
+    def test_meta_tail_is_cut(self):
+        from ai_director.director import _as_npc_line
+        raw = ('Диего сказал: "Ты, что ли, хоть какой-то старый дровосек? Чего в '
+               'дыре такого случилось?" Теперь нужно вызвать ask_player, чтобы игрок ответил.')
+        self.assertEqual(_as_npc_line([raw]),
+                         "Ты, что ли, хоть какой-то старый дровосек? Чего в дыре такого случилось?")
+
+    def test_plain_line_is_untouched(self):
+        from ai_director.director import _as_npc_line
+        self.assertEqual(_as_npc_line(["Ты кто такой? Здесь чужих не любят."]),
+                         "Ты кто такой? Здесь чужих не любят.")
+
+    def test_tool_call_with_ask_player_still_yields_text(self):
+        from ai_director.director import _as_npc_line
+        self.assertEqual(_as_npc_line(['npc_say(npc_id="NPC:1", text="Чего тебе? Проходи.") ask_player()']),
+                         "Чего тебе? Проходи.")
+
+
+class TestDialogueHistory(unittest.TestCase):
+    """История разговора уходит в промпт — иначе NPC знакомится заново."""
+
+    def test_history_block_lists_both_voices(self):
+        from ai_director.prompts import dialog_history_block
+        block = dialog_history_block([
+            {"speaker": "npc", "text": "Чего тебе?"},
+            {"speaker": "player", "text": "Кто ты?"},
+        ], npc_name="Диего")
+        self.assertIn("Диего: Чего тебе?", block)
+        self.assertIn("Игрок: Кто ты?", block)
+
+    def test_player_line_is_stored_by_bridge(self):
+        """Реплика игрока пишется в историю: раньше в ней был только NPC."""
+        from ai_director.bridge import Bridge
+        from ai_director.director import Director
+        from ai_director.llm import ScriptedLlm
+        from ai_director.memory import HashingEmbedder, Memory
+        from ai_director.models import Event
+        from ai_director.tts import TtsEngine
+        from ai_director.worldstate import WorldStateStore
+        with tempfile.TemporaryDirectory() as d:
+            store = WorldStateStore(pathlib.Path(d) / "w.sqlite")
+            mem = Memory(store, HashingEmbedder())
+            client = ScriptedLlm([])
+            bridge = Bridge(store, Director(store, mem, client), TtsEngine(cache_dir=pathlib.Path(d)),
+                            mem, lambda _f: None)
+            bridge.profile_id = "p1"
+            bridge.capabilities = {"npc_say"}
+            # Кадр движка плоский: `npc_id` и `text` лежат рядом с `kind`.
+            bridge._on_event({"type": "event", "kind": "player_say", "seq": 1,
+                              "world_name": "WORLD.ZEN",
+                              "npc_id": "NPC:1", "text": "Кто ты?"})
+            rows = store.recent_dialogues("NPC:1", 5)
+            self.assertTrue(any(r["speaker"] == "player" and r["text"] == "Кто ты?" for r in rows))
