@@ -75,6 +75,7 @@ class LineBoard {
     void hide();
     // Один кадр: гасит строку по времени. Звать каждый тик.
     void tick();
+    bool visible() const { return untilMs != 0; }
     // Освободить оверлей: звать при выключении моста и в конце жизни.
     void release();
 

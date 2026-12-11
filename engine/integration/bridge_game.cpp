@@ -371,7 +371,7 @@ void showLine(std::string_view speaker, std::string_view text, int seconds,
               bool playerLine = false) {
   if(text.empty())
     return;
-  const int sec = std::clamp(seconds, 2, 30);
+  const int sec = std::clamp(seconds, 4, 30);
   // Свой оверлей, а не средства движка: `onPrint` — системный лог, а
   // `onPrintScreen` рисуется только внутри `DialogMenu::paintEvent`, и в
   // простое на экране ничего не появляется (проверено кадром из игры).
@@ -1082,6 +1082,9 @@ void bridgeOnTick() {
     }
   if(!s.shotPath.empty() && !s.shotDone && s.shotDueMs > 0 && nowMs() >= s.shotDueMs) {
     s.shotDone = true;
+    // Диагностика кадра: если строки на снимке нет, по логу сразу видно, была
+    // ли она вообще на экране в этот момент.
+    Tempest::Log::i("[bridge] shot: строка видна=", s.lineBoard.visible() ? 1 : 0);
     grabWindowShot(s.shotPath);
     Tempest::Log::i("[bridge] shot: готово, ", s.shotPath);
     }

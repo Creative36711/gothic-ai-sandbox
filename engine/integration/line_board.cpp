@@ -131,6 +131,8 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
   if(overlay->w() <= 0)
     overlay->setGeometry(0, 0, 640, 480);
   overlay->update();
+  Tempest::Log::i("[bridge] строка: overlay=", overlay->w(), "x", overlay->h(),
+                  " panel=", panel->x(), ",", panel->y(), ",", panel->w(), "x", panel->h());
   }
 
 void LineBoard::hide() {
