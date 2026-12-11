@@ -564,6 +564,46 @@ class QuickSaveFallback(unittest.TestCase):
             self.assertNotIn("-save", argv, "нельзя просить несуществующий сейв")
             self.assertNotIn("-w", argv, "без --new мир не выбираем за человека")
 
+    def test_no_save_starts_new_game_without_menu(self) -> None:
+        """Сейва нет — новая игра через `-nomenu`, а не меню «Ворона».
+
+        Проверено на живой игре 2026-12-11: `-nomenu` сам начинает новую игру
+        (`startGame(defaultWorld())`), маркер готовности появляется за 65 с.
+        Человек при этом не должен разбираться, что нажимать в меню, — его
+        просто не показывают.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = pathlib.Path(tmp) / "config.json"
+            exe = pathlib.Path(tmp) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ")
+            cfg.write_text(json.dumps({
+                "provider": {"id": "ovh"}, "preset": "anonym",
+                "game": {"opengothic_exe": str(exe), "gothic2_path": ""},
+                "bridge": {"host": "127.0.0.1", "port": free_port()},
+            }), encoding="utf-8")
+            old_cfg = launcher.CONFIG
+            launcher.CONFIG = cfg
+            seen = []
+
+            class FakeProc:
+                pid = 702
+                returncode = None
+                stdout = None
+                def poll(self): return None
+                def wait(self, timeout=None): return 0
+                def terminate(self): pass
+                def kill(self): pass
+
+            orig = launcher.subprocess.Popen
+            launcher.subprocess.Popen = lambda a, **k: (seen.append(a), FakeProc())[1]
+            try:
+                launcher.main(["play", "--no-bridge", "--detach", "--timeout", "0.1"])
+            finally:
+                launcher.subprocess.Popen = orig
+                launcher.CONFIG = old_cfg
+            self.assertIn("-nomenu", seen[-1], "без сейва нужна новая игра, а не меню")
+            self.assertNotIn("-w", seen[-1], "-w на этой сборке падает")
+
     def test_play_new_flag_does_not_pass_world(self) -> None:
         # `--new` тоже ведёт в меню, а не в `-w`. Живой прогон 2026-12-11:
         # play.bat без сейва открыл главное меню «Ворона» — человек увидел его
