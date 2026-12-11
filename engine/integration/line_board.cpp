@@ -118,6 +118,11 @@ void LinePanel::setContent(std::deque<LineEntry> l, int np, int tp,
   }
 
 void LinePanel::paintEvent(Tempest::PaintEvent& e) {
+  static int paints = 0;
+  if(paints < 3)
+    Tempest::Log::i("[bridge] paint журнала #", paints, " ", w(), "x", h(),
+                    " строк=", int(lines.size()));
+  ++paints;
   Tempest::Painter p(e);
   const int W = w();
   const int H = h();
@@ -309,7 +314,9 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
     hide();
     return;
     }
+  Tempest::Log::i("[bridge] журнал: show begin");
   ensureBuilt();
+  Tempest::Log::i("[bridge] журнал: overlay готов");
   LineEntry en;
   // В журнал кладём уже байты кодировки моды: шрифт игры не знает UTF-8.
   en.speaker    = toGameEncoding(speaker);
@@ -325,6 +332,7 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
   untilMs = wallMs() + int64_t(std::max(seconds, 1)) * 1000;
   overlay->setVisible(true);
   layout();
+  Tempest::Log::i("[bridge] журнал: layout готов");
   overlay->update();
   Tempest::Log::i("[bridge] журнал: ", int(lines.size()), " реплик, panel=",
                   panel->x(), ",", panel->y(), ",", panel->w(), "x", panel->h());
