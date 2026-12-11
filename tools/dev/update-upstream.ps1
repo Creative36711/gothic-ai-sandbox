@@ -37,6 +37,10 @@ $HOOKS = @(
      Anchor='void Gothic::tick(uint64_t dt) {';
      Marker='// gothic-ai: hook tick';
      Code='  GothicAi::onTick();' },
+  @{ Id='dialog'; File='common\ui\dialogmenu.cpp';
+     Anchor='void DialogMenu::openPipe(Npc &player, Npc& npc, AiOuputPipe*& out) {';
+     Marker='// gothic-ai: hook dialog';
+     Code='  if(GothicAi::takeDialog(player,npc,out)) return;' },
   @{ Id='main'; File='game\main.cpp';
      Anchor='  Gothic               gothic;';
      Marker='// gothic-ai: hook main';

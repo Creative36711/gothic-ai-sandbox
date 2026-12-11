@@ -22,6 +22,7 @@
 #include "world/waypoint.h"
 #include "world/objects/npc.h"
 #include "game/constants.h"
+#include "game/aiouputpipe.h"
 #include "game/gamesession.h"
 
 #ifdef _WIN32
@@ -94,6 +95,13 @@ struct State {
   // человек при этом остаётся без поля ввода и не понимает, что делать.
   int64_t     talkDueMs = 0;       // когда открыть поле (0 — не надо)
   std::string talkNpc;             // с кем говорит игрок в этом поле
+  // «Рельсы вырезаны»: скриптовые диалоги не открываются, меню с готовыми
+  // вариантами не появляется, разговор ведёт режиссёр. Включается ключом
+  // `-bridge-ai-dialog` (лаунчер передаёт по умолчанию, `play --scripted`
+  // возвращает ванильное поведение).
+  bool        aiDialogs = false;
+  uint32_t    scriptDialogNpc = ~0u;  // с кем шёл перехваченный диалог
+  int         scriptLines = 0;        // сколько реплик скрипта ушло в лог
   bool        talkFree = false;    // поле открыто хуком, а не командой
   std::string talkFreeNpc;
   std::string pendingAsk;          // cmd_id команды `ask_player`, ждущей ответа
@@ -575,6 +583,50 @@ void beginAskPlayer(const Command& cmd) {
   Tempest::Log::i("[bridge] ask_player: поле открыто, жду Enter");
   }
 
+// Труба-заглушка для скриптовых диалогов в режиме «рельсы вырезаны».
+//
+// Скрипт Готики в диалоге говорит через `AiOuputPipe` и ждёт `isFinished()`.
+// Мы забираем трубу себе: реплики скрипта не печатаем (иначе на экране две
+// говорящие системы), но пишем в лог — по нему видно, что сценарий хотел
+// сказать, и это же станет контекстом для режиссёра.
+class ScriptPipe final : public AiOuputPipe {
+  public:
+    bool output(Npc& npc, std::string_view text) override {
+      return line(npc, text);
+      }
+    bool outputSvm(Npc& npc, std::string_view text) override {
+      return line(npc, text);
+      }
+    bool outputOv(Npc& npc, std::string_view text) override {
+      return line(npc, text);
+      }
+    bool printScr(Npc&, int, std::string_view msg, int, int, std::string_view) override {
+      auto& s = st();
+      s.scriptLines++;
+      Tempest::Log::i("[bridge] скрипт печатает: ", toUtf8(msg));
+      return true;
+      }
+    // Скрипт синхронный: «закончил» сразу, иначе сцена ждёт нас и мир стоит.
+    bool isFinished() override {
+      return true;
+      }
+    bool close() override {
+      return true;
+      }
+  private:
+    bool line(Npc& npc, std::string_view text) {
+      auto& s = st();
+      s.scriptLines++;
+      Tempest::Log::i("[bridge] скрипт говорит ", toUtf8(npc.displayName()), ": ", toUtf8(text));
+      return true;
+      }
+  };
+
+ScriptPipe& scriptPipe() {
+  static ScriptPipe p;
+  return p;
+  }
+
 // Висит на `Gothic::onDialogPipe`. Сигнал даёт и игрока, и собеседника, то есть
 // ровно ту пару, которую режиссёр ждёт в `dialog_open`. Заодно держим пару в
 // состоянии: по ней потом можно понять, чей это диалог, когда приходит
@@ -637,6 +689,23 @@ void emitWorldEvents(int64_t now) {
 
 } // namespace
 
+bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
+  auto& s = st();
+  if(!s.aiDialogs || !s.enabled)
+    return false;
+  auto* w = Gothic::inst().world();
+  if(w == nullptr)
+    return false;
+
+  s.scriptDialogNpc = w->npcId(&npc);
+  s.dialogNpc       = npcIdOf(*w, npc);
+  out               = &scriptPipe();
+
+  Tempest::Log::i("[bridge] диалог забран у движка: ", s.dialogNpc,
+                  " (игрок ", npcIdOf(*w, player), "), меню не открываю");
+  return true;
+  }
+
 void bridgeInitFromCommandLine() {
   auto& s = st();
   const auto argv = argvUtf8();
@@ -664,6 +733,13 @@ void bridgeInitFromCommandLine() {
       continue;
     s.autoSay = argv[i + 1];
     Tempest::Log::i("[bridge] autosay=", s.autoSay);
+    }
+  // Режим «рельсы вырезаны»: диалоги ведёт режиссёр, скриптовые меню молчат.
+  for(size_t i = 1; i < argv.size(); ++i) {
+    if(argv[i] != "-bridge-ai-dialog")
+      continue;
+    s.aiDialogs = true;
+    Tempest::Log::i("[bridge] ai-dialog: скриптовые диалоги выключены");
     }
   for(size_t i = 1; i < argv.size(); ++i) {
     if(argv[i] != "-bridge-holdinput")

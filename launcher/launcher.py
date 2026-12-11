@@ -991,6 +991,12 @@ def cmd_play(args: argparse.Namespace) -> int:
     if args.window:
         argv += ["-window"]
     argv += ["-bridge", f"127.0.0.1:{port}", "-devready", str(ready)]
+    # «Рельсы вырезаны»: скриптовые диалоги Готики не открываются, меню с
+    # готовыми вариантами не появляется — разговор ведёт режиссёр, игрок
+    # отвечает своими словами. Это и есть решение из docs/CONCEPT.md §1.
+    # `play --scripted` возвращает ванильное поведение (для сравнения).
+    if not args.scripted:
+        argv.append("-bridge-ai-dialog")
     # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
     # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
     # `-save q` стартует за 9-11 секунд. Проверено на живых прогонах.
@@ -1181,6 +1187,8 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--save-after", type=float, default=0.0,
                     help="через N секунд после загрузки мира сделать быстрый сейв "
                          "(пока экспериментально: см. docs/PLAY.md)")
+    pl.add_argument("--scripted", action="store_true",
+                    help="вернуть скриптовые диалоги Готики (меню с готовыми вариантами)")
     pl.add_argument("--window", action="store_true",
                     help="окно вместо полного экрана (для снимков; в окне курсор и камера мышью не работают)")
     pl.set_defaults(func=cmd_play)

@@ -669,6 +669,59 @@ class BridgeCodeStamp(unittest.TestCase):
         self.assertIn("прошлой версией кода", out.getvalue())
 
 
+def _play_argv(extra_args: list[str]) -> list[str]:
+    """Собрать argv игры так, как его строит `play` (без запуска движка)."""
+    seen: list[list[str]] = []
+    tmp = tempfile.TemporaryDirectory()
+    base = pathlib.Path(tmp.name)
+    game = base / "g2-g1mod-ru"
+    (game / "System").mkdir(parents=True)
+    (game / "System" / "Port.ini").write_text("[SETTINGS]\nWorld=World.zen\n")
+    exe = base / "Gothic2Notr.exe"
+    exe.write_bytes(b"MZ")
+    cfg = base / "config.json"
+    cfg.write_text(json.dumps({"game": {"gothic2_path": str(game), "opengothic_exe": str(exe)}}))
+
+    class P:
+        pid = 1
+        returncode = None
+        def poll(self): return None
+        def wait(self, timeout=None): return 0
+        def terminate(self): pass
+        def kill(self): pass
+
+    old = (launcher.CONFIG, launcher.subprocess.Popen, launcher.bridge_alive,
+           launcher.wait_first_hello)
+    launcher.CONFIG = cfg
+    launcher.subprocess.Popen = lambda argv, **kw: (seen.append(argv), P())[1]
+    launcher.bridge_alive = lambda port: False
+    launcher.wait_first_hello = lambda port, timeout=0: True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            launcher.main(["play", "--no-bridge", "--timeout", "0.1",
+                           "--ready", str(base / "ready.json"), *extra_args])
+    finally:
+        (launcher.CONFIG, launcher.subprocess.Popen, launcher.bridge_alive,
+         launcher.wait_first_hello) = old
+        tmp.cleanup()
+    return seen[-1]
+
+
+class RailsOff(unittest.TestCase):
+    """По умолчанию скриптовые диалоги выключены — это решение концепта.
+
+    `DialogMenu` в игре открывает меню с готовыми ответами, а он конфликтует с
+    режиссёром: игрок должен говорить своими словами. `--scripted` возвращает
+    ванильное поведение для сравнения.
+    """
+
+    def test_rails_off_by_default(self) -> None:
+        self.assertIn("-bridge-ai-dialog", _play_argv([]))
+
+    def test_scripted_flag_returns_vanilla(self) -> None:
+        self.assertNotIn("-bridge-ai-dialog", _play_argv(["--scripted"]))
+
+
 class ModFlag(unittest.TestCase):
     """Мод задаётся токеном `-game:<ini>`, иначе игра грузит ванильный мир.
 

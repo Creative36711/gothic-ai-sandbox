@@ -23,6 +23,9 @@
 
 #include <string_view>
 
+class Npc;
+class AiOuputPipe;
+
 namespace GothicAi {
 
 // Разбирает дополнительные ключи и подписывается на события движка.
@@ -32,6 +35,13 @@ void initFromCommandLine();
 // Вызывается из Gothic::tick (главный поток, каждый кадр): отсюда выполняются
 // отложенные save/exit, чтобы не трогать GPU из чужого потока.
 void onTick();
+
+// Забирает диалог у движка: в режиме «рельсы вырезаны» скриптовое меню не
+// открывается, а реплики скрипта уходят в наш канал (субтитры ведёт режиссёр).
+// Вызывается из `DialogMenu::openPipe` (одна строка вставки, см.
+// `tools/dev/update-upstream.ps1`, хук `dialog`).
+// true — диалог наш, движку его показывать не надо; false — обычное поведение.
+bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out);
 
 // Переносит героя на вейпоинт. false — мира нет или точки с таким именем нет.
 bool teleportToWaypoint(std::string_view waypoint);
