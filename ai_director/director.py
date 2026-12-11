@@ -84,6 +84,22 @@ def _strip_tool_calls(text: str) -> tuple[str, bool]:
     return " ".join(found.group(2).split()), True
 
 
+def _looks_like_line(text: str) -> bool:
+    """Похоже ли это на речь человека.
+
+    Свободные шлюзы иногда отвечают мусором: `X...`, `{"text": …}`, кусками
+    кода. Показать такое в диалоговом окне хуже, чем промолчать (живой кадр
+    2026-12-11), поэтому репликой считаем только текст, где есть буквы и нет
+    признаков разметки.
+    """
+    letters = sum(ch.isalpha() for ch in text)
+    if letters < 2:
+        return False
+    if any(sym in text for sym in ("{", "}", "```", "<|", "\n\n")):
+        return False
+    return True
+
+
 def _as_npc_line(thoughts: list[str]) -> str:
     """Вытащить реплику из свободного текста модели.
 
@@ -114,6 +130,8 @@ def _as_npc_line(thoughts: list[str]) -> str:
                     text = text[1:end]
                 break
         text = text.replace("**", "").replace("*", "").strip()
+        if not _looks_like_line(text):
+            continue
         if len(text) > 240:
             text = text[:237].rstrip() + "…"
         if text:
@@ -194,7 +212,36 @@ class Director:
                 result.thoughts.append(reply.text.strip())
             calls = [ToolCall.from_raw(tc) for tc in reply.tool_calls]
             if not calls:
+                # Модель ответила обычным текстом, без tool_call. Бесплатные шлюзы
+                # так делают регулярно: реплика есть, а движок её не видит.
+                # Принимаем текст как npc_say — но только если он похож на речь,
+                # и с одной повторной попыткой: иначе в диалоге оказывается
+                # `X...` или строчка кода (живой кадр 2026-12-11).
+                if slot == "dialog" and event is not None \
+                        and event.kind in {"dialog_open", "player_say"}:
+                    npc = str(event.payload.get("npc_id") or "").strip()
+                    line = _as_npc_line([reply.text])
+                    asked = bool(npc) and _wants_player_input(reply.text)
+                    if npc and line:
+                        calls = [ToolCall(call_id="fallback-text", tool="npc_say",
+                                          args={"npc_id": npc, "text": line})]
+                        self.log.append(f"fallback: текст модели принят как реплика {npc}")
+                    if asked:
+                        calls.append(ToolCall(call_id="fallback-ask", tool="ask_player",
+                                              args={"npc_id": npc}))
+                        self.log.append(f"fallback: модель просила ответ игрока — "
+                                        f"открываю поле ({npc})")
+                    if line or asked:
+                        break
+                    if attempt == 0 and reply.text.strip():
+                        rejects = [f"ответ не похож на реплику NPC: {reply.text.strip()[:60]!r}. "
+                                   f"Ответь ровно одним вызовом npc_say с текстом 1-2 предложения."]
+                        all_rejects.extend(rejects)
+                        continue
+                    self.log.append(f"fallback: ответ модели не реплика, промолчали: "
+                                    f"{reply.text.strip()[:80]!r}")
                 break
+
             good, bad = self.validator.filter_batch(calls, world_name)
             rejects = [msg for _, msg in bad]
             if capabilities is not None:
@@ -206,26 +253,6 @@ class Director:
                 continue                       # дали модели шанс исправиться
             calls = good  # даже если все вызовы отклонены, в движок ничего не уйдёт
             break
-
-        if not calls and slot == "dialog" and event is not None \
-                and event.kind in {"dialog_open", "player_say"}:
-            # Бесплатные шлюзы регулярно отвечают обычным текстом, без tool_call:
-            # модель «сказала» реплику, а движок её не видит и NPC молчит.
-            # Такой ответ — ровно то, что просили, поэтому принимаем его как
-            # npc_say от имени собеседника, а не выбрасываем.
-            npc = str(event.payload.get("npc_id") or "").strip()
-            line = _as_npc_line(result.thoughts)
-            if npc and line:
-                calls = [ToolCall(call_id="fallback-text", tool="npc_say",
-                                  args={"npc_id": npc, "text": line})]
-                self.log.append(f"fallback: текст модели принят как реплика {npc}")
-            # Тот же текстовый ответ мог содержать `ask_player()`: модель
-            # хотела отдать ход игроку. Без этого разговор обрывался после
-            # первой реплики NPC — игроку нечего было отвечать.
-            if npc and any(_wants_player_input(str(t)) for t in result.thoughts):
-                calls.append(ToolCall(call_id="fallback-ask", tool="ask_player",
-                                      args={"npc_id": npc}))
-                self.log.append(f"fallback: модель просила ответ игрока — открываю поле ({npc})")
 
         if len(calls) > self.max_tools:
             calls = calls[: self.max_tools]

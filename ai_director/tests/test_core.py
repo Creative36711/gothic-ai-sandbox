@@ -252,6 +252,21 @@ class TestToolCallAsText(unittest.TestCase):
         self.assertNotIn("npc_say", [c.tool for c in res.commands])
         self.assertIn("ask_player", [c.tool for c in res.commands])
 
+    def test_junk_text_is_not_shown_and_gets_one_retry(self):
+        """`X...` в диалоговом окне — тоже брак: мусор не показываем, просим ещё раз."""
+        self.llm.replies = [LlmReply(text="X...", tool_calls=[]),
+                            LlmReply(text="Чего тебе надо?", tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        said = [c for c in res.commands if c.tool == "npc_say"]
+        self.assertEqual(len(said), 1)
+        self.assertEqual(said[0].args["text"], "Чего тебе надо?")
+
+    def test_junk_after_retry_keeps_npc_silent(self):
+        self.llm.replies = [LlmReply(text="X...", tool_calls=[]),
+                            LlmReply(text="...", tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        self.assertEqual(res.commands, [])
+
     def test_plain_text_still_becomes_a_line(self):
         self.llm.replies = [LlmReply(text="Ты новенький, да?", tool_calls=[])]
         res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
