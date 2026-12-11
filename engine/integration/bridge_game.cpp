@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -110,6 +111,10 @@ struct State {
   bool        dlgTaken   = false;     // труба диалога у нас, ответ ещё не дан
   int         dlgAnswers = 0;         // сколько вариантов мы уже выбрали
   int64_t     dlgNextMs  = 0;         // когда отвечать (даём скрипту договорить)
+  // Скрипт портовой версии умеет перезапускать вступление десятки раз в
+  // минуту. Разговор мы всё равно ведём сами, поэтому в мост уходит одно
+  // событие на NPC в минуту, а не 720.
+  std::map<std::string,int64_t> greetedMs;
   uint32_t    aiDialogPlayer  = ~0u;
   int         scriptLines = 0;        // сколько реплик скрипта ушло в лог
   bool        talkFree = false;    // поле открыто хуком, а не командой
@@ -669,6 +674,18 @@ class DialogHook {
         worldName = toUtf8(w->name());
         }
       s.dialogNpc = id;
+
+      // Портовый скрипт умеет перезапускать вступление десятки раз в минуту
+      // (на живом прогоне — 720 раз). Режиссёру один и тот же разговор нужен
+      // один раз: второй и последующие за минуту глотаем здесь, иначе панель
+      // переоткрывается и мост захлёбывается событиями.
+      const int64_t now = nowMs();
+      auto it = s.greetedMs.find(id);
+      const bool first = (it == s.greetedMs.end()) || (now - it->second > 60000);
+      if(!first)
+        return;
+      s.greetedMs[id] = now;
+
       Tempest::Log::i("[bridge] event dialog_open ", id);
       s.ws.sendText(eventFrame("dialog_open", id, worldName, "\"topic_hint\":\"\""));
       // Даём режиссёру 2.5 с на первую реплику NPC, потом открываем поле сами:
