@@ -88,6 +88,14 @@ struct State {
   // `ask_player` нельзя обслуживать внутри тика: тик — часть кадра, и пока он
   // крутит цикл событий, `MainWindow` не рисует. Поле ввода появлялось бы
   // «в никуда». Поэтому команда запоминается и живёт до Enter в `bridgeOnTick`.
+  // Панель «Сказать:» открывается сама, как только движок начал диалог.
+  // Опираться на `ask_player` нельзя: его присылает модель, а бесплатные
+  // шлюзы регулярно отвечают одной репликой NPC и забывают про ask_player —
+  // человек при этом остаётся без поля ввода и не понимает, что делать.
+  int64_t     talkDueMs = 0;       // когда открыть поле (0 — не надо)
+  std::string talkNpc;             // с кем говорит игрок в этом поле
+  bool        talkFree = false;    // поле открыто хуком, а не командой
+  std::string talkFreeNpc;
   std::string pendingAsk;          // cmd_id команды `ask_player`, ждущей ответа
   std::string pendingAskNpc;       // кому адресована реплика
   bool        pendingAskAuto = false; // текст для этого ввода — из -bridge-autosay
@@ -545,6 +553,12 @@ class DialogHook {
       s.dialogNpc = id;
       Tempest::Log::i("[bridge] event dialog_open ", id);
       s.ws.sendText(eventFrame("dialog_open", id, worldName, "\"topic_hint\":\"\""));
+      // Даём режиссёру 2.5 с на первую реплику NPC, потом открываем поле сами:
+      // разговор обязан продолжаться, даже если модель промолчала или упала.
+      if(s.enabled) {
+        s.talkDueMs = nowMs() + 2500;
+        s.talkNpc   = id;
+        }
       }
   };
 
@@ -708,11 +722,35 @@ void bridgeOnTick() {
         s.playerInput.open("Сказать:");
         }
       }
+    // Поле по хуку диалога: если режиссёр уже прислал ask_player, ничего не
+    // делаем — иначе человек увидит два поля подряд.
+    if(s.talkDueMs > 0 && now >= s.talkDueMs) {
+      s.talkDueMs = 0;
+      if(!s.playerInput.isOpen() && s.pendingAsk.empty()) {
+        s.talkFree    = true;
+        s.talkFreeNpc = s.talkNpc.empty() ? s.dialogNpc : s.talkNpc;
+        s.playerInput.open("Сказать:");
+        Tempest::Log::i("[bridge] поле открыто хуком диалога: ", s.talkFreeNpc);
+        }
+      }
     if(!s.playerInput.isOpen() || !s.playerInput.step())
       return;
     const std::string txt = s.playerInput.text();
     const std::string npc = s.pendingAskNpc;
     Tempest::Log::i("[bridge] ввод завершён: text=", txt);
+    if(s.talkFree) {
+      // Поле открыл хук диалога: реплика уходит событием, команды нет.
+      s.talkFree = false;
+      const std::string who = s.talkFreeNpc.empty() ? npc : s.talkFreeNpc;
+      std::string ex = "\"text\":\"" + jsonEscape(txt) + "\"";
+      if(!who.empty())
+        ex += ",\"npc_id\":\"" + jsonEscape(who) + "\"";
+      if(!txt.empty() && haveNet) {
+        Tempest::Log::i("[bridge] event player_say(хук) ", who, " <- ", txt);
+        s.ws.sendText(eventFrame("player_say", who, s.worldName, ex));
+        }
+      return;
+      }
     if(!s.pendingAskAuto && s.pendingAsk.empty())
       return;
     std::string extra = "\"text\":\"" + jsonEscape(txt) + "\"";
