@@ -236,26 +236,47 @@ auto buildWorldSnapshot() -> std::string {
   std::vector<NpcRow> rows;
   NpcRow hero;
   bool   hasHero = false;
-  auto&  known   = st().nearby;
+  auto&  s       = st();
+  auto&  known   = s.nearby;
   known.clear();
   if(Npc* pl = w->player()) {
     hero    = npcRow(*w, *pl);
     hasHero = true;
     rows.reserve(kNearbyLimit);
     const auto center = pl->position();
-    auto collect = [&](float radius) {
-      w->detectNpc(center, radius, [&](Npc& n) {
-        if(&n == pl || rows.size() >= kNearbyLimit)
+    // Один и тот же NPC не должен попасть в снимок дважды: режиссёр считает
+    // адресатов, а не строки.
+    auto addNpc = [&](Npc& n) {
+      if(&n == pl || rows.size() >= kNearbyLimit)
+        return;
+      const auto id = npcIdOf(*w, n);
+      for(const auto& it : known) {
+        if(it.first == id)
           return;
-        rows.push_back(npcRow(*w, n));
-        known.emplace_back(npcIdOf(*w, n), &n);
-        });
+        }
+      rows.push_back(npcRow(*w, n));
+      known.emplace_back(id, &n);
       };
-    // Сначала ближний радиус; если рядом никого не нашлось (герой стоит в
-    // стороне от людей), берём шире — режиссёру нужен хоть кто-то адресуемый.
+    // 1. Собственный «рядом» движка (`npcNear`): по нему же работает подсветка
+    // цели, значит он заведомо живой. В порту G1 радиусный обход ниже отдавал
+    // пусто — режиссёр получал снимок, где кроме игрока нет ни одного NPC, и
+    // отклонял любую реплику как `unknown_npc` (живой прогон 2026-12-09).
+    w->detectNpcNear(addNpc);
+    // 2. Радиусный обход — расширение: в G2 `npcNear` узкий.
+    auto collect = [&](float radius) {
+      w->detectNpc(center, radius, addNpc);
+      };
     collect(kNearbyRadius);
     if(rows.empty())
       collect(kNearbyRadius * 4.f);
+    // 3. Собеседник открытого диалога обязан быть в снимке, даже если формально
+    // далеко (скриптовая сцена, разговор через триггер): иначе модель не может
+    // ему ответить — `npc_say` отклонится валидатором.
+    if(s.dialogNpc.rfind("NPC:", 0) == 0) {
+      const auto id = uint32_t(std::strtoul(s.dialogNpc.c_str() + 4, nullptr, 10));
+      if(Npc* n = w->npcById(id))
+        addNpc(*n);
+      }
     }
 
   const auto t = w->time();
