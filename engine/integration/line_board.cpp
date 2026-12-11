@@ -22,13 +22,15 @@ namespace {
 // Аварийная трассировка с немедленным сбросом на диск: `Tempest::Log`
 // буферизует строки, и при падении последние шаги теряются — именно так
 // «падение в отрисовке» выглядело как «игра просто закрылась».
-void trace(const char* what) {
+void trace(const char* what, int line = 0) {
   FILE* f = std::fopen("bridge_trace.txt", "a");
   if(f == nullptr)
     return;
-  std::fprintf(f, "%s\n", what);
+  std::fprintf(f, "%d %s\n", line, what);
   std::fclose(f);
   }
+
+#define TRACE(x) trace(x, __LINE__)
 
 int64_t wallMs() {
   using namespace std::chrono;
@@ -288,8 +290,10 @@ void LineBoard::layout() {
 
   trace("layout:measured");
   const int active = tail.empty() ? -1 : int(tail.size()) - 1;
+  trace("layout:setContent");
   panel->setContent(tail, namePx, textPx, active,
                     "Разговор — Enter отправить, Esc отмена");
+  trace("layout:setGeometry");
   panel->setGeometry(px, py, pw, ph);
   trace("layout:geometry");
   }
@@ -311,6 +315,7 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
     return;
     }
   trace("show:begin");
+  try {
   ensureBuilt();
   trace("show:built");
   LineEntry en;
@@ -325,17 +330,24 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
   // Одна и та же реплика дважды подряд — это не диалог, а эхо моста.
   if(!lines.empty() && lines.back().text == en.text && lines.back().playerLine == en.playerLine)
     return;
+  trace("show:before-push");
   lines.push_back(std::move(en));
   trace("show:pushed");
   while(lines.size() > kMaxLines * 2)
     lines.pop_front();
   untilMs = wallMs() + int64_t(std::max(seconds, 1)) * 1000;
+  trace("show:until");
   overlay->setVisible(true);
   trace("show:visible");
   layout();
   trace("show:laid-out");
-  Tempest::Log::i("[bridge] журнал: layout готов");
   overlay->update();
+  trace("show:updated");
+  } catch(const std::exception& e) {
+  trace(e.what(), -1);
+  } catch(...) {
+  trace("unknown exception", -2);
+  }
   Tempest::Log::i("[bridge] журнал: ", int(lines.size()), " реплик, panel=",
                   panel->x(), ",", panel->y(), ",", panel->w(), "x", panel->h());
   }
