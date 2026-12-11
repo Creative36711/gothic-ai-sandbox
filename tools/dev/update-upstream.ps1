@@ -47,6 +47,13 @@ $HOOKS = @(
      Anchor='    if((state&BS_MAX)!=BS_NONE)';
      Marker='// gothic-ai: hook talk';
      Code='    if(GothicAi::playerTalk(other)) return true;' },
+  # `AI_ProcessInfos` — единственная дверь, через которую скрипт начинает
+  # разговор. Закрываем её здесь: info-диалога не существует, а NPC всё равно
+  # зовёт режиссёра через `npcWantsTalk`.
+  @{ Id='talk_rails'; File='common\game\gamescript.cpp';
+     Anchor='    aiOutOrderId=0;';
+     Marker='// gothic-ai: hook talk_rails';
+     Code='    if(npc!=nullptr && GothicAi::npcWantsTalk(*npc)) return;' },
   @{ Id='main'; File='game\main.cpp';
      Anchor='  Gothic               gothic;';
      Marker='// gothic-ai: hook main';
