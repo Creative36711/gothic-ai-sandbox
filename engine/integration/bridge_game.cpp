@@ -81,6 +81,10 @@ struct State {
   int64_t     autoStartMs = 0;     // когда заметили загруженный мир
   std::string dialogNpc;           // "NPC:<id>" открытого диалога ("" — нет)
   std::string lastSayId;           // кому адресован последний npc_say
+  // Показанная реплика: когда догрузится озвучка, перерисуем её по настоящей
+  // длине звука, чтобы текст не гас раньше голоса.
+  std::string lastLineText;
+  std::string lastLineSpeaker;
   std::string lastSayText;         // его текст — нужен, если озвучка придёт позже
   Tempest::SoundEffect voice;      // проигрывается в тике, не в потоке сокета
   std::string voicePath;           // ждёт тика, чтобы загрузиться в главном потоке
