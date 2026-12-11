@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <string_view>
+#include <vector>
 
 #include <Tempest/Application>
 #include <Tempest/Brush>
@@ -31,6 +32,43 @@ Tempest::Font makeFont(float px) {
 
 constexpr float kNameK   = 0.20f;   // имя — пятой части высоты плашки
 constexpr float kTextK   = 0.34f;   // реплика — трети
+
+// Перенос по словам. `Painter::drawText` с шириной сам переносит, но выравнивает
+// по центру только весь блок: вторая строка прилипает к левому краю. В
+// диалоговом окне игры каждая строка по центру, поэтому режем сами.
+std::vector<std::string> wrapLines(const Tempest::Font& f, int maxW, std::string_view text) {
+  std::vector<std::string> out;
+  std::string cur;
+  auto flush = [&]() {
+    if(!cur.empty()) {
+      out.push_back(cur);
+      cur.clear();
+      }
+    };
+  for(size_t i = 0; i < text.size();) {
+    if(text[i] == '\n') {
+      flush();
+      ++i;
+      continue;
+      }
+    size_t j = i;
+    while(j < text.size() && text[j] != ' ' && text[j] != '\n')
+      ++j;
+    const std::string word(text.substr(i, j - i));
+    const std::string probe = cur.empty() ? word : (cur + " " + word);
+    if(!cur.empty() && int(f.textSize(probe).w) > maxW) {
+      flush();
+      cur = word;
+      } else {
+      cur = probe;
+      }
+    i = j;
+    while(i < text.size() && text[i] == ' ')
+      ++i;
+    }
+  flush();
+  return out;
+  }
 
 } // namespace
 
@@ -73,8 +111,13 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
       p.setBrush(Tempest::Brush(Tempest::Color(0.95f, 0.94f, 0.90f, 1.f)));
     else
       p.setBrush(Tempest::Brush(Tempest::Color(0.96f, 0.86f, 0.52f, 1.f)));
-    p.drawText(std::max(w() / 30, 8), y, w() - 2 * std::max(w() / 30, 8), h() - y - pad,
-               std::string_view(text), Tempest::AlignHCenter);
+    const int x0   = std::max(w() / 30, 8);
+    const int maxW = w() - 2 * x0;
+    const int lh   = int(float(textPx) * 1.3f);
+    for(const auto& line : wrapLines(f, maxW, text)) {
+      p.drawText(x0, y, maxW, lh, std::string_view(line), Tempest::AlignHCenter);
+      y += lh;
+      }
     }
   }
 
@@ -117,7 +160,8 @@ void LineBoard::layout() {
   // Фиксированная высота обрезала третью строку (кадр `docs/shots/shotB.jpg`).
   Tempest::Font tf = makeFont(float(textPx));
   const int innerW = pw - 2 * std::max(pw / 30, 8);
-  const int textH  = std::max(int(tf.textSize(innerW, text).h), textPx);
+  const int lines  = std::max(int(wrapLines(tf, innerW, text).size()), 1);
+  const int textH  = lines * int(float(textPx) * 1.3f);
   const int nameH  = speaker.empty() ? 0 : namePx + std::max(namePx / 3, 4);
 
   int ph = pad + nameH + textH + pad;
