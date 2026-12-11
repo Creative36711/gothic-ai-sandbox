@@ -836,6 +836,19 @@ def cmd_play(args: argparse.Namespace) -> int:
     for line in play_warnings(cfg, fake=args.fake):
         print(line)
 
+    # Кто именно будет отвечать за NPC — до запуска игры. Человеку важно
+    # видеть разницу между «шлюз без ключа» и «мой платный», иначе 429 от
+    # бесплатного шлюза выглядит как «режиссёр сломался».
+    try:
+        from ai_director.presets import KEYLESS_PROVIDERS, load_routing
+        routing = load_routing(cfg)
+        print(f"модели: {routing.preset.name} @ {routing.provider.label or routing.provider.id}")
+        if routing.provider.id in KEYLESS_PROVIDERS:
+            print("  шлюз без ключа: при лимите (429) режиссёр сам переключится "
+                  "на запасной бесплатный")
+    except Exception as exc:                     # конфиг битый — скажем об этом
+        print(f"! не разобрал пресет/провайдера: {exc}")
+
     # Порт мог остаться за процессом, который мы не сможем опознать (у него
     # пустая командная строка). Решаем это ДО подъёма своего моста: иначе
     # «порт занят» срабатывает уже на своём же мосте, и игра уходит на

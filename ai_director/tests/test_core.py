@@ -12,7 +12,8 @@ sys.path.insert(0, str(ROOT))
 
 from ai_director.bridge import Bridge, slot_for  # noqa: E402
 from ai_director.director import Director, load_tools_spec  # noqa: E402
-from ai_director.llm import ChatClient, LlmReply, ScriptedLlm, Usage, build_system_prompt  # noqa: E402
+from ai_director.llm import (ChatClient, FailoverLlm, LlmReply, ScriptedLlm, Usage,  # noqa: E402
+                             build_client, build_system_prompt)
 from ai_director.memory import HashingEmbedder, Memory  # noqa: E402
 from ai_director.models import Event, ToolCall, WorldSnapshot  # noqa: E402
 from ai_director.navigation import Navigation, WayNet  # noqa: E402
@@ -491,6 +492,53 @@ class TestLlmClient(unittest.TestCase):
         self.assertEqual(msgs[0]["role"], "system")
         self.assertTrue(msgs[0]["content"].startswith("ЖЁСТКО"))
         self.assertEqual(msgs[1]["content"], "СРЕЗ")
+
+
+class TestFailover(unittest.TestCase):
+    """Лимит одного бесплатного шлюза не должен замолчать разговор."""
+
+    def _client(self, pid: str, transport) -> ChatClient:
+        from ai_director.presets import DEFAULT_PROVIDERS
+        prov = DEFAULT_PROVIDERS[pid]
+        return ChatClient(prov, "m", max_retries=0, transport=transport)
+
+    def test_second_gateway_answers_after_429(self):
+        import urllib.error
+
+        def limited(req, timeout):
+            raise urllib.error.HTTPError("u", 429, "rate limit", {}, None)  # type: ignore[arg-type]
+
+        good = lambda req, t: json.dumps(  # noqa: E731
+            {"choices": [{"message": {"content": "ok"}}]}).encode()
+        llm = FailoverLlm([self._client("ovh", limited), self._client("grexlabs", good)])
+        reply = llm.complete([{"role": "user", "content": "x"}])
+        self.assertTrue(reply.ok)
+        self.assertEqual(reply.text, "ok")
+
+    def test_all_gateways_down_reports_each(self):
+        import urllib.error
+
+        def limited(req, timeout):
+            raise urllib.error.HTTPError("u", 429, "rate limit", {}, None)  # type: ignore[arg-type]
+
+        llm = FailoverLlm([self._client("ovh", limited), self._client("grexlabs", limited)])
+        reply = llm.complete([{"role": "user", "content": "x"}])
+        self.assertFalse(reply.ok)
+        self.assertIn("ovh", reply.error)
+        self.assertIn("grexlabs", reply.error)
+
+    def test_keyless_primary_gets_fallbacks(self):
+        r = load_routing({"preset": "anonym", "provider": {"id": "ovh"}})
+        client = build_client(r)
+        self.assertIsInstance(client, FailoverLlm)
+        ids = [c.provider.id for c in client.chain]
+        self.assertEqual(ids[0], "ovh")
+        self.assertIn("grexlabs", ids)
+        self.assertEqual(len(ids), len(set(ids)), "один шлюз не должен повторяться")
+
+    def test_paid_provider_has_no_silent_fallback(self):
+        r = load_routing({"provider": {"id": "proxyapi", "api_key": "sk-x"}})
+        self.assertIsInstance(build_client(r), ChatClient)
 
 
 class TestBridge(unittest.TestCase):

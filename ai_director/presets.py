@@ -151,6 +151,21 @@ DEFAULT_PRESETS["anonym_alt"] = Preset(
 # а клиент отказывается, и это выглядит как «шлюз не работает».
 KEYLESS_PROVIDERS = frozenset({"local", "ovh", "pollinations", "grexlabs"})
 
+# Модель, которую надо просить у шлюза без ключа, если пресет писался под
+# другого провайдера. Имена моделей у шлюзов разные, и «gpt-oss-20b» у
+# GrexLabs — это 404, а не «шлюз умер».
+KEYLESS_MODELS: dict[str, str] = {
+    "ovh": "gpt-oss-20b",
+    "pollinations": "openai",
+    "grexlabs": "auto:free",
+}
+
+# Запасные шлюзы в порядке предпочтения. Порядок — по опыту живых прогонов
+# 2026-12-09 с машины в РФ: OVH отдаёт 429, Pollinations отвечает за ~7 с,
+# GrexLabs ответил tool_calls с первого раза. Основной шлюз всегда первый,
+# этот список — только «кто следующий».
+KEYLESS_FALLBACK_ORDER = ("grexlabs", "pollinations", "ovh")
+
 DEFAULT_PRESET = "naemnik"
 
 
@@ -168,6 +183,22 @@ class Routing:
     def describe(self) -> str:
         models = ", ".join(f"{k}={v}" for k, v in self.preset.models.items())
         return f"{self.preset.name} @ {self.provider.label or self.provider.id}: {models}"
+
+
+def fallback_providers(routing: "Routing") -> list[Provider]:
+    """Шлюзы, которыми можно подменить основной, если тот упёрся в лимит.
+
+    Только без ключа: подставлять шлюз, который потребует ключ, — значит
+    менять «молчит из-за лимита» на «молчит из-за 401». Основной шлюз в
+    список не попадает: его пробует клиент, который стоит первым в цепочке.
+    """
+    out: list[Provider] = []
+    for pid in KEYLESS_FALLBACK_ORDER:
+        if pid == routing.provider.id or pid not in DEFAULT_PROVIDERS:
+            continue
+        base = DEFAULT_PROVIDERS[pid]
+        out.append(Provider(id=base.id, base_url=base.base_url, label=base.label))
+    return out
 
 
 def load_routing(cfg: dict[str, Any] | None = None) -> Routing:
