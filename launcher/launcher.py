@@ -257,7 +257,81 @@ def cmd_preset(args: argparse.Namespace) -> int:
     return 0
 
 
+PROBE_TOOLS = [{"type": "function", "function": {
+    "name": "npc_say", "description": "Сказать реплику от лица NPC",
+    "parameters": {"type": "object",
+                   "properties": {"npc_id": {"type": "string"}, "text": {"type": "string"}},
+                   "required": ["npc_id", "text"]}}}]
+
+
+def probe_gateway(provider, model: str) -> tuple[bool, str]:
+    """Одна проверка шлюза: возвращает (умеет ли tool calling, чем закончилось).
+
+    Вынесено из `cmd_probe`, чтобы `probe --free` мерил все бесплатные шлюзы
+    одной меркой. Мерить ключом «ответил ли текстом» нельзя: модель без
+    инструментов в игре молчит, хотя формально жива.
+    """
+    from ai_director.llm import ChatClient
+
+    client = ChatClient(provider, model, timeout=60, max_retries=0)
+    reply = client.complete(
+        [{"role": "system", "content": "Ты режиссёр в Gothic. Собеседник: Стражник, id NPC:3."},
+         {"role": "user", "content": "Стражник смотрит на тебя. Ответь репликой через npc_say."}],
+        tools=PROBE_TOOLS, max_tokens=200)
+    if reply.ok and reply.tool_calls:
+        name = reply.tool_calls[0].get("function", {}).get("name")
+        return True, f"tool_calls: {name}"
+    if reply.ok:
+        if not reply.text:
+            return False, "пустой ответ (шлюз перегружен)"
+        return False, f"без tool_calls: {reply.text[:60]!r}"
+    return False, f"ошибка: {reply.error}"
+
+
+def cmd_probe_free(args: argparse.Namespace) -> int:
+    """Проверить все шлюзы без ключа и сказать, каким играть.
+
+    Смысл: «бесплатный шлюз» — это не свойство репозитория, а состояние
+    чужого сервиса. Проверять надо с той машины, где играют, и в тот день,
+    когда играют: лимиты по IP, региональные блоки и снятые модели меняются.
+    """
+    from ai_director.presets import DEFAULT_PRESETS, DEFAULT_PROVIDERS, KEYLESS_PROVIDERS
+
+    only = [p.strip() for p in args.providers.split(",") if p.strip()] if args.providers else []
+    ids = only or [p for p in DEFAULT_PROVIDERS if p in KEYLESS_PROVIDERS and p != "local"]
+    ok_ids: list[str] = []
+    for pid in ids:
+        base = DEFAULT_PROVIDERS.get(pid)
+        if base is None:
+            print(f"{pid:<12} нет такого шлюза")
+            continue
+        # Модель берём из первого пресета на этом шлюзе: пресет — это то,
+        # что человек реально включит, и проверять надо именно его.
+        model = ""
+        for preset in DEFAULT_PRESETS.values():
+            if preset.provider == pid:
+                model = preset.model_for("dialog")
+                break
+        model = model or "default"
+        ok, note = probe_gateway(base, model)
+        if ok:
+            ok_ids.append(pid)
+        print(f"{'OK ' if ok else 'НЕТ'} {pid:<12} {model:<12} {note}")
+    if not ok_ids:
+        print("\nни один шлюз без ключа не ответил инструментами — проверь сеть/VPN "
+              "или возьми ключ (`key set --provider proxyapi`)")
+        return 1
+    best = ok_ids[0]
+    preset_for = next((p.id for p in DEFAULT_PRESETS.values() if p.provider == best), "")
+    print(f"\nиграть: python launcher/launcher.py preset {preset_for or best}")
+    if len(ok_ids) > 1:
+        print(f"запасные: {', '.join(ok_ids[1:])} — переключаются тем же `preset`")
+    return 0
+
+
 def cmd_probe(args: argparse.Namespace) -> int:
+    if getattr(args, "free", False):
+        return cmd_probe_free(args)
     from ai_director.llm import ChatClient
     from ai_director.presets import load_routing
 
@@ -856,9 +930,15 @@ def cmd_play(args: argparse.Namespace) -> int:
 
     menu_mode = False
     argv = [str(exe), "-g", str(game.get("gothic2_path", "")),
-            "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini"),
-            "-window", "-bridge", f"127.0.0.1:{port}",
-            "-devready", str(ready)]
+            "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini")]
+    # Полный экран — не косметика, а лечение двух жалоб человека сразу.
+    # В оконном режиме движок сам показывает курсор (`setCursorShape(Arrow)`
+    # в `MainWindow::setFullscreen`) и отключает поворот камеры мышью
+    # (`processMouse(event, isFullscreen)`): получается «в игре виден курсор»
+    # и «управление неудобное». Окно оставлено для наших снимков и отладки.
+    if args.window:
+        argv += ["-window"]
+    argv += ["-bridge", f"127.0.0.1:{port}", "-devready", str(ready)]
     # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
     # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
     # `-save q` стартует за 9-11 секунд. Проверено на живых прогонах.
@@ -952,6 +1032,13 @@ def cmd_play(args: argparse.Namespace) -> int:
             print(memory_note())
 
     print("дальше: заговори с NPC (действие use) — реплики пойдут субтитром в игру")
+    # Короткая шпаргалка в консоль: человек читает её до того, как окно игры
+    # перекроет всё. Без неё «как заговорить» приходилось объяснять словами.
+    print("  шпаргалка: подойди к NPC вплотную и нажми Ctrl — он заговорит;")
+    print("             панель «Сказать:» вверху экрана: набери фразу, Enter — отправить, Esc — отмена.")
+    print("             ходить — стрелки или WASD, мышь — камера, Tab — инвентарь, Esc — меню.")
+    if args.window:
+        print("  ! окно: движок показывает курсор и не крутит камеру мышью — это режим отладки.")
     if args.detach:
         # Поднять и вернуть управление. Нужно агенту: иначе `play` висит на
         # ожидании моста, и задача в канале остаётся в `claimed` навсегда —
@@ -998,6 +1085,10 @@ def main(argv: list[str] | None = None) -> int:
 
     pr = sub.add_parser("probe")
     pr.add_argument("--model", default="", help="проверить конкретную модель")
+    pr.add_argument("--free", action="store_true",
+                    help="проверить все шлюзы без ключа и сказать, каким играть")
+    pr.add_argument("--providers", default="",
+                    help="через запятую: какие шлюзы проверять в --free")
     pr.set_defaults(func=cmd_probe)
 
     pl = sub.add_parser("play", help="поднять мост и запустить игру")
@@ -1020,6 +1111,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="погасить мост прошлого запуска и отложить его базу")
     pl.add_argument("--detach", action="store_true",
                     help="поднять и выйти, оставив мост и игру работать")
+    pl.add_argument("--window", action="store_true",
+                    help="окно вместо полного экрана (для снимков; в окне курсор и камера мышью не работают)")
     pl.set_defaults(func=cmd_play)
 
     args = ap.parse_args(argv)

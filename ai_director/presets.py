@@ -57,6 +57,11 @@ DEFAULT_PROVIDERS: dict[str, Provider] = {
                     "OVHcloud (без ключа, ~2 зап./мин)"),
     "pollinations": Provider("pollinations", "https://text.pollinations.ai/openai",
                              "Pollinations (без ключа)"),
+    # Третий шлюз без ключа и без регистрации: модели с суффиксом `:free`
+    # (и `auto:free`) принимаются без заголовка Authorization. Заявлен tool
+    # calling, поэтому проверять надо именно вызовом инструмента (`probe`).
+    "grexlabs": Provider("grexlabs", "https://www.grexlabs.in/api/v1",
+                         "GrexLabs (без ключа, :free)"),
 }
 
 
@@ -133,10 +138,18 @@ DEFAULT_PRESETS["anonym_slow"] = Preset(
     note="0 ₽ тоже, но ~7 с на ответ. Зато без лимита 2/мин — годится, "
          "когда OVH упёрся в 429.")
 
+DEFAULT_PRESETS["anonym_alt"] = Preset(
+    id="anonym_alt", name="Аноним 3 (GrexLabs, без ключа)", price_10h=0,
+    tts_policy="key_only",
+    models={slot: "auto:free" for slot in SLOTS}, provider="grexlabs",
+    note="0 ₽ и без аккаунта: GrexLabs отдаёт модели с суффиксом :free без "
+         "Authorization. Запасной шлюз, когда OVH ответил 429, а Pollinations "
+         "слишком медленный. Жив ли — показывает `launcher.py probe --free`.")
+
 # Провайдеры, работающие без ключа: публичные шлюзы с лимитом по IP.
 # Один источник правды для проверок «нужен ли ключ» — иначе launcher пускает,
 # а клиент отказывается, и это выглядит как «шлюз не работает».
-KEYLESS_PROVIDERS = frozenset({"local", "ovh", "pollinations"})
+KEYLESS_PROVIDERS = frozenset({"local", "ovh", "pollinations", "grexlabs"})
 
 DEFAULT_PRESET = "naemnik"
 
