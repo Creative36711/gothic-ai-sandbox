@@ -964,7 +964,6 @@ def cmd_play(args: argparse.Namespace) -> int:
     ready.parent.mkdir(parents=True, exist_ok=True)
     ready.unlink(missing_ok=True)
 
-    menu_mode = False
     used_save = False
     # ВАЖНО: мод задаётся одним токеном `-game:<имя.ini>`, а не парой
     # `-game <путь>`. В upstream (`CommandLine`, `arg.find("-game:")==0`)
@@ -1017,25 +1016,23 @@ def cmd_play(args: argparse.Namespace) -> int:
     # каталог `Saves/current` остался пустым, а `play` всё равно подавал
     # `-save q`. Игра висела на загрузке (CPU рос, маркер не появлялся), и
     # со стороны это выглядело как «мост сломался». Проверяем до запуска.
+    # `-nomenu` сам по себе — это «начать новую игру»: при отсутствии сейва
+    # движок делает `startGame(defaultWorld())` и грузит стартовый мир.
+    # Проверено на живой игре 2026-12-11: маркер готовности за 65 с, Ксардас
+    # заговорил сам, меню не показывалось. `-w WORLD.ZEN` при этом падает
+    # (`0xC0000005`), а `-nomenu` — нет. Поэтому меню человеку не показываем:
+    # он его не просил и не знал, что нажимать.
     if args.world:
         argv += ["-w", args.world]
     elif args.new:
-        # `--new` — это меню с подсказкой, а не `-w`: `-w WORLD.ZEN` на этой
-        # сборке падает с `0xC0000005`, а нажатие «Новая игра» в меню
-        # запускает ту же новую игру через `onStartGame(defaultWorld())`,
-        # то есть тем же кодом, который в игре работает.
-        menu_mode = True
-        print("новая игра: открываю меню — выбери «Новая игра».")
-        print("  так надёжнее: `-w WORLD.ZEN` на этой сборке падает с 0xC0000005,")
-        print("  а пункт меню загружает мир тем же путём, что и всегда.")
+        argv += ["-nomenu"]
+        print("новая игра без меню (-nomenu)")
     elif quick_save_exists(exe, str(game.get("gothic2_path", ""))):
         argv += ["-save", "q"]
         used_save = True
     else:
-        menu_mode = True
-        print("! быстрого сейва нет — открываю меню.")
-        print("  Дальше в игре: «Новая игра» → пролог → Колония.")
-        print("  «Продолжить» будет пустым: грузить нечего.")
+        argv += ["-nomenu"]
+        print("быстрого сейва нет — начинаю новую игру (без меню)")
     if args.tp:
         argv += ["-devtp", args.tp]
     if args.save_after > 0:
@@ -1053,8 +1050,7 @@ def cmd_play(args: argparse.Namespace) -> int:
         # гадать по его описанию дороже, чем показать решения лаунчера.
         print("--dry-run: игру не запускаю. Что было бы запущено:")
         print("  " + " ".join(argv))
-        if menu_mode:
-            print("  режим: меню (сейв не найден или --new)")
+        print("  режим: " + ("сейв" if used_save else ("-w " + args.world if args.world else "новая игра (-nomenu)")))
         for cand in quick_save_candidates(exe, str(game.get("gothic2_path", ""))):
             note = ""
             if cand.parent == exe.parent:
@@ -1093,12 +1089,7 @@ def cmd_play(args: argparse.Namespace) -> int:
             # сборки, игра молча остаётся ни с чем, и это выглядит как поломка.
             print("  был передан `-save q`: сейв есть, но мир не загрузился.")
             print("  запусти с --new — откроется меню, там «Новая игра».")
-        if menu_mode:
-            # Самая частая причина на этой машине: игра ждёт выбора в меню,
-            # а со стороны это выглядит как «мир не загрузился».
-            print("  но сейчас открыто ГЛАВНОЕ МЕНЮ — это не ошибка.")
-            print("  нажми «Новая игра» (пролог можно пропустить пробелом),")
-            print("  маркер появится, как только загрузится мир.")
+        print("  первая загрузка новой игры идёт дольше сейва: до 90 с.")
         if gproc.poll() is None:
             print("  игра жива, но мир не загрузился. Первое подозрение — железо:")
             print(memory_note())
