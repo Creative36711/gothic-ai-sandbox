@@ -101,6 +101,7 @@ struct State {
   // `-bridge-ai-dialog` (лаунчер передаёт по умолчанию, `play --scripted`
   // возвращает ванильное поведение).
   bool        aiDialogs = false;
+  bool        hardRails = false;   // -bridge-hard-rails: забирать трубу диалога
   uint32_t    scriptDialogNpc = ~0u;  // с кем шёл перехваченный диалог
   int64_t     aiDialogUntilMs = 0;    // до какого момента считаемся «в диалоге»
   uint32_t    aiDialogPlayer  = ~0u;
@@ -694,7 +695,12 @@ void emitWorldEvents(int64_t now) {
 
 bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
   auto& s = st();
-  if(!s.aiDialogs || !s.enabled)
+  // Проверено на живой игре 2026-12-09: перехват трубы диалога работает (меню
+  // не открывается), но скрипт входит в цикл — 782 перехвата за минуту, событие
+  // `dialog_open` уходит в мост сотнями. Поэтому по умолчанию рельсы режем на
+  // входе в разговор (`playerTalk`), а трубу оставляем как инструмент для
+  // будущего своего info-движка.
+  if(!s.aiDialogs || !s.enabled || !s.hardRails)
     return false;
   auto* w = Gothic::inst().world();
   if(w == nullptr)
@@ -712,6 +718,25 @@ bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
 
   Tempest::Log::i("[bridge] диалог забран у движка: ", s.dialogNpc,
                   " (игрок ", npcIdOf(*w, player), "), меню не открываю");
+  return true;
+  }
+
+bool playerTalk(Npc& npc) {
+  auto& s = st();
+  if(!s.aiDialogs || !s.enabled)
+    return false;
+  auto* w = Gothic::inst().world();
+  if(w == nullptr || w->player() == nullptr)
+    return false;
+
+  const auto id = npcIdOf(*w, npc);
+  s.dialogNpc       = id;
+  s.talkNpc         = id;
+  s.talkDueMs       = nowMs() + 1200;   // сначала дать режиссёру слово
+  s.talkFree        = false;
+
+  Tempest::Log::i("[bridge] Ctrl по NPC ", id, ": скриптовый диалог не начинаю");
+  s.ws.sendText(eventFrame("dialog_open", id, s.worldName, "\"topic_hint\":\"\""));
   return true;
   }
 
@@ -749,6 +774,12 @@ void bridgeInitFromCommandLine() {
       continue;
     s.aiDialogs = true;
     Tempest::Log::i("[bridge] ai-dialog: скриптовые диалоги выключены");
+    }
+  for(size_t i = 1; i < argv.size(); ++i) {
+    if(argv[i] != "-bridge-hard-rails")
+      continue;
+    s.hardRails = true;
+    Tempest::Log::i("[bridge] hard-rails: труба диалога забирается у движка");
     }
   for(size_t i = 1; i < argv.size(); ++i) {
     if(argv[i] != "-bridge-holdinput")

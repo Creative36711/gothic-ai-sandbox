@@ -38,9 +38,15 @@ $HOOKS = @(
      Marker='// gothic-ai: hook tick';
      Code='  GothicAi::onTick();' },
   @{ Id='dialog'; File='common\ui\dialogmenu.cpp';
-     Anchor='void DialogMenu::openPipe(Npc &player, Npc& npc, AiOuputPipe *&out) {';
+     Anchor='void DialogMenu::openPipe(Npc &player, Npc &npc, AiOuputPipe *&out) {';
      Marker='// gothic-ai: hook dialog';
      Code='  if(GothicAi::takeDialog(player,npc,out)) return;' },
+  # Разговор с NPC. Рельсы режем здесь, на входе: `startDialog` запускает
+  # скриптовый info-диалог (меню + `КОНЕЦ`), а нам нужен наш разговор.
+  @{ Id='talk'; File='common\game\playercontrol.cpp';
+     Anchor='    if((state&BS_MAX)!=BS_NONE)';
+     Marker='// gothic-ai: hook talk';
+     Code='    if(GothicAi::playerTalk(other)) return true;' },
   @{ Id='main'; File='game\main.cpp';
      Anchor='  Gothic               gothic;';
      Marker='// gothic-ai: hook main';

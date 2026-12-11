@@ -43,6 +43,12 @@ void onTick();
 // true — диалог наш, движку его показывать не надо; false — обычное поведение.
 bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out);
 
+// Игрок нажал «использовать» на NPC: в режиме «рельсы вырезаны» скриптовый
+// диалог не начинается, разговор ведёт режиссёр. Вызывается из
+// `PlayerControl::interact(Npc&)` перед `other.startDialog(*pl)`.
+// true — разговор уже начат нами; false — обычное поведение движка.
+bool playerTalk(Npc& npc);
+
 // Переносит героя на вейпоинт. false — мира нет или точки с таким именем нет.
 bool teleportToWaypoint(std::string_view waypoint);
 
