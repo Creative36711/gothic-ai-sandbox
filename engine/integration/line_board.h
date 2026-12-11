@@ -16,6 +16,10 @@
 // Остаётся свой оверлей: рисуем сами, как панель ввода, и получаем ровно тот
 // вид, который нужен. Оверлей прозрачен для мыши и клавиатуры: он ничего не
 // ловит (`e.ignore()`), иначе съел бы управление игрой.
+//
+// Место на экране — над панелью ввода, а не у верхнего края, как в игре: верх
+// занят полосой здоровья и системными подсказками, первая же версия легла
+// прямо на них (кадр `docs/shots/shot8.jpg`).
 
 #pragma once
 
@@ -48,6 +52,8 @@ class LinePanel : public Tempest::Widget {
 // Верхний слой, который ничего не перехватывает.
 class LineBoardOverlay : public Tempest::UiOverlay {
   public:
+    explicit LineBoardOverlay(LineBoard& owner) : owner(owner) {}
+
     void mouseDownEvent  (Tempest::MouseEvent& e) override;
     void mouseMoveEvent  (Tempest::MouseEvent& e) override;
     void mouseWheelEvent (Tempest::MouseEvent& e) override;
@@ -58,16 +64,16 @@ class LineBoardOverlay : public Tempest::UiOverlay {
 
     void resizeEvent(Tempest::SizeEvent& e) override;
 
-    void setPanel(LinePanel* p) { panel = p; }
-
   private:
-    LinePanel* panel = nullptr;
+    LineBoard& owner;
   };
 
 // Одна строка за раз: новая реплика заменяет предыдущую.
 // Живёт в главном потоке — звать только из `GothicAi::onTick`.
 class LineBoard {
   public:
+    ~LineBoard() { release(); }
+
     // seconds — сколько держать строку; 0 = скрыть.
     // playerLine — реплика героя: белым и без имени, как в самой игре.
     void show(std::string_view speaker, std::string_view text, int seconds,
@@ -76,16 +82,23 @@ class LineBoard {
     // Один кадр: гасит строку по времени. Звать каждый тик.
     void tick();
     bool visible() const { return untilMs != 0; }
+
     // Освободить оверлей: звать при выключении моста и в конце жизни.
     void release();
 
-  private:
-    void ensureBuilt();
+    // Раскладка плашки. Публично, потому что оверлей зовёт её из своего
+    // `resizeEvent`: до первого изменения размера окна у плашки нет геометрии.
     void layout();
 
+    LinePanel* panel = nullptr;
+
+  private:
+    void ensureBuilt();
+
     LineBoardOverlay* overlay = nullptr;
-    LinePanel*        panel   = nullptr;
     int64_t           untilMs = 0;
+    int               lastW   = 0;
+    int               lastH   = 0;
   };
 
 } // namespace GothicAi

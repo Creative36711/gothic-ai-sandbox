@@ -31,7 +31,6 @@ Tempest::Font makeFont(float px) {
 
 constexpr float kNameK   = 0.20f;   // имя — пятой части высоты плашки
 constexpr float kTextK   = 0.34f;   // реплика — трети
-constexpr int   kMarginK = 40;      // отступ от верха кадра, доля
 
 } // namespace
 
@@ -91,27 +90,38 @@ void LineBoardOverlay::closeEvent     (Tempest::CloseEvent& e) { e.ignore(); }
 
 void LineBoardOverlay::resizeEvent(Tempest::SizeEvent& e) {
   Tempest::UiOverlay::resizeEvent(e);
-  if(panel == nullptr)
-    return;
-  const int W = w();
-  const int H = h();
-  if(W <= 0 || H <= 0)
-    return;
-  const int pw = std::max(std::min(W * 3 / 5, W - 2 * (W / 20)), 360);
-  const int ph = std::max(H / 7, 80);
-  panel->setGeometry((W - pw) / 2, std::max(H / kMarginK, 12), pw, ph);
+  owner.layout();
   }
 
 // ------------------------------------------------------------------ LineBoard
 
+void LineBoard::layout() {
+  if(overlay == nullptr || panel == nullptr)
+    return;
+  const int W = overlay->w();
+  const int H = overlay->h();
+  if(W <= 0 || H <= 0)
+    return;
+  lastW = W;
+  lastH = H;
+
+  // Плашка над панелью ввода: ввод занимает нижнюю треть, строка садится
+  // ровно над ним. Вверх её ставить нельзя — там полоса здоровья и системные
+  // подсказки, первая версия легла прямо на них.
+  const int m  = std::max(H / 40, 8);
+  const int ph = std::max(H / 7, 80);
+  const int pw = std::max(std::min(W * 3 / 5, W - 2 * m), 360);
+  const int px = (W - pw) / 2;
+  const int py = std::max(H - ph - H * 3 / 10, m);
+  panel->setGeometry(px, py, pw, ph);
+  }
+
 void LineBoard::ensureBuilt() {
   if(overlay != nullptr)
     return;
-  overlay = new LineBoardOverlay();
+  overlay = new LineBoardOverlay(*this);
   panel   = new LinePanel();
-  overlay->setPanel(panel);
   overlay->addWidget(panel);
-  panel->setVisible(true);
   Tempest::SystemApi::addOverlay(overlay);
   overlay->setVisible(false);
   }
@@ -126,10 +136,7 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
   panel->setLine(std::string(speaker), std::string(text), playerLine);
   untilMs = wallMs() + int64_t(std::max(seconds, 1)) * 1000;
   overlay->setVisible(true);
-  // Раскладка пересчитывается только по resize, а оверлей мог быть создан
-  // раньше, чем у окна появился размер.
-  if(overlay->w() <= 0)
-    overlay->setGeometry(0, 0, 640, 480);
+  layout();
   overlay->update();
   Tempest::Log::i("[bridge] строка: overlay=", overlay->w(), "x", overlay->h(),
                   " panel=", panel->x(), ",", panel->y(), ",", panel->w(), "x", panel->h());
@@ -142,6 +149,14 @@ void LineBoard::hide() {
   }
 
 void LineBoard::tick() {
+  if(overlay == nullptr)
+    return;
+  // Оверлей появляется в дереве окна не сразу: первый показ может попасть в
+  // кадр, когда у него ещё нет размера. Как только размер появился или
+  // сменился — пересчитываем плашку.
+  if(overlay->w() > 0 && (overlay->w() != lastW || overlay->h() != lastH))
+    layout();
+
   if(untilMs == 0)
     return;
   if(wallMs() >= untilMs)
