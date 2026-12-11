@@ -1003,6 +1003,9 @@ def cmd_play(args: argparse.Namespace) -> int:
     # `play --ai-dialog` включает перехват для опытов.
     if args.ai_dialog:
         argv.append("-bridge-ai-dialog")
+    # Строка-образец для снимка вида: не зависит от языковой модели и сети.
+    if args.test_line:
+        argv.append("-bridge-testline")
     # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
     # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
     # `-save q` стартует за 9-11 секунд. Проверено на живых прогонах.
@@ -1194,7 +1197,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="через N секунд после загрузки мира сделать быстрый сейв "
                          "(пока экспериментально: см. docs/PLAY.md)")
     pl.add_argument("--shot", metavar="ПУТЬ",
-                    help="снять кадр игры через 14 с после загрузки мира")
+                    help="снять кадр, когда на экране появится строка разговора "
+                         "(или через 25 с после загрузки мира, если разговора не было)")
+    pl.add_argument("--test-line", action="store_true",
+                    help="показать строку-образец через 6 с после загрузки мира (для снимка вида)")
     pl.add_argument("--ai-dialog", action="store_true",
                     help="забрать скриптовые диалоги у движка (перехват трубы, опытный режим)")
     pl.add_argument("--scripted", action="store_true",
