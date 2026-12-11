@@ -1,5 +1,6 @@
 #include "bridge_game.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -622,9 +623,12 @@ class ScriptPipe final : public AiOuputPipe {
       Tempest::Log::i("[bridge] скрипт печатает: ", toUtf8(msg));
       return true;
       }
-    // Скрипт синхронный: «закончил» сразу, иначе сцена ждёт нас и мир стоит.
+    // Не «готово сразу»: скрипт ждёт окончания реплики (`AI_WaitForOutput`).
+    // Если отвечать мгновенно, вступительная сцена проскакивает за один кадр,
+    // не успевает ничего сказать и заводится заново — в логе это выглядело как
+    // 740 перехватов за минуту.
     bool isFinished() override {
-      return true;
+      return nowMs() >= untilMs;
       }
     bool close() override {
       return true;
@@ -633,9 +637,17 @@ class ScriptPipe final : public AiOuputPipe {
     bool line(Npc& npc, std::string_view text) {
       auto& s = st();
       s.scriptLines++;
-      Tempest::Log::i("[bridge] скрипт говорит ", toUtf8(npc.displayName()), ": ", toUtf8(text));
+      const auto t = toUtf8(text);
+      // Держим реплику столько, сколько её читал бы человек: скрипт синхронный
+      // и опирается на это время, чтобы вести сцену.
+      const int64_t ms = std::clamp<int64_t>(int64_t(t.size()) * 60, 900, 4000);
+      untilMs = nowMs() + ms;
+      Tempest::Log::i("[bridge] скрипт говорит ", toUtf8(npc.displayName()), ": ", t,
+                      " (", ms, " мс)");
       return true;
       }
+
+    int64_t untilMs = 0;
   };
 
 ScriptPipe& scriptPipe() {
@@ -726,9 +738,13 @@ bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
   // NPC считал разговор незавершённым и каждые 4 секунды начинал его заново —
   // в логе было 15 подряд `dialog_open` на одного и того же Диего.
   s.aiDialogUntilMs = nowMs() + 120000;
-  s.dlgTaken        = true;
-  s.dlgAnswers      = 0;
-  s.dlgNextMs       = nowMs() + 700;   // сначала пусть NPC поздоровается
+  if(!s.dlgTaken) {
+    // Таймер не сбрасываем: перехватов бывает несколько подряд, и сброс
+    // откладывал ответ до бесконечности (на живом прогоне — 0 ответов).
+    s.dlgTaken   = true;
+    s.dlgAnswers = 0;
+    s.dlgNextMs  = nowMs() + 700;   // сначала пусть NPC поздоровается
+    }
   out               = &scriptPipe();
 
   Tempest::Log::i("[bridge] диалог забран у движка: ", s.dialogNpc,
