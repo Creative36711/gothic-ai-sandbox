@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -51,6 +52,37 @@ class TurnResult:
 
 _LINE_PREFIX = ("npc:", "реплика:", "ответ:", "ответ npc:", "текст:", "say:")
 
+# Модель иногда отвечает не tool_call, а текстом вызова — `npc_say(npc_id="…",
+# text="…") ask_player()`. Если принять это за реплику, игрок увидит в диалоге
+# строчку кода (живой кадр 2026-12-11). Такой текст не реплика: из него можно
+# только вынуть `text="…"`, остальное выбрасываем.
+_TOOL_CALL_RE = re.compile(r"\b(npc_say|npc_whisper_or_shout|npc_emote|dialog_choice|"
+                           r"ask_player|player_say|log_thought|say|whisper)\s*\(")
+_TOOL_TEXT_RE = re.compile(r"""text\s*=\s*(["'])(.*?)\1""", re.S)
+
+
+_ASK_PLAYER_RE = re.compile(r"\bask_player\s*\(")
+
+
+def _wants_player_input(text: str) -> bool:
+    """Просил ли текст модели открыть поле игроку (`ask_player()`)."""
+    return bool(_ASK_PLAYER_RE.search(text))
+
+
+def _strip_tool_calls(text: str) -> tuple[str, bool]:
+    """Похоже ли на вызов инструмента и что из него можно спасти.
+
+    Возвращает (текст реплики, был ли вызов). Если `text=` в вызове есть —
+    берём его содержимое (это и есть то, что модель хотела сказать). Если нет —
+    реплики нет вовсе, и лучше промолчать, чем показать игроку код.
+    """
+    if not _TOOL_CALL_RE.search(text):
+        return text, False
+    found = _TOOL_TEXT_RE.search(text)
+    if not found:
+        return "", True
+    return " ".join(found.group(2).split()), True
+
 
 def _as_npc_line(thoughts: list[str]) -> str:
     """Вытащить реплику из свободного текста модели.
@@ -63,6 +95,12 @@ def _as_npc_line(thoughts: list[str]) -> str:
         text = " ".join(str(raw).split())
         if not text:
             continue
+        text, was_call = _strip_tool_calls(text)
+        if was_call:
+            # Модель написала вызов вместо вызова. Реквизит `text="…"` уже
+            # вынут, дальше чистим его как обычную реплику.
+            if not text:
+                continue
         lowered = text.lower()
         for prefix in _LINE_PREFIX:
             if lowered.startswith(prefix):
@@ -181,6 +219,13 @@ class Director:
                 calls = [ToolCall(call_id="fallback-text", tool="npc_say",
                                   args={"npc_id": npc, "text": line})]
                 self.log.append(f"fallback: текст модели принят как реплика {npc}")
+            # Тот же текстовый ответ мог содержать `ask_player()`: модель
+            # хотела отдать ход игроку. Без этого разговор обрывался после
+            # первой реплики NPC — игроку нечего было отвечать.
+            if npc and any(_wants_player_input(str(t)) for t in result.thoughts):
+                calls.append(ToolCall(call_id="fallback-ask", tool="ask_player",
+                                      args={"npc_id": npc}))
+                self.log.append(f"fallback: модель просила ответ игрока — открываю поле ({npc})")
 
         if len(calls) > self.max_tools:
             calls = calls[: self.max_tools]

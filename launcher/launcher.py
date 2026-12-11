@@ -1006,6 +1006,9 @@ def cmd_play(args: argparse.Namespace) -> int:
     # Строка-образец для снимка вида: не зависит от языковой модели и сети.
     if args.test_line:
         argv.append("-bridge-testline")
+    # Поле ввода открывается и остаётся: проверка «пишем, а игра не реагирует».
+    if args.hold_input:
+        argv.append("-bridge-holdinput")
     # По умолчанию быстрый сейв, а не спавн мира: `-w WORLD.ZEN` на этой
     # сборке падает с 0xC0000005 (access violation) ещё до загрузки мира, а
     # `-save q` стартует за 9-11 секунд. Проверено на живых прогонах.
@@ -1201,6 +1204,8 @@ def main(argv: list[str] | None = None) -> int:
                          "(или через 25 с после загрузки мира, если разговора не было)")
     pl.add_argument("--test-line", action="store_true",
                     help="показать строку-образец через 6 с после загрузки мира (для снимка вида)")
+    pl.add_argument("--hold-input", action="store_true",
+                    help="открыть поле ввода и не подтверждать его (проверка захвата клавиатуры)")
     pl.add_argument("--ai-dialog", action="store_true",
                     help="скриптовые диалоги выключены (теперь так по умолчанию; ключ оставлен для совместимости)")
     pl.add_argument("--scripted", action="store_true",

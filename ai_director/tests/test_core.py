@@ -213,6 +213,52 @@ class TestValidator(unittest.TestCase):
         self.assertEqual(len(bad), 1)
 
 
+class TestToolCallAsText(unittest.TestCase):
+    """Модель отвечает текстом вызова вместо tool_call — так тоже бывает.
+
+    Живой кадр 2026-12-11: в диалоговом окне игрок увидел
+    `npc_say(npc_id="NPC:1", text="…") ask_player()`. Причина — свободный
+    ответ модели принимался как реплика целиком. Теперь из него вынимается
+    `text="…"`, а `ask_player()` превращается в открытие поля ввода.
+    """
+
+    def setUp(self):
+        self.store = fresh_store()
+        self.mem = Memory(self.store, HashingEmbedder(dim=64))
+        self.llm = ScriptedLlm()
+        self.d = Director(self.store, self.mem, self.llm)
+
+    def _open(self):
+        return Event(kind="dialog_open", payload={"npc_id": "NPC:2211"})
+
+    def test_call_text_is_turned_into_a_line(self):
+        self.llm.replies = [LlmReply(text='npc_say(npc_id="NPC:2211", text="Эй, кто ты такой?") '
+                                          'ask_player()', tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        said = [c for c in res.commands if c.tool == "npc_say"]
+        self.assertEqual(len(said), 1)
+        self.assertEqual(said[0].args["text"], "Эй, кто ты такой?")
+        self.assertEqual(said[0].args["npc_id"], "NPC:2211")
+
+    def test_call_text_also_opens_player_input(self):
+        self.llm.replies = [LlmReply(text='npc_say(npc_id="NPC:2211", text="Ну?") ask_player()',
+                                     tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        self.assertIn("ask_player", [c.tool for c in res.commands])
+
+    def test_call_text_without_text_argument_says_nothing(self):
+        self.llm.replies = [LlmReply(text="ask_player(npc_id=\"NPC:2211\")", tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        self.assertNotIn("npc_say", [c.tool for c in res.commands])
+        self.assertIn("ask_player", [c.tool for c in res.commands])
+
+    def test_plain_text_still_becomes_a_line(self):
+        self.llm.replies = [LlmReply(text="Ты новенький, да?", tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        said = [c for c in res.commands if c.tool == "npc_say"]
+        self.assertEqual(said[0].args["text"], "Ты новенький, да?")
+
+
 class TestDirector(unittest.TestCase):
     def setUp(self):
         self.store = fresh_store()

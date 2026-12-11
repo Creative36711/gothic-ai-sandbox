@@ -54,6 +54,12 @@ $HOOKS = @(
      Anchor='    aiOutOrderId=0;';
      Marker='// gothic-ai: hook talk_rails';
      Code='    if(npc!=nullptr && GothicAi::npcWantsTalk(*npc)) return;' },
+  # Клавиатура, пока открыто поле ввода реплики. Без этого набор текста
+  # открывал инвентарь и паузу: буквы уходили и в поле, и в горячие клавиши.
+  @{ Id='keys'; File='common\mainwindow.cpp';
+     Anchor='void MainWindow::keyDownEvent(KeyEvent &event) {';
+     Marker='// gothic-ai: hook keys';
+     Code='  if(GothicAi::inputCaptured()) { event.accept(); return; }' },
   @{ Id='main'; File='game\main.cpp';
      Anchor='  Gothic               gothic;';
      Marker='// gothic-ai: hook main';

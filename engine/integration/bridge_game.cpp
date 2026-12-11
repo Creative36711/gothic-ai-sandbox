@@ -139,6 +139,10 @@ struct State {
   bool        shotDone  = false;
   int64_t     shotDueMs = 0;       // 0 — ждём загрузки мира, потом считаем от неё
   int64_t     lineShownMs = 0;     // когда на экране появилась строка разговора
+  // До какого момента клавиши наши. Нужен на промежуток между «NPC хочет
+  // говорить» и появлением поля: человек в это время жмёт Esc/Enter от
+  // нетерпения и получает паузу поверх диалога (живой кадр 2026-12-11).
+  int64_t     inputGuardUntilMs = 0;
   bool        testLine = false;    // -bridge-testline: показать строку-образец
 
   // Подсказка человеку после загрузки мира. Стоит один флаг и время загрузки:
@@ -371,10 +375,25 @@ auto argString(std::string_view argsJson, std::string_view key) -> std::string {
 // вид и полный контроль над временем показа. Цена — свой код отрисовки вместо
 // движкового, и это осознанный размен: он полностью в нашей части и не трогает
 // чужой UI.
+// Модель иногда присылает текстом сам вызов инструмента вместо реплики.
+// Показывать такое игроку нельзя (живой кадр 2026-12-11: в диалоге строчка
+// `npc_say(npc_id=..., text=...) ask_player()`). Режиссёр такое вылавливает и
+// разбирает у себя, здесь — последняя сетка на случай нового источника.
+bool looksLikeToolCall(std::string_view t) {
+  return t.find("npc_say(") != std::string_view::npos ||
+         t.find("ask_player(") != std::string_view::npos ||
+         t.find("npc_emote(") != std::string_view::npos ||
+         t.find("dialog_choice(") != std::string_view::npos;
+  }
+
 void showLine(std::string_view speaker, std::string_view text, int seconds,
               bool playerLine = false) {
   if(text.empty())
     return;
+  if(looksLikeToolCall(text)) {
+    Tempest::Log::i("[bridge] реплика похожа на вызов инструмента, не показываю: ", text);
+    return;
+    }
   const int sec = std::clamp(seconds, 4, 30);
   // Свой оверлей, а не средства движка: `onPrint` — системный лог, а
   // `onPrintScreen` рисуется только внутри `DialogMenu::paintEvent`, и в
@@ -660,6 +679,7 @@ void beginAskPlayer(const Command& cmd) {
   // Ставить надо ДО open: open вычисляет срок подстановки от момента открытия.
   if(!s.autoSay.empty())
     s.playerInput.setAutoSubmit(s.autoSay, 1500);
+  s.inputGuardUntilMs = nowMs() + 60000;  // поле откроется на этом же кадре
   s.playerInput.open(prompt);
   Tempest::Log::i("[bridge] ask_player: поле открыто, жду Enter");
   }
@@ -924,6 +944,17 @@ void answerScriptDialog(int64_t now) {
     }
   }
 
+bool railsOff();   // определён ниже
+
+bool inputCaptured() {
+  auto& s = st();
+  if(!s.playerInput.isOpen() && nowMs() >= s.inputGuardUntilMs)
+    return false;
+  // Поле открыто — клавиши наши всегда, независимо от режима: иначе «Esc»
+  // закроет паузу вместо отмены реплики, а буквы откроют инвентарь.
+  return s.playerInput.isOpen() || railsOff();
+  }
+
 bool railsOff() {
   auto& s = st();
   return s.aiDialogs && !s.scriptedDialogs;
@@ -951,7 +982,8 @@ bool npcWantsTalk(Npc& npc) {
 
   s.dialogNpc   = id;
   s.talkNpc     = id;
-  s.talkDueMs   = now + 1500;   // сначала пусть режиссёр скажет первую реплику
+  s.talkDueMs      = now + 1500;   // сначала пусть режиссёр скажет первую реплику
+  s.inputGuardUntilMs = now + 4000; // и всё это время клавиши не отдаём движку
   s.talkFree    = false;
   s.aiDialogUntilMs = now + 30000;
 
@@ -973,6 +1005,7 @@ bool playerTalk(Npc& npc) {
   s.dialogNpc       = id;
   s.talkNpc         = id;
   s.talkDueMs       = nowMs() + 1200;   // сначала дать режиссёру слово
+  s.inputGuardUntilMs = nowMs() + 4000;
   s.talkFree        = false;
 
   Tempest::Log::i("[bridge] Ctrl по NPC ", id, ": скриптовый диалог не начинаю");
@@ -1184,6 +1217,9 @@ void bridgeOnTick() {
     // Разговор закончился (Enter или Esc): отпускаем состояние «в диалоге»
     // через несколько секунд, иначе управление не вернётся никогда.
     s.aiDialogUntilMs = nowMs() + 4000;
+    // И сразу отпускаем клавиатуру: короткая пауза, чтобы нажатый Enter не
+    // успел сработать ещё и как игровая команда.
+    s.inputGuardUntilMs = nowMs() + 1200;
     if(s.talkFree) {
       // Поле открыл хук диалога: реплика уходит событием, команды нет.
       s.talkFree = false;
