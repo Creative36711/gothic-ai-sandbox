@@ -135,7 +135,8 @@ struct State {
   // глазами приходится догадками.
   std::string shotPath;
   bool        shotDone  = false;
-  int64_t     shotDueMs = 0;   // 0 — ждём загрузки мира, потом считаем от неё
+  int64_t     shotDueMs = 0;       // 0 — ждём загрузки мира, потом считаем от неё
+  int64_t     lineShownMs = 0;     // когда на экране появилась строка разговора
 
   // Подсказка человеку после загрузки мира. Стоит один флаг и время загрузки:
   // без подсказки игрок стоит перед NPC и не знает, что «использовать» — это
@@ -376,6 +377,7 @@ void showLine(std::string_view speaker, std::string_view text, int seconds,
   // `onPrintScreen` рисуется только внутри `DialogMenu::paintEvent`, и в
   // простое на экране ничего не появляется (проверено кадром из игры).
   st().lineBoard.show(speaker, text, sec, playerLine);
+  st().lineShownMs = nowMs();
   Tempest::Log::i("[bridge] субтитр [", playerLine ? "герой" : std::string(speaker),
                   "] ", text, " (", sec, " с)");
   }
@@ -1078,9 +1080,15 @@ void bridgeOnTick() {
   // бесполезен (9 с от старта — это ещё логотип).
   if(!s.shotPath.empty() && !s.shotDone) {
     if(s.shotDueMs == 0 && s.worldLoadedMs >= 0)
-      s.shotDueMs = s.worldLoadedMs + 8000;
+      s.shotDueMs = s.worldLoadedMs + 25000;
     }
-  if(!s.shotPath.empty() && !s.shotDone && s.shotDueMs > 0 && nowMs() >= s.shotDueMs) {
+  // Кадр нужен не «через N секунд», а «когда в кадре есть что смотреть»: если
+  // на экране строка разговора — снимаем сразу. Срок остаётся страховкой, чтобы
+  // `--shot` не висел вечно, если разговора так и не было.
+  const bool shotByLine = s.lineShownMs > 0 && nowMs() - s.lineShownMs > 1200 &&
+                          s.lineBoard.visible();
+  if(!s.shotPath.empty() && !s.shotDone && s.shotDueMs > 0 &&
+     (shotByLine || nowMs() >= s.shotDueMs)) {
     s.shotDone = true;
     // Диагностика кадра: если строки на снимке нет, по логу сразу видно, была
     // ли она вообще на экране в этот момент.
