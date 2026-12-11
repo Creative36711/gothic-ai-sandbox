@@ -942,8 +942,23 @@ def cmd_play(args: argparse.Namespace) -> int:
 
     menu_mode = False
     used_save = False
-    argv = [str(exe), "-g", str(game.get("gothic2_path", "")),
-            "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini")]
+    # ВАЖНО: мод задаётся одним токеном `-game:<имя.ini>`, а не парой
+    # `-game <путь>`. В upstream (`CommandLine`, `arg.find("-game:")==0`)
+    # второй формы нет вовсе: она молча игнорируется, и игра грузит ванильный
+    # мир. Именно на этом мы потеряли дни: `-game C:/.../Port.ini` запускал
+    # G2 (newworld.zen, интро с Ксардасом), а не порт G1, хотя Port.ini с
+    # `VDF=G1_*.MOD` и `World=World.zen` лежал рядом. Имя резолвится как
+    # `<gpath>/system/<имя>`, поэтому передаём именно имя файла.
+    mod_ini = str(game.get("mod_ini") or "")
+    if not mod_ini:
+        for cand in pathlib.Path(game.get("gothic2_path", "") or ".").glob("System/*.ini"):
+            if cand.name.lower() in ("port.ini",):
+                mod_ini = cand.name
+                break
+    argv = [str(exe), "-g", str(game.get("gothic2_path", ""))]
+    if mod_ini:
+        argv.append("-game:" + mod_ini)
+        print(f"мод: -game:{mod_ini} (иначе игра грузит ванильный мир)")
     # Полный экран — не косметика, а лечение двух жалоб человека сразу.
     # В оконном режиме движок сам показывает курсор (`setCursorShape(Arrow)`
     # в `MainWindow::setFullscreen`) и отключает поворот камеры мышью

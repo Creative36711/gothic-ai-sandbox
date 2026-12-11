@@ -602,6 +602,62 @@ class QuickSaveFallback(unittest.TestCase):
                              "--new открывает меню: -w на этой сборке падает")
 
 
+class ModFlag(unittest.TestCase):
+    """Мод задаётся токеном `-game:<ini>`, иначе игра грузит ванильный мир.
+
+    Проверено на живой игре 2026-12-09: `-game <путь к Port.ini>` (пара
+    аргументов) upstream не разбирает вовсе — он ищет `-game:`. Игра при этом
+    молча грузила G2 (newworld.zen) вместо порта G1 (World.zen).
+    """
+
+    def _run(self, game_extra: dict) -> list[str]:
+        seen: list[list[str]] = []
+        old_popen, old_bridge, old_hello = (launcher.subprocess.Popen, launcher.bridge_alive,
+                                            launcher.wait_first_hello)
+        old_cfg = launcher.CONFIG
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = pathlib.Path(tmp.name)
+        game = base / "g2-g1mod-ru"
+        (game / "System").mkdir(parents=True)
+        (game / "System" / "Port.ini").write_text("[SETTINGS]\nWorld=World.zen\n")
+        exe = base / "Gothic2Notr.exe"
+        exe.write_bytes(b"MZ")
+        cfg = {"game": {"gothic2_path": str(game), "opengothic_exe": str(exe), **game_extra}}
+        (base / "config.json").write_text(json.dumps(cfg))
+        launcher.CONFIG = base / "config.json"
+
+        class P:
+            pid = 1
+            returncode = None
+            def poll(self): return None
+            def wait(self, timeout=None): return 0
+            def terminate(self): pass
+            def kill(self): pass
+
+        launcher.subprocess.Popen = lambda argv, **kw: (seen.append(argv), P())[1]
+        launcher.bridge_alive = lambda port: False
+        launcher.wait_first_hello = lambda port, timeout=0: True
+        try:
+            launcher.main(["play", "--no-bridge", "--timeout", "0.1", "--ready",
+                           str(base / "ready.json")])
+        finally:
+            launcher.subprocess.Popen, launcher.bridge_alive, launcher.wait_first_hello = (
+                old_popen, old_bridge, old_hello)
+            launcher.CONFIG = old_cfg
+        return seen[-1]
+
+    def test_mod_passed_as_single_token(self) -> None:
+        argv = self._run({})
+        self.assertIn("-game:Port.ini", argv, "мод обязан идти токеном -game:<ini>")
+        self.assertNotIn("-game", argv, "пары `-game <путь>` upstream не понимает")
+
+    def test_explicit_mod_ini_wins(self) -> None:
+        argv = self._run({"mod_ini": "Custom.ini"})
+        self.assertIn("-game:Custom.ini", argv,
+                      "если мод задан в конфиге — берём его, а не Port.ini")
+
+
 class Setup(unittest.TestCase):
     """`setup` — один раз, чтобы потом человеку хватало одной кнопки.
 
