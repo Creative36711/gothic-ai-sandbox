@@ -160,6 +160,10 @@ struct State {
   // Подсказка человеку после загрузки мира. Стоит один флаг и время загрузки:
   // без подсказки игрок стоит перед NPC и не знает, что «использовать» — это
   // Ctrl, а поле ответа — это панель сверху, а не чат.
+  // Крайний срок отказа по Esc. Убирает паузу «поле закрылось, но разговор
+  // ещё может вернуться»: пока он не истёк, хуки поля не взводятся.
+  int64_t     noTalkUntilMs = 0;
+
   int64_t     worldLoadedMs = -1;
   bool        hintShown     = false;
   };
@@ -468,7 +472,8 @@ void executeSay(const Command& cmd) {
   // Панель «Сказать:» обязана появиться САМА после реплики NPC, не надеясь на
   // `ask_player`: иначе разговор умирает после первой же фразы игрока (на живой
   // игре ушло ровно одно сообщение, дальше поле не открывалось).
-  if(!st().playerInput.isOpen() && st().pendingAsk.empty()) {
+  if(!st().playerInput.isOpen() && st().pendingAsk.empty() &&
+     nowMs() >= st().noTalkUntilMs) {
     st().talkDueMs = nowMs() + int64_t(sec) * 1000 + 400;
     st().talkNpc   = id;
     }
@@ -1245,7 +1250,10 @@ void bridgeOnTick() {
     // делаем — иначе человек увидит два поля подряд.
     if(s.talkDueMs > 0 && now >= s.talkDueMs) {
       s.talkDueMs = 0;
-      if(!s.playerInput.isOpen() && s.pendingAsk.empty()) {
+      if(now < s.noTalkUntilMs) {
+        Tempest::Log::i("[bridge] поле не открываю: игрок только что отказался (Esc)");
+        }
+      else if(!s.playerInput.isOpen() && s.pendingAsk.empty()) {
         s.talkFree    = true;
         s.talkFreeNpc = s.talkNpc.empty() ? s.dialogNpc : s.talkNpc;
         s.playerInput.open("Сказать:");
@@ -1290,6 +1298,7 @@ void bridgeOnTick() {
       s.talkDueMs  = 0;
       s.talkFree   = false;
       s.aiDialogUntilMs = nowMs() + 1500;
+      s.noTalkUntilMs   = nowMs() + 8000;
       s.inputGuardUntilMs = nowMs() + 1200;
       Tempest::Log::i("[bridge] разговор закрыт по Esc");
       return;
@@ -1354,7 +1363,7 @@ void bridgeOnTick() {
     // Разговор не кончился: слово снова у NPC, но панель «Сказать:» должна
     // остаться под рукой. Иначе после одного ответа писать некуда и разговор
     // обрывается — именно так и выглядело «отвечаю, а дальше тишина».
-    s.talkDueMs = nowMs() + 1000;
+    s.talkDueMs = nowMs() >= s.noTalkUntilMs ? nowMs() + 1000 : 0;
     s.talkNpc   = npc.empty() ? s.dialogNpc : npc;
     flushPending();
     };
