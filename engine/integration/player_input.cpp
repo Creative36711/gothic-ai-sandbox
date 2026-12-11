@@ -292,6 +292,7 @@ void PlayerInput::submit(std::string_view text) {
 
 void PlayerInput::cancel() {
   lastText.clear();
+  wasCancelled = true;
   finished = true;
   }
 
