@@ -755,13 +755,9 @@ bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
   // NPC считал разговор незавершённым и каждые 4 секунды начинал его заново —
   // в логе было 15 подряд `dialog_open` на одного и того же Диего.
   s.aiDialogUntilMs = nowMs() + 30000;
-  if(!s.dlgTaken) {
-    // Таймер не сбрасываем: перехватов бывает несколько подряд, и сброс
-    // откладывал ответ до бесконечности (на живом прогоне — 0 ответов).
-    s.dlgTaken   = true;
-    s.dlgAnswers = 0;
-    s.dlgNextMs  = nowMs() + 700;   // сначала пусть NPC поздоровается
-    }
+  s.dlgTaken   = true;
+  s.dlgAnswers = 0;
+  s.dlgNextMs  = nowMs() + 700;   // сначала пусть NPC поздоровается
   out               = &scriptPipe();
 
   Tempest::Log::i("[bridge] диалог забран у движка: ", s.dialogNpc,
@@ -825,7 +821,14 @@ void answerScriptDialog(int64_t now) {
     return;
   if(now < s.dlgNextMs)
     return;
-  s.dlgNextMs = now + 400;
+  // Ответ стоит дорого: движок исполняет скрипт синхронно. Отвечаем не чаще
+  // раза в 2 с и не больше трёх раз на разговор — иначе один и тот же выход
+  // исполнялся 46 раз подряд и тик проседал в семь раз.
+  if(s.dlgAnswers >= 3) {
+    s.dlgNextMs = now + 2000;
+    return;
+    }
+  s.dlgNextMs = now + 2000;
 
   auto* w = Gothic::inst().world();
   if(w == nullptr) {
