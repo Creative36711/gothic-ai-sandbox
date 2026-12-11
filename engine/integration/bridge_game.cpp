@@ -754,7 +754,7 @@ bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
   // в нашем режиме никто не подтверждает: DialogMenu не открывался. Без этого
   // NPC считал разговор незавершённым и каждые 4 секунды начинал его заново —
   // в логе было 15 подряд `dialog_open` на одного и того же Диего.
-  s.aiDialogUntilMs = nowMs() + 120000;
+  s.aiDialogUntilMs = nowMs() + 30000;
   if(!s.dlgTaken) {
     // Таймер не сбрасываем: перехватов бывает несколько подряд, и сброс
     // откладывал ответ до бесконечности (на живом прогоне — 0 ответов).
@@ -786,6 +786,39 @@ GameScript::DlgChoice pickEnd(const std::vector<GameScript::DlgChoice>& list) {
   return list.back();
   }
 
+// `MainWindow` выставляет `isNpcInDialogFn` в своём конструкторе, то есть уже
+// после `initFromCommandLine`. Поэтому вешать обёртку на старте бесполезно —
+// её молча перезаписывают (на живом прогоне так и вышло: 633 перехвата и
+// просевший до 117 кадров тик). Вешаем с первого тика, когда мир уже есть.
+void installDialogState() {
+  auto& s = st();
+  // В режиме «рельсы вырезаны» меню диалога не открывается, поэтому движок
+  // считает, что разговора нет: скрипт не получает ответа, а NPC заново
+  // начинает разговор по восприятию каждые пару секунд. Своей обёрткой
+  // подтверждаем состояние на время нашего диалога и отпускаем его сами:
+  // иначе игрок навсегда останется «в разговоре» без управления.
+  if(!s.aiDialogs || s.dialogStateHooked)
+    return;
+  {
+    s.dialogStateHooked = true;
+    const auto prev = Gothic::inst().isNpcInDialogFn;
+    Gothic::inst().isNpcInDialogFn = [prev](const Npc* npc) -> bool {
+      auto& st0 = st();
+      if(st0.aiDialogs && st0.aiDialogUntilMs > nowMs()) {
+        if(npc == nullptr)
+          return true;
+        auto* w = Gothic::inst().world();
+        if(w == nullptr)
+          return true;
+        const auto id = w->npcId(npc);
+        if(id == st0.scriptDialogNpc || id == st0.aiDialogPlayer)
+          return true;
+        }
+      return prev ? prev(npc) : false;
+      };
+    Tempest::Log::i("[bridge] ai-dialog: состояние диалога ведём сами");
+    }
+  }
 void answerScriptDialog(int64_t now) {
   auto& s = st();
   if(!s.dlgTaken)
@@ -817,6 +850,7 @@ void answerScriptDialog(int64_t now) {
     return;
     }
 
+  s.aiDialogUntilMs = now + 30000;   // пока разговор идёт — держим состояние
   auto ch = pickEnd(list);
   ++s.dlgAnswers;
   Tempest::Log::i("[bridge] ai-dialog: отвечаю скрипту \"", toUtf8(ch.title),
@@ -913,30 +947,7 @@ void bridgeInitFromCommandLine() {
     Gothic::inst().onDialogPipe.bind(&dialogHook(), &DialogHook::open);
     }
 
-  // В режиме «рельсы вырезаны» меню диалога не открывается, поэтому движок
-  // считает, что разговора нет: скрипт не получает ответа, а NPC заново
-  // начинает разговор по восприятию каждые пару секунд. Своей обёрткой
-  // подтверждаем состояние на время нашего диалога и отпускаем его сами:
-  // иначе игрок навсегда останется «в разговоре» без управления.
-  if(s.aiDialogs && !s.dialogStateHooked) {
-    s.dialogStateHooked = true;
-    const auto prev = Gothic::inst().isNpcInDialogFn;
-    Gothic::inst().isNpcInDialogFn = [prev](const Npc* npc) -> bool {
-      auto& st0 = st();
-      if(st0.aiDialogs && st0.aiDialogUntilMs > nowMs()) {
-        if(npc == nullptr)
-          return true;
-        auto* w = Gothic::inst().world();
-        if(w == nullptr)
-          return true;
-        const auto id = w->npcId(npc);
-        if(id == st0.scriptDialogNpc || id == st0.aiDialogPlayer)
-          return true;
-        }
-      return prev ? prev(npc) : false;
-      };
-    Tempest::Log::i("[bridge] ai-dialog: состояние диалога ведём сами");
-    }
+
   }
 
 bool bridgeConnected() {
@@ -1139,6 +1150,7 @@ void bridgeOnTick() {
   // Дальше мир говорит сам: фокус на NPC и начало диалога. Без этого игра
   // оставалась «одной репликой при загрузке».
   emitWorldEvents(now);
+  installDialogState();
   answerScriptDialog(now);
 
   // Озвучка, отложенная из потока сокета.
