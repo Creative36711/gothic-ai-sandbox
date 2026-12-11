@@ -134,7 +134,7 @@ struct State {
   // глазами приходится догадками.
   std::string shotPath;
   bool        shotDone  = false;
-  int64_t     shotDueMs = 0;
+  int64_t     shotDueMs = 0;   // 0 — ждём загрузки мира, потом считаем от неё
 
   // Подсказка человеку после загрузки мира. Стоит один флаг и время загрузки:
   // без подсказки игрок стоит перед NPC и не знает, что «использовать» — это
@@ -989,7 +989,7 @@ void bridgeInitFromCommandLine() {
     if(argv[i] != "-bridge-shot")
       continue;
     s.shotPath  = argv[i + 1];
-    s.shotDueMs = nowMs() + 9000;
+    s.shotDueMs = 0;
     Tempest::Log::i("[bridge] shot=", s.shotPath);
     }
 
@@ -1034,8 +1034,14 @@ void bridgeOnWorldLoaded() {
 void bridgeOnTick() {
   auto& s = st();
 
-  // Съёмка кадра живёт отдельно от моста: она нужна и без сети.
-  if(!s.shotPath.empty() && !s.shotDone && nowMs() >= s.shotDueMs) {
+  // Съёмка кадра живёт отдельно от моста: она нужна и без сети. Срок считаем
+  // от загрузки мира, а не от старта: до мира на экране меню, и кадр был бы
+  // бесполезен (9 с от старта — это ещё логотип).
+  if(!s.shotPath.empty() && !s.shotDone) {
+    if(s.shotDueMs == 0 && s.worldLoadedMs >= 0)
+      s.shotDueMs = s.worldLoadedMs + 14000;
+    }
+  if(!s.shotPath.empty() && !s.shotDone && s.shotDueMs > 0 && nowMs() >= s.shotDueMs) {
     s.shotDone = true;
     grabWindowShot(s.shotPath);
     Tempest::Log::i("[bridge] shot: готово, ", s.shotPath);

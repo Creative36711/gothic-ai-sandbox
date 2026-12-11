@@ -990,6 +990,10 @@ def cmd_play(args: argparse.Namespace) -> int:
     # и «управление неудобное». Окно оставлено для наших снимков и отладки.
     if args.window:
         argv += ["-window"]
+    # Снимок кадра для проверки вида (диалоговое окно, подписи, панель). Пишем
+    # в файл, потому что смотреть на него будем не в игре.
+    if args.shot:
+        argv += ["-bridge-shot", args.shot]
     argv += ["-bridge", f"127.0.0.1:{port}", "-devready", str(ready)]
     # «Рельсы вырезаны» пока НЕ включены по умолчанию: перехват трубы диалога
     # работает (меню скрипта не открывается, реплики уходят в лог как контекст),
@@ -1189,6 +1193,8 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--save-after", type=float, default=0.0,
                     help="через N секунд после загрузки мира сделать быстрый сейв "
                          "(пока экспериментально: см. docs/PLAY.md)")
+    pl.add_argument("--shot", metavar="ПУТЬ",
+                    help="снять кадр игры через 14 с после загрузки мира")
     pl.add_argument("--ai-dialog", action="store_true",
                     help="забрать скриптовые диалоги у движка (перехват трубы, опытный режим)")
     pl.add_argument("--scripted", action="store_true",
