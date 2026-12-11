@@ -20,6 +20,7 @@
 #include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
 
 #include "gothic.h"
+#include "resources.h"
 #include "world/world.h"
 #include "world/waypoint.h"
 #include "world/objects/npc.h"
@@ -342,6 +343,39 @@ auto argString(std::string_view argsJson, std::string_view key) -> std::string {
   return std::string(it->value.GetString(), it->value.GetStringLength());
   }
 
+// Реплику разговора нельзя печатать через `onPrint`: это системный лог —
+// «взял предмет», «взломал замок», «отмычка сломалась». Для разговоров в
+// движке есть диалоговое окно (`DialogMenu::processTextMultiline`): имя
+// говорящего над жёлтой строкой, по центру, с временем показа.
+//
+// Свободный текст туда не подать: `DialogMenu::aiOutput` принимает не строку, а
+// идентификатор из базы реплик (`messageByName`/`messageTime`), поэтому
+// референсный GothicAI регистрирует свои строки как сообщения. У нас база
+// чужая (порт G1), своих id в ней нет, а без правки движка остаётся
+// `onPrintScreen` — тот же слой отрисовки, что и у скриптового `PrintScreen`:
+// шрифты берём те же (`Yellow` для реплики), координаты в процентах экрана,
+// `x = -1` — по центру.
+void showLine(std::string_view speaker, std::string_view text, int seconds) {
+  if(text.empty())
+    return;
+  const int sec = std::clamp(seconds, 2, 30);
+  if(!speaker.empty()) {
+    const auto& f = Resources::font(Resources::FontType::Normal, 1.0f);
+    Gothic::inst().onPrintScreen(fromUtf8(speaker), -1, 58, sec, f);
+    }
+  // Реплика игрока — без имени, как в самой игре: белым шрифтом.
+  const auto& f = speaker.empty() ? Resources::font(Resources::FontType::Normal, 1.0f)
+                                  : Resources::font(Resources::FontType::Yellow, 1.0f);
+  Gothic::inst().onPrintScreen(fromUtf8(text), -1, 66, sec, f);
+  Tempest::Log::i("[bridge] субтитр [", speaker.empty() ? "герой" : std::string(speaker),
+                  "] ", text, " (", sec, " с)");
+  }
+
+// Сколько держать строку, если озвучки ещё нет: примерно как её читают вслух.
+int lineSeconds(std::string_view text) {
+  return int(std::clamp<size_t>(text.size() / 16, 2, 20));
+  }
+
 void executeSay(const Command& cmd) {
   const auto text = argString(cmd.argsJson, "text");
   const auto id   = argString(cmd.argsJson, "npc_id");
@@ -353,11 +387,12 @@ void executeSay(const Command& cmd) {
 
   const auto speaker = speakerName(id);
 
-  // Субтитр: то же окно, куда игра печатает описания предметов и реплики.
   const std::string line = speaker.empty() ? text : (speaker + ": " + text);
   Tempest::Log::i("[bridge] npc_say ", id, " -> ", line);
-  Gothic::inst().onPrint(fromUtf8(line));
-  st().lastSayId = id;
+  showLine(speaker, text, lineSeconds(text));
+  st().lastSayId    = id;
+  st().lastLineText = text;
+  st().lastLineSpeaker = speaker;
   st().ws.sendText(commandResult(cmd.cmdId, "ok"));
   }
 
@@ -1051,6 +1086,7 @@ void bridgeOnTick() {
         ex += ",\"npc_id\":\"" + jsonEscape(who) + "\"";
       if(!txt.empty() && haveNet) {
         Tempest::Log::i("[bridge] event player_say(хук) ", who, " <- ", txt);
+        showLine({}, txt, lineSeconds(txt));
         s.ws.sendText(eventFrame("player_say", who, s.worldName, ex));
         }
       return;
@@ -1074,6 +1110,7 @@ void bridgeOnTick() {
         } else {
         s.ws.sendText(commandResult(s.pendingAsk, "ok"));
         Tempest::Log::i("[bridge] event player_say ", npc, " <- ", txt);
+        showLine({}, txt, lineSeconds(txt));
         s.ws.sendText(eventFrame("player_say", npc, s.worldName, extra));
         }
       }
@@ -1163,6 +1200,11 @@ void bridgeOnTick() {
     if(auto* game = Gothic::inst().gameSession()) {
       s.voice = game->loadSound(snd);
       s.voice.play();
+      // Строку показали до озвучки с оценкой по длине текста. Теперь знаем
+      // настоящую длину — перерисовываем по тем же координатам (движок
+      // заменяет запись с теми же x/y), иначе текст гаснет раньше голоса.
+      const int sec = int(s.voice.timeLength()/1000) + 1;
+      showLine(s.lastLineSpeaker, s.lastLineText, sec);
       }
     s.voicePath.clear();
     }
