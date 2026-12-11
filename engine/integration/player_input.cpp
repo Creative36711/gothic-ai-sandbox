@@ -131,11 +131,9 @@ void PaintPanel::paintEvent(Tempest::PaintEvent& e) {
   p.setFont(f);
   p.setBrush(Tempest::Brush(Tempest::Color(1.f, 0.92f, 0.72f, 1.f)));
   p.drawText(m, int(f.pixelSize()) + m/2, std::string_view(hint));
-  // Справка по клавишам — мелко справа: игрок не должен догадываться.
-  const std::string keys = "Enter — отправить, Esc — отмена";
-  const int kw = int(f.textSize(std::string_view(keys)).w);
-  p.setBrush(Tempest::Brush(Tempest::Color(0.8f, 0.75f, 0.62f, 0.9f)));
-  p.drawText(std::max(w() - kw - m, m), int(f.pixelSize()) + m/2, std::string_view(keys));
+  // Справки по клавишам здесь больше нет: она уже стоит в шапке журнала
+  // («Разговор — Enter отправить, Esc отмена»), а дубль в узкой панели
+  // обрезался по правому краю и читался как мусор (кадр 2026-12-12).
   }
 
 // --------------------------------------------------------- PlayerInputOverlay

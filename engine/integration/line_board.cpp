@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <string_view>
 #include <vector>
 
@@ -19,10 +20,18 @@ namespace GothicAi {
 
 namespace {
 
-// Аварийная трассировка с немедленным сбросом на диск: `Tempest::Log`
+// Аварийная трассировка с немедленным сбросом на диск. `Tempest::Log`
 // буферизует строки, и при падении последние шаги теряются — именно так
-// «падение в отрисовке» выглядело как «игра просто закрылась».
+// «падение в отрисовке» выглядело как «игра просто закрылась». Включается
+// только переменной окружения: в обычной игре файл не пишется.
+bool traceOn() {
+  static const bool on = std::getenv("GOTHIC_AI_TRACE") != nullptr;
+  return on;
+  }
+
 void trace(const char* what, int line = 0) {
+  if(!traceOn())
+    return;
   FILE* f = std::fopen("bridge_trace.txt", "a");
   if(f == nullptr)
     return;
@@ -33,6 +42,8 @@ void trace(const char* what, int line = 0) {
 // Байты строки в hex: единственный способ отличить «мост прислал cp1251» от
 // «шрифт не знает UTF-8» — по виду кадра они неотличимы.
 void traceBytes(const char* what, const std::string& s) {
+  if(!traceOn())
+    return;
   FILE* f = std::fopen("bridge_trace.txt", "a");
   if(f == nullptr)
     return;
