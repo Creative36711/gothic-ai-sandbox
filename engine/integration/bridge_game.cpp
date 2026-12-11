@@ -713,6 +713,16 @@ void beginAskPlayer(const Command& cmd) {
     }
   prompt += ":";
 
+  // Игрок только что отказался (Esc). Поле не открываем и команду закрываем
+  // сразу: иначе режиссёр своим `ask_player` возвращает поле через секунду, и
+  // отказ снова выглядит как «Esc не работает». Проверено живым прогоном
+  // 2026-12-12 с `-bridge-autocancel`.
+  if(nowMs() < s.noTalkUntilMs) {
+    Tempest::Log::i("[bridge] ask_player отклонён: игрок только что нажал Esc");
+    s.ws.sendText(commandResult(cmd.cmdId, "cancelled", "player_cancelled"));
+    return;
+    }
+
   // Ввод не блокирует тик: поле живёт самостоятельной жизнью, а результат
   // разбирается в `bridgeOnTick` на следующем же кадре.
   s.pendingAsk     = cmd.cmdId;

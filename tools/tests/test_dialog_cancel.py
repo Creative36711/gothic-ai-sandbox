@@ -43,6 +43,13 @@ class DialogCancelTest(unittest.TestCase):
         # В ветке отказа не должно быть взвода очереди на поле.
         self.assertNotIn("s.talkDueMs =", branch)
 
+    def test_ask_player_refused_after_esc(self):
+        src = read("bridge_game.cpp")
+        # Режиссёр не должен возвращать поле сразу после отказа.
+        ask = src.split("void beginAskPlayer(const Command& cmd) {", 1)[1].split("s.playerInput.open(prompt)", 1)[0]
+        self.assertIn("nowMs() < s.noTalkUntilMs", ask)
+        self.assertIn("player_cancelled", ask)
+
     def test_reply_to_npc_respects_refusal_window(self):
         src = read("bridge_game.cpp")
         self.assertIn("noTalkUntilMs", src)
