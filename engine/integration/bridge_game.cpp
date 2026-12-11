@@ -21,9 +21,11 @@
 #include "world/world.h"
 #include "world/waypoint.h"
 #include "world/objects/npc.h"
+#include "world/aiqueue.h"
 #include "game/constants.h"
 #include "game/aiouputpipe.h"
 #include "game/gamesession.h"
+#include "game/gamescript.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -104,6 +106,9 @@ struct State {
   bool        hardRails = false;   // -bridge-hard-rails: забирать трубу диалога
   uint32_t    scriptDialogNpc = ~0u;  // с кем шёл перехваченный диалог
   int64_t     aiDialogUntilMs = 0;    // до какого момента считаемся «в диалоге»
+  bool        dlgTaken   = false;     // труба диалога у нас, ответ ещё не дан
+  int         dlgAnswers = 0;         // сколько вариантов мы уже выбрали
+  int64_t     dlgNextMs  = 0;         // когда отвечать (даём скрипту договорить)
   uint32_t    aiDialogPlayer  = ~0u;
   int         scriptLines = 0;        // сколько реплик скрипта ушло в лог
   bool        talkFree = false;    // поле открыто хуком, а не командой
@@ -159,6 +164,13 @@ std::vector<std::string> argvUtf8() {
 // Строки мира приходят из DAT в кодировке мода (для русской версии — cp1251),
 // а протокол моста — UTF-8. Без перекодировки сервер рвёт соединение на
 // UnicodeDecodeError, что выглядит как «мост не работает».
+auto toLower(std::string s) -> std::string {
+  for(auto& c : s)
+    if(c >= 'A' && c <= 'Z')
+      c = char(c - 'A' + 'a');
+  return s;
+  }
+
 auto toUtf8(std::string_view s) -> std::string {
 #ifdef _WIN32
   if(s.empty())
@@ -714,11 +726,73 @@ bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
   // NPC считал разговор незавершённым и каждые 4 секунды начинал его заново —
   // в логе было 15 подряд `dialog_open` на одного и того же Диего.
   s.aiDialogUntilMs = nowMs() + 120000;
+  s.dlgTaken        = true;
+  s.dlgAnswers      = 0;
+  s.dlgNextMs       = nowMs() + 700;   // сначала пусть NPC поздоровается
   out               = &scriptPipe();
 
   Tempest::Log::i("[bridge] диалог забран у движка: ", s.dialogNpc,
                   " (игрок ", npcIdOf(*w, player), "), меню не открываю");
   return true;
+  }
+
+// Скриптовый info-диалог нельзя просто «забрать»: он ждёт выбора варианта, и
+// без ответа NPC заново начинает разговор (проверено: 782 перехвата в минуту).
+// Поэтому отвечаем сами: берём список вариантов у скрипта и выбираем выход
+// («конец»/«нет»), а если такого нет — последний. Так диалог честно
+// завершается, а реплики скрипта мы уже записали в лог как контекст.
+GameScript::DlgChoice pickEnd(const std::vector<GameScript::DlgChoice>& list) {
+  static const char* kEnd[] = {"конец", "ende", "end", "нет", "nein", "nichts",
+                               "ничего", "пока", "tsch"};
+  for(auto& c : list) {
+    auto t = toLower(toUtf8(c.title));
+    for(auto* k : kEnd)
+      if(t.find(k) != std::string::npos)
+        return c;
+    }
+  return list.back();
+  }
+
+void answerScriptDialog(int64_t now) {
+  auto& s = st();
+  if(!s.dlgTaken)
+    return;
+  if(now < s.dlgNextMs)
+    return;
+  s.dlgNextMs = now + 400;
+
+  auto* w = Gothic::inst().world();
+  if(w == nullptr) {
+    s.dlgTaken = false;
+    return;
+    }
+  auto* npc = w->npcById(s.scriptDialogNpc);
+  auto* pl  = w->npcById(s.aiDialogPlayer);
+  if(npc == nullptr || pl == nullptr) {
+    s.dlgTaken = false;
+    return;
+    }
+
+  auto list = npc->dialogChoices(*pl, {}, false);
+  if(list.empty()) {
+    if(++s.dlgAnswers > 12) {
+      // Скрипт молчит и вариантов не даёт: закрываем разговор принудительно.
+      npc->aiPush(AiQueue::aiStopProcessInfo(0));
+      s.dlgTaken = false;
+      Tempest::Log::i("[bridge] ai-dialog: вариантов нет, диалог закрыт принудительно");
+      }
+    return;
+    }
+
+  auto ch = pickEnd(list);
+  ++s.dlgAnswers;
+  Tempest::Log::i("[bridge] ai-dialog: отвечаю скрипту \"", toUtf8(ch.title),
+                  "\" (вариантов ", list.size(), ", ответ #", s.dlgAnswers, ")");
+  Gothic::inst().dialogExec(ch, *pl, *npc);
+  if(s.dlgAnswers > 24) {
+    npc->aiPush(AiQueue::aiStopProcessInfo(0));
+    s.dlgTaken = false;
+    }
   }
 
 bool playerTalk(Npc& npc) {
@@ -773,6 +847,7 @@ void bridgeInitFromCommandLine() {
     if(argv[i] != "-bridge-ai-dialog")
       continue;
     s.aiDialogs = true;
+    s.hardRails = true;
     Tempest::Log::i("[bridge] ai-dialog: скриптовые диалоги выключены");
     }
   for(size_t i = 1; i < argv.size(); ++i) {
@@ -1031,6 +1106,7 @@ void bridgeOnTick() {
   // Дальше мир говорит сам: фокус на NPC и начало диалога. Без этого игра
   // оставалась «одной репликой при загрузке».
   emitWorldEvents(now);
+  answerScriptDialog(now);
 
   // Озвучка, отложенная из потока сокета.
   if(!s.voicePath.empty()) {
