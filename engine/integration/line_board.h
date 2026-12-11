@@ -38,7 +38,10 @@ class LinePanel : public Tempest::Widget {
   public:
     LinePanel() = default;
 
-    void setLine(std::string speaker, std::string text, bool playerLine);
+    // Размеры шрифтов считает доска: от них зависит высота плашки, а её
+    // задаёт раскладка, а не содержимое.
+    void setLine(std::string speaker, std::string text, bool playerLine,
+                 int namePx, int textPx);
 
   protected:
     void paintEvent(Tempest::PaintEvent& e) override;
@@ -47,6 +50,8 @@ class LinePanel : public Tempest::Widget {
     std::string speaker;
     std::string text;
     bool        playerLine = false;
+    int         namePx     = 18;
+    int         textPx     = 24;
   };
 
 // Верхний слой, который ничего не перехватывает.
@@ -96,6 +101,9 @@ class LineBoard {
     void ensureBuilt();
 
     LineBoardOverlay* overlay = nullptr;
+    std::string       text;          // что сейчас на плашке: нужно для её высоты
+    std::string       speaker;
+    bool              playerLine = false;
     int64_t           untilMs = 0;
     int               lastW   = 0;
     int               lastH   = 0;

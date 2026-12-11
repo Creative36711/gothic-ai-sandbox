@@ -36,10 +36,12 @@ constexpr float kTextK   = 0.34f;   // реплика — трети
 
 // ------------------------------------------------------------------ LinePanel
 
-void LinePanel::setLine(std::string s, std::string t, bool pl) {
+void LinePanel::setLine(std::string s, std::string t, bool pl, int np, int tp) {
   speaker    = std::move(s);
   text       = std::move(t);
   playerLine = pl;
+  namePx     = std::max(np, 10);
+  textPx     = std::max(tp, 12);
   update();
   }
 
@@ -47,31 +49,31 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
   Tempest::Painter p(e);
 
   // Подложка: тёмная, но не глухая — сквозь неё видно сцену, как в игре.
-  p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.55f)));
+  p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.62f)));
   p.drawRect(0, 0, w(), h());
 
-  int y = int(h() * 0.10f);
+  // Поля от шрифта, а не от высоты плашки: иначе при двух строках и при
+  // четырёх текст оказывается в разных местах.
+  const int pad = std::max(namePx / 2, 6);
+  int y = pad;
   if(!speaker.empty()) {
-    const int fh = int(float(h()) * kNameK);
-    const auto f = makeFont(float(fh));
+    const auto f = makeFont(float(namePx));
     p.setFont(f);
     p.setBrush(Tempest::Brush(Tempest::Color(0.86f, 0.80f, 0.68f, 1.f)));
     // Имя — по центру, как в диалоговом окне игры.
-    p.drawText(0, y, w(), fh, std::string_view(speaker), Tempest::AlignHCenter);
-    y += int(f.pixelSize()) + int(h() * 0.04f);
+    p.drawText(0, y, w(), namePx, std::string_view(speaker), Tempest::AlignHCenter);
+    y += namePx + std::max(namePx / 3, 4);
     }
 
   if(!text.empty()) {
-    const int fh = int(float(h()) * kTextK);
-    const auto f = makeFont(float(fh));
+    const auto f = makeFont(float(textPx));
     p.setFont(f);
-    // Реплика NPC — жёлтая, как в Gothic; сюда же приходит и речь героя, но
-    // героя рисуем отдельно (без имени и белым) — решает тот, кто зовёт.
+    // Реплика NPC — жёлтая, как в Gothic; реплика героя — белая и без имени.
     if(playerLine)
       p.setBrush(Tempest::Brush(Tempest::Color(0.95f, 0.94f, 0.90f, 1.f)));
     else
       p.setBrush(Tempest::Brush(Tempest::Color(0.96f, 0.86f, 0.52f, 1.f)));
-    p.drawText(int(w() * 0.03f), y, int(w() * 0.94f), h() - y - int(h() * 0.06f),
+    p.drawText(std::max(w() / 30, 8), y, w() - 2 * std::max(w() / 30, 8), h() - y - pad,
                std::string_view(text), Tempest::AlignHCenter);
     }
   }
@@ -105,14 +107,27 @@ void LineBoard::layout() {
   lastW = W;
   lastH = H;
 
-  // Плашка над панелью ввода: ввод занимает нижнюю треть, строка садится
-  // ровно над ним. Вверх её ставить нельзя — там полоса здоровья и системные
-  // подсказки, первая версия легла прямо на них.
-  const int m  = std::max(H / 40, 8);
-  const int ph = std::max(H / 7, 80);
-  const int pw = std::max(std::min(W * 3 / 5, W - 2 * m), 360);
-  const int px = (W - pw) / 2;
-  const int py = std::max(H - ph - H * 3 / 10, m);
+  const int m      = std::max(H / 40, 8);
+  const int pw     = std::max(std::min(W * 3 / 5, W - 2 * m), 420);
+  const int namePx = std::max(H / 40, 13);
+  const int textPx = std::max(H / 30, 18);
+  const int pad    = std::max(namePx / 2, 6);
+
+  // Высоту считаем по содержимому: две строки текста и пять — разная высота.
+  // Фиксированная высота обрезала третью строку (кадр `docs/shots/shotB.jpg`).
+  Tempest::Font tf = makeFont(float(textPx));
+  const int innerW = pw - 2 * std::max(pw / 30, 8);
+  const int textH  = std::max(int(tf.textSize(innerW, text).h), textPx);
+  const int nameH  = speaker.empty() ? 0 : namePx + std::max(namePx / 3, 4);
+
+  int ph = pad + nameH + textH + pad;
+  ph = std::clamp(ph, std::max(H / 12, 60), H / 2);
+  // Низ плашки — на одной линии, над полем ввода: иначе при разной длине
+  // реплики текст «прыгает» по экрану.
+  const int bottom = H - H * 3 / 10;
+  const int px     = (W - pw) / 2;
+  const int py     = std::max(bottom - ph, m);
+  panel->setLine(speaker, text, playerLine, namePx, textPx);
   panel->setGeometry(px, py, pw, ph);
   }
 
@@ -133,7 +148,9 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
     return;
     }
   ensureBuilt();
-  panel->setLine(std::string(speaker), std::string(text), playerLine);
+  this->speaker    = std::string(speaker);
+  this->text       = std::string(text);
+  this->playerLine = playerLine;
   untilMs = wallMs() + int64_t(std::max(seconds, 1)) * 1000;
   overlay->setVisible(true);
   layout();
