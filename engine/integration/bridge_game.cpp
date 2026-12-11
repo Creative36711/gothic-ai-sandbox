@@ -383,7 +383,7 @@ void handleFrame(const std::string& frame) {
           continue;
         const std::string id(v.GetString(), v.GetStringLength());
         Tempest::Log::i("[bridge] закрываю висящую команду прошлой сессии: ", id);
-        s.ws.sendText(commandResult(id, "failed", "engine_restarted"));
+        st().ws.sendText(commandResult(id, "failed", "engine_restarted"));
         }
       }
     return;
