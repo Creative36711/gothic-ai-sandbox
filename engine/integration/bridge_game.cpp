@@ -143,6 +143,18 @@ struct State {
   // говорить» и появлением поля: человек в это время жмёт Esc/Enter от
   // нетерпения и получает паузу поверх диалога (живой кадр 2026-12-11).
   int64_t     inputGuardUntilMs = 0;
+  // Постановка NPC, пока игрок печатает. Живой случай 2026-12-11: «не успеваю
+  // отвечать — одна реплика за другой». Причина в цепочке: `npc_say` ставит
+  // поле ввода через talkDueMs, режиссёр присылает ещё реплику, а поле
+  // переоткрывается. Теперь реплика, пришедшая в открытое поле, не теряется и
+  // не наезжает: она показывается, когда игрок ответит или закроет поле.
+  std::string pendingLineSpeaker;
+  std::string pendingLineText;
+  int         pendingLineSec = 0;
+  bool        pendingLinePlayer = false;
+  // Последняя реплика игрока: её видно в панели, чтобы разговор читался
+  // историей, а не одной строчкой NPC.
+  std::string lastPlayerLine;
   bool        testLine = false;    // -bridge-testline: показать строку-образец
 
   // Подсказка человеку после загрузки мира. Стоит один флаг и время загрузки:
@@ -395,9 +407,23 @@ void showLine(std::string_view speaker, std::string_view text, int seconds,
     return;
     }
   const int sec = std::clamp(seconds, 4, 30);
+  // Пока человек печатает, реплики NPC не показываем поверх поля: они встают
+  // в очередь (одна, последняя) и появятся после Enter/Esc. Реплика самого
+  // игрока показывается сразу — это ответ на то, что он только что набрал.
+  if(!playerLine && st().playerInput.isOpen()) {
+    auto& s2 = st();
+    s2.pendingLineSpeaker = std::string(speaker);
+    s2.pendingLineText    = std::string(text);
+    s2.pendingLineSec     = sec;
+    s2.pendingLinePlayer  = false;
+    Tempest::Log::i("[bridge] реплика отложена: игрок печатает (", speaker, ")");
+    return;
+    }
   // Свой оверлей, а не средства движка: `onPrint` — системный лог, а
   // `onPrintScreen` рисуется только внутри `DialogMenu::paintEvent`, и в
   // простое на экране ничего не появляется (проверено кадром из игры).
+  if(playerLine)
+    st().lastPlayerLine = std::string(text);
   st().lineBoard.show(speaker, text, sec, playerLine);
   st().lineShownMs = nowMs();
   Tempest::Log::i("[bridge] субтитр [", playerLine ? "герой" : std::string(speaker),
@@ -820,7 +846,7 @@ bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
   // `dialog_open` уходит в мост сотнями. Поэтому по умолчанию рельсы режем на
   // входе в разговор (`playerTalk`), а трубу оставляем как инструмент для
   // будущего своего info-движка.
-  if(!s.aiDialogs || !s.enabled || !s.hardRails)
+  if(!s.aiDialogs || !s.enabled)
     return false;
   auto* w = Gothic::inst().world();
   if(w == nullptr)
@@ -900,14 +926,15 @@ void answerScriptDialog(int64_t now) {
     return;
   if(now < s.dlgNextMs)
     return;
-  // Ответ стоит дорого: движок исполняет скрипт синхронно. Отвечаем не чаще
-  // раза в 2 с и не больше трёх раз на разговор — иначе один и тот же выход
-  // исполнялся 46 раз подряд и тик проседал в семь раз.
-  if(s.dlgAnswers >= 3) {
+  // Разговор ведём мы, поэтому скрипту отвечаем РОВНО ОДИН раз: выбираем
+  // выход («конец»), и info-диалог честно завершается. Раньше здесь было до
+  // трёх ответов с паузами — NPC шесть секунд стоял в «разговоре» с движком,
+  // а игрок видел меню и не понимал, кто с кем говорит (кадр 2026-12-11).
+  if(s.dlgAnswers >= 1) {
     s.dlgNextMs = now + 2000;
     return;
     }
-  s.dlgNextMs = now + 2000;
+  s.dlgNextMs = now + 900;
 
   auto* w = Gothic::inst().world();
   if(w == nullptr) {
@@ -923,25 +950,27 @@ void answerScriptDialog(int64_t now) {
 
   auto list = npc->dialogChoices(*pl, {}, false);
   if(list.empty()) {
-    if(++s.dlgAnswers > 12) {
-      // Скрипт молчит и вариантов не даёт: закрываем разговор принудительно.
-      npc->aiPush(AiQueue::aiStopProcessInfo(0));
-      s.dlgTaken = false;
-      Tempest::Log::i("[bridge] ai-dialog: вариантов нет, диалог закрыт принудительно");
-      }
+    // Скрипт молчит и вариантов не даёт: закрываем принудительно, но и наше
+    // состояние «в разговоре» отпускаем, иначе управление не вернётся.
+    npc->aiPush(AiQueue::aiStopProcessInfo(0));
+    s.dlgTaken = false;
+    s.aiDialogUntilMs = 0;
+    Tempest::Log::i("[bridge] ai-dialog: вариантов нет, скриптовый диалог закрыт");
     return;
     }
 
-  s.aiDialogUntilMs = now + 30000;   // пока разговор идёт — держим состояние
   auto ch = pickEnd(list);
   ++s.dlgAnswers;
-  Tempest::Log::i("[bridge] ai-dialog: отвечаю скрипту \"", toUtf8(ch.title),
-                  "\" (вариантов ", list.size(), ", ответ #", s.dlgAnswers, ")");
+  Tempest::Log::i("[bridge] ai-dialog: закрываю скриптовый диалог выходом \"",
+                  toUtf8(ch.title), "\" (вариантов ", list.size(), ")");
   Gothic::inst().dialogExec(ch, *pl, *npc);
-  if(s.dlgAnswers > 24) {
-    npc->aiPush(AiQueue::aiStopProcessInfo(0));
-    s.dlgTaken = false;
-    }
+  // Скриптовый диалог закончился — состояние «мы в разговоре» тоже отпускаем:
+  // иначе `isNpcInDialog` отвечает «да» ещё 30 с, и с этим NPC нельзя
+  // заговорить снова (`playerTalk` не начнёт). Свой разговор ведёт только
+  // режиссёр и поле ввода; движку мы больше не должны.
+  s.dlgTaken        = false;
+  s.aiDialogUntilMs = 0;
+  Tempest::Log::i("[bridge] скриптовый диалог закрыт, слово у режиссёра");
   }
 
 bool railsOff();   // определён ниже
@@ -1008,9 +1037,12 @@ bool playerTalk(Npc& npc) {
   s.inputGuardUntilMs = nowMs() + 4000;
   s.talkFree        = false;
 
-  Tempest::Log::i("[bridge] Ctrl по NPC ", id, ": скриптовый диалог не начинаю");
-  s.ws.sendText(eventFrame("dialog_open", id, s.worldName, "\"topic_hint\":\"\""));
-  return true;
+  // `takeDialog` (выше) забирает трубу диалога и не пускает скриптовое меню.
+  // Движок при этом сам ставит камеру и `isNpcInDialog`, поэтому НЕ
+  // перехватываем нажатие: иначе NPC продолжает свою рутину, уходит, а поверх
+  // остаётся меню-призрак с пустыми вариантами (живой кадр 2026-12-11).
+  (void)id;
+  return false;
   }
 
 void bridgeInitFromCommandLine() {
@@ -1209,8 +1241,24 @@ void bridgeOnTick() {
         Tempest::Log::i("[bridge] поле открыто хуком диалога: ", s.talkFreeNpc);
         }
       }
-    if(!s.playerInput.isOpen() || !s.playerInput.step())
+    // Реплика, отложенная на время ввода, выходит ровно в момент ответа.
+    auto flushPending = [&]() {
+      if(s.pendingLineText.empty())
+        return;
+      const std::string who = s.pendingLineSpeaker;
+      const std::string txt = s.pendingLineText;
+      const int         sec = s.pendingLineSec;
+      s.pendingLineText.clear();
+      Tempest::Log::i("[bridge] отложенная реплика выходит");
+      showLine(who, txt, sec);
+      };
+    if(!s.playerInput.isOpen() || !s.playerInput.step()) {
+      // Поле закрылось без ввода (игрок нажал Esc) — очередь тоже выходит,
+      // иначе разговор замирает на невидимой реплике.
+      if(!s.playerInput.isOpen())
+        flushPending();
       return;
+      }
     const std::string txt = s.playerInput.text();
     const std::string npc = s.pendingAskNpc;
     Tempest::Log::i("[bridge] ввод завершён: text=", txt);
@@ -1271,6 +1319,12 @@ void bridgeOnTick() {
         }
       }
     s.pendingAsk.clear();
+    // Разговор не кончился: слово снова у NPC, но панель «Сказать:» должна
+    // остаться под рукой. Иначе после одного ответа писать некуда и разговор
+    // обрывается — именно так и выглядело «отвечаю, а дальше тишина».
+    s.talkDueMs = nowMs() + 1000;
+    s.talkNpc   = npc.empty() ? s.dialogNpc : npc;
+    flushPending();
     };
 
   if(!s.enabled) {
