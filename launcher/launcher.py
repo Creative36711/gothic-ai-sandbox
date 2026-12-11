@@ -794,12 +794,11 @@ def cmd_setup(args: argparse.Namespace) -> int:
     print("\n== шлюз без ключа ==")
     from ai_director.presets import DEFAULT_PRESETS
     tried = [cfg.get("preset", "anonym")]
-    # Запасные — только бесплатные и без ключа. Порядок: быстрый, потом
-    # надёжный. OVH на этой машине отдаёт 429 и пустые ответы (проверено
-    # 2026-12-11: из пяти запросов три пустых), Pollinations отвечал всегда,
-    # но медленнее. Молча оставить нерабочий шлюз нельзя: человек запустит
-    # игру и решит, что «ИИ не работает».
-    for spare in ("anonym", "anonym_slow"):
+    # Запасные — только бесплатные и без ключа, в порядке «сначала тот, что
+    # сейчас живой». Проверено с машины в РФ 2026-12-09 (TUN вкл.): OVH отдаёт
+    # 429, GrexLabs и Pollinations отвечают tool_calls. Молча оставить
+    # нерабочий шлюз нельзя: человек запустит игру и решит, что «ИИ умер».
+    for spare in ("anonym_alt", "anonym_slow", "anonym"):
         if spare not in tried:
             tried.append(spare)
     chosen = None
