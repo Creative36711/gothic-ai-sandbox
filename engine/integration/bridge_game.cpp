@@ -16,11 +16,11 @@
 
 #include "bridge_net.h"
 #include "game_shot.h"
+#include "line_board.h"
 #include "player_input.h"
 #include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
 
 #include "gothic.h"
-#include "resources.h"
 #include "world/world.h"
 #include "world/waypoint.h"
 #include "world/objects/npc.h"
@@ -75,6 +75,7 @@ struct State {
   bool        dialogBound = false; // подписка на onDialogPipe уже сделана
   bool        dialogStateHooked = false;
   PlayerInput playerInput;         // поле ввода реплики игрока (шаг ③)
+  LineBoard   lineBoard;           // строка разговора: имя + реплика
   std::string autoSay;             // -bridge-autosay: за игрока вводит тест
   bool        autoDone    = false; // тест уже прогнан: второй раз не надо
   bool        autoHold    = false; // -bridge-holdinput: открыть и не подтверждать
@@ -347,32 +348,34 @@ auto argString(std::string_view argsJson, std::string_view key) -> std::string {
   return std::string(it->value.GetString(), it->value.GetStringLength());
   }
 
-// Реплику разговора нельзя печатать через `onPrint`: это системный лог —
-// «взял предмет», «взломал замок», «отмычка сломалась». Для разговоров в
-// движке есть диалоговое окно (`DialogMenu::processTextMultiline`): имя
-// говорящего над жёлтой строкой, по центру, с временем показа.
+// Вид реплики в разговоре: имя говорящего над жёлтой строкой, как в
+// диалоговом окне игры. В движке для этого есть три места, и ни одно не
+// годится без оговорок:
 //
-// Свободный текст туда не подать: `DialogMenu::aiOutput` принимает не строку, а
-// идентификатор из базы реплик (`messageByName`/`messageTime`), поэтому
-// референсный GothicAI регистрирует свои строки как сообщения. У нас база
-// чужая (порт G1), своих id в ней нет, а без правки движка остаётся
-// `onPrintScreen` — тот же слой отрисовки, что и у скриптового `PrintScreen`:
-// шрифты берём те же (`Yellow` для реплики), координаты в процентах экрана,
-// `x = -1` — по центру.
+//   * `Gothic::onPrint` — системный лог («взял предмет», «взломал замок»).
+//     Именно его мы использовали раньше, и именно он дал «журнал вместо
+//     диалога»;
+//   * `DialogMenu::aiOutput` — настоящее диалоговое окно, но принимает не
+//     строку, а идентификатор из базы реплик (`messageByName`/`messageTime`);
+//     референсный GothicAI поэтому регистрирует свои строки как сообщения. У
+//     нас база чужая (порт G1), своих id в ней нет;
+//   * `Gothic::onPrintScreen` → `DialogMenu::printScreen` — записи складываются,
+//     но рисуются только в `DialogMenu::paintEvent`, а этот виджет в простое не
+//     перерисовывается: вызов проходит без ошибок, текста на экране нет.
+//
+// Остаётся свой оверлей (`line_board.*`): рисуем сами — получаем ровно нужный
+// вид и полный контроль над временем показа. Цена — свой код отрисовки вместо
+// движкового, и это осознанный размен: он полностью в нашей части и не трогает
+// чужой UI.
 void showLine(std::string_view speaker, std::string_view text, int seconds,
               bool playerLine = false) {
   if(text.empty())
     return;
   const int sec = std::clamp(seconds, 2, 30);
-  if(!speaker.empty()) {
-    const auto& f = Resources::font(Resources::FontType::Normal, 1.0f);
-    Gothic::inst().onPrintScreen(fromUtf8(speaker), -1, 58, sec, f);
-    }
-  // Реплика игрока — без имени и белым, как в самой игре. Реплика NPC, чьего
-  // имени мы не знаем, всё равно жёлтая: это голос мира, а не героя.
-  const auto& f = playerLine ? Resources::font(Resources::FontType::Normal, 1.0f)
-                             : Resources::font(Resources::FontType::Yellow, 1.0f);
-  Gothic::inst().onPrintScreen(fromUtf8(text), -1, 66, sec, f);
+  // Свой оверлей, а не средства движка: `onPrint` — системный лог, а
+  // `onPrintScreen` рисуется только внутри `DialogMenu::paintEvent`, и в
+  // простое на экране ничего не появляется (проверено кадром из игры).
+  st().lineBoard.show(speaker, text, sec, playerLine);
   Tempest::Log::i("[bridge] субтитр [", playerLine ? "герой" : std::string(speaker),
                   "] ", text, " (", sec, " с)");
   }
@@ -1097,8 +1100,11 @@ void bridgeOnTick() {
     // «мы её написали и забыли»: субтитр на снимке уже может погаснуть.
     Tempest::Log::i("[bridge] hint: подсказка про Ctrl и панель «Сказать:» напечатана");
     Gothic::inst().onPrint(fromUtf8("Подсказка: подойди к NPC вплотную и нажми Ctrl — он заговорит."));
-    Gothic::inst().onPrint(fromUtf8("Ответ печатается в панели «Сказать:» сверху: Enter — отправить, Esc — отмена."));
+    Gothic::inst().onPrint(fromUtf8("Ответ печатается в панели «Сказать:» внизу: Enter — отправить, Esc — отмена."));
     }
+
+  // Строка разговора гаснет по времени даже без сети.
+  s.lineBoard.tick();
 
   // Ввод и автотест живут и без сети: человек должен увидеть поле, даже если
   // режиссёр не запущен. Раньше тик выходил здесь, и поле не открывалось.

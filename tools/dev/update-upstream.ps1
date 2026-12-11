@@ -160,7 +160,7 @@ if($Apply) {
   New-Item -ItemType Directory -Path $dst -Force | Out-Null
   $src = Join-Path $Repo 'engine\integration'
   foreach($f in 'gothic_ai_dev.h','gothic_ai_dev.cpp','bridge_net.h','bridge_net.cpp','bridge_game.h','bridge_game.cpp','player_input.h','player_input.cpp',
-            'game_shot.h','game_shot.cpp') {
+            'game_shot.h','game_shot.cpp','line_board.h','line_board.cpp') {
     Copy-Item (Join-Path $src $f) $dst -Force
   }
   Say "  наш слой скопирован в common\ai" 'Green'
