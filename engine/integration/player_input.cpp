@@ -262,6 +262,8 @@ bool PlayerInput::open(std::string_view prompt) {
 
   openedAtMs = wallMs();
   autoAtMs   = autoText.empty() ? 0 : openedAtMs + autoDelayMs;
+  if(autoCancelDelayMs > 0)
+    autoCancelAtMs = openedAtMs + autoCancelDelayMs;
   return true;
   }
 
@@ -271,6 +273,11 @@ void PlayerInput::setAutoSubmit(std::string_view text, int ms) {
   // Срок считается от открытия поля. Если поле ещё не открыто — от момента,
   // когда его откроют: `open` выставит `autoAtMs` сам.
   autoAtMs = opened ? openedAtMs + autoDelayMs : 0;
+  }
+
+void PlayerInput::setAutoCancel(int ms) {
+  autoCancelAtMs = opened ? openedAtMs + ms : 0;
+  autoCancelDelayMs = ms;
   }
 
 void PlayerInput::forwardKey(Tempest::KeyEvent& e) {
@@ -300,7 +307,12 @@ bool PlayerInput::step() {
   if(!opened)
     return false;
   const auto now = wallMs();
-  if(autoAtMs!=0 && now>=autoAtMs) {
+  if(autoCancelAtMs!=0 && now>=autoCancelAtMs) {
+    autoCancelAtMs = 0;
+    Tempest::Log::i("[bridge] автотест: нажимаю Esc за игрока");
+    cancel();
+    }
+  else if(autoAtMs!=0 && now>=autoAtMs) {
     autoAtMs = 0;
     submit(autoText);
     }

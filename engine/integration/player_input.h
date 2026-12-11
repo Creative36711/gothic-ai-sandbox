@@ -115,6 +115,10 @@ class PlayerInput {
     // способ проверить полный круг «режиссёр → поле → player_say → ответ NPC»
     // без человека за клавиатурой. Живому игроку не мешает: по умолчанию выкл.
     void setAutoSubmit(std::string_view text, int ms);
+    // Для автотеста: через `ms` миллисекунд нажать Esc, как будто игрок передумал.
+    // Нужно, чтобы проверить отказ без человека за клавиатурой: SendKeys до
+    // окна игры не доходит, когда у него нет фокуса.
+    void setAutoCancel(int ms);
 
     // Готовый текст из поля ввода: у TextModel нет неявного string_view.
     void submitModel(const Tempest::TextModel& m);
@@ -144,6 +148,8 @@ class PlayerInput {
     std::string autoText;          // что подставить в поле в режиме автотеста
     int64_t     autoAtMs   = 0;    // когда подставить (0 — не надо)
     int         autoDelayMs = 1500;
+    int64_t     autoCancelAtMs = 0;   // когда изобразить Esc (0 — не надо)
+    int         autoCancelDelayMs = 0;
     int64_t     openedAtMs = 0;    // когда открыли: от этого считается таймаут
 };
 

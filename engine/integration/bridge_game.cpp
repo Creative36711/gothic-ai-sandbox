@@ -79,6 +79,7 @@ struct State {
   std::string autoSay;             // -bridge-autosay: за игрока вводит тест
   bool        autoDone    = false; // тест уже прогнан: второй раз не надо
   bool        autoHold    = false; // -bridge-holdinput: открыть и не подтверждать
+  int         autoCancelMs = 0;    // -bridge-autocancel N: автотест нажатия Esc
   int64_t     autoStartMs = 0;     // когда заметили загруженный мир
   std::string dialogNpc;           // "NPC:<id>" открытого диалога ("" — нет)
   std::string lastSayId;           // кому адресован последний npc_say
@@ -1126,6 +1127,15 @@ void bridgeInitFromCommandLine() {
     s.autoHold = true;
     Tempest::Log::i("[bridge] holdinput: поле останется открытым");
     }
+  // Автотест отказа: поле открывается и через N мс «само» жмёт Esc. Нужен
+  // потому, что SendKeys до окна игры не доходит, пока у него нет фокуса, —
+  // а ветку отказа надо проверять целиком, вместе с «поле не вернулось».
+  for(size_t i = 1; i + 1 < argv.size(); ++i) {
+    if(argv[i] != "-bridge-autocancel")
+      continue;
+    s.autoCancelMs = std::max(std::atoi(argv[i + 1].c_str()), 0);
+    Tempest::Log::i("[bridge] autocancel=", s.autoCancelMs);
+    }
   // Съёмка кадра — инструмент проверки «что видит игрок», а не часть протокола.
   // Работает и без моста: файл пишется через 9 с после старта.
   for(size_t i = 1; i + 1 < argv.size(); ++i) {
@@ -1233,7 +1243,8 @@ void bridgeOnTick() {
   // Ввод и автотест живут и без сети: человек должен увидеть поле, даже если
   // режиссёр не запущен. Раньше тик выходил здесь, и поле не открывалось.
   auto pollInput = [&]() {
-    if((!s.autoSay.empty() || s.autoHold) && !s.autoDone && s.worldName != "") {
+    if((!s.autoSay.empty() || s.autoHold || s.autoCancelMs > 0) &&
+       !s.autoDone && s.worldName != "") {
       if(s.autoStartMs == 0)
         s.autoStartMs = now;
       if(now - s.autoStartMs > 6000) {
@@ -1243,6 +1254,8 @@ void bridgeOnTick() {
         s.pendingAskNpc  = s.dialogNpc.empty() ? s.focusNpc : s.dialogNpc;
         if(!s.autoHold && !s.autoSay.empty())
           s.playerInput.setAutoSubmit(s.autoSay, 1200);
+        if(s.autoCancelMs > 0)
+          s.playerInput.setAutoCancel(s.autoCancelMs);
         s.playerInput.open("Сказать:");
         }
       }
