@@ -126,7 +126,6 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
     Tempest::Log::i("[bridge] paint журнала #", paints, " ", w(), "x", h(),
                     " строк=", int(lines.size()));
   ++paints;
-  trace("paint:begin");
   Tempest::Painter p(e);
   const int W = w();
   const int H = h();
@@ -138,7 +137,6 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
   //  * рамка в два слоя: внешняя охристая (как поле ввода) и внутренняя
   //    тонкая тёмная — тот самый вид «кованого» окна;
   //  * золотая линия-разделитель под заголовком.
-  trace("paint:rect");
   p.setBrush(Tempest::Brush(Tempest::Color(0.03f, 0.03f, 0.04f, 0.78f)));
   p.drawRect(0, 0, W, H);
   p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.25f)));
@@ -174,7 +172,6 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
     y += std::max(pad / 2, 3);
     }
 
-  trace("paint:fonts");
   const Tempest::Font nf = makeFont(float(namePx));
   const Tempest::Font tf = makeFont(float(textPx));
   const int x0   = pad + std::max(W / 40, 4);
