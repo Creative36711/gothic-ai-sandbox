@@ -411,7 +411,10 @@ void handleFrame(const std::string& frame) {
     }
 
   if(type == "commands") {
-    const auto parsed = parseCommands(frame, {"npc_say"});
+    // `ask_player` тоже наш: `executeCommand` его умеет, а в списке известных
+    // его не было — каждая команда панели уходила в отказ `unknown_tool`, и
+    // поле ввода открывал только хук диалога.
+    const auto parsed = parseCommands(frame, {"npc_say", "ask_player"});
     for(const auto& rej : parsed.rejected) {
       const auto pos = rej.find(':');
       st().ws.sendText(commandResult(std::string_view(rej).substr(0, pos), "rejected",

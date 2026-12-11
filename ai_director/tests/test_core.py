@@ -656,7 +656,8 @@ class TestBridge(unittest.TestCase):
             {"id": "2", "function": {"name": "npc_say", "arguments": {
                 "npc_id": "NPC:2211", "text": "Привет."}}},
         ]
-        self.llm.replies = [LlmReply(tool_calls=calls)]
+        # Второй ответ — пустой: он достанется отложенному событию.
+        self.llm.replies = [LlmReply(tool_calls=calls), LlmReply(text="")]
         self.out.clear()
         self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
         batch = next(f for f in self.out if f["type"] == "commands")
@@ -664,12 +665,17 @@ class TestBridge(unittest.TestCase):
         self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
         self.assertEqual(self.store.recent_dialogues("NPC:2211"), [])
         self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
-        self.assertEqual(self.out[-1]["reason"], "pending_commands")
+        # Раньше здесь был отказ `pending_commands` и событие пропадало. Теперь
+        # оно откладывается и уходит, как только движок подтвердит команды:
+        # движок шлёт снимок и события пачкой, и первый `dialog_open` терялся.
+        self.assertEqual(self.bridge.stats["deferred"], 1)
+        self.assertFalse(any(f.get("reason") == "pending_commands" for f in self.out))
         self.bridge.feed({"type": "command_result", "cmd_id": flag_id, "status": "rejected", "reason": "not_now"})
         self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
         self.bridge.feed({"type": "command_result", "cmd_id": speech_id, "status": "ok"})
         self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
         self.assertEqual(len([f for f in self.out if f["type"] == "dialog_line"]), 1)
+        self.assertEqual(self.bridge._deferred, [], "отложенное событие должно уйти")
         self.bridge.feed({"type": "command_result", "cmd_id": speech_id, "status": "ok"})
         self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
         self.assertEqual(len([f for f in self.out if f["type"] == "dialog_line"]), 1)

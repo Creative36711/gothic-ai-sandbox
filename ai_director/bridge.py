@@ -164,7 +164,12 @@ class Bridge:
         # Возможности относятся к соединению, а не к общей базе/прошлой сессии.
         self.capabilities: set[str] = set()
         self.profile_id = ""
-        self.stats = {"frames_in": 0, "frames_out": 0, "events": 0, "turns": 0, "errors": 0}
+        self.stats = {"frames_in": 0, "frames_out": 0, "events": 0, "turns": 0, "errors": 0,
+                      "deferred": 0}
+        # События, пришедшие пока висели неподтверждённые команды. Их нельзя
+        # выбрасывать: движок шлёт снимок и события пачкой, и первый же
+        # `dialog_open` терялся — разговор обрывался, не начавшись.
+        self._deferred: list[dict[str, Any]] = []
 
     # ------------------------------------------------------------------
     def feed(self, frame: dict[str, Any]) -> None:
@@ -226,7 +231,11 @@ class Bridge:
             self._out({"type": "error", "reason": "hello_required"})
             return
         if self.store.pending_commands(self.profile_id):
-            self._out({"type": "error", "reason": "pending_commands"})
+            # Не теряем событие: держим его до тех пор, пока движок не
+            # подтвердит команды (см. `_drain_deferred`).
+            if len(self._deferred) < 8:
+                self._deferred.append(frame)
+                self.stats["deferred"] += 1
             return
         ev = Event.from_raw(frame)
         world = str(frame.get("world_name") or self.store.active_world())
@@ -252,6 +261,15 @@ class Bridge:
         # Событие произошло независимо от результата команд; реплики пока не факт.
         self.director.remember_turn(world, [], ev)
 
+    def _drain_deferred(self) -> None:
+        """Отдать отложенные события, когда очередь команд опустела."""
+        if not self.profile_id or not self._deferred:
+            return
+        if self.store.pending_commands(self.profile_id):
+            return
+        frame = self._deferred.pop(0)
+        self._on_event(frame)
+
     def _on_command_result(self, frame: dict[str, Any]) -> None:
         if not self.profile_id:
             self._out({"type": "error", "reason": "hello_required"})
@@ -265,6 +283,7 @@ class Bridge:
             str(frame.get("detail") or ""))
         if result in ("unknown", "conflict"):
             self._out({"type": "error", "cmd_id": cmd_id, "reason": result + "_command_result"})
+        self._drain_deferred()
         if result != "applied" or status != "ok" or command is None:
             return
         args, tool = command["args"], command["tool"]
