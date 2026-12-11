@@ -14,7 +14,32 @@
 #include <Tempest/SystemApi>
 #include <Tempest/Widget>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace GothicAi {
+
+std::string toGameEncoding(std::string_view utf8) {
+#ifdef _WIN32
+  if(utf8.empty())
+    return {};
+  const int wn = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), nullptr, 0);
+  if(wn <= 0)
+    return std::string(utf8);
+  std::wstring w(size_t(wn), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), w.data(), wn);
+  const int an = WideCharToMultiByte(1251, 0, w.data(), wn, nullptr, 0, nullptr, nullptr);
+  if(an <= 0)
+    return std::string(utf8);
+  std::string out(size_t(an), '\0');
+  WideCharToMultiByte(1251, 0, w.data(), wn, out.data(), an, nullptr, nullptr);
+  return out;
+#else
+  return std::string(utf8);
+#endif
+  }
+
 namespace {
 
 int64_t wallMs() {
@@ -264,7 +289,7 @@ void LineBoard::layout() {
 
   const int active = tail.empty() ? -1 : int(tail.size()) - 1;
   panel->setContent(tail, namePx, textPx, active,
-                    "Разговор — Enter отправить, Esc отмена");
+                    toGameEncoding("Разговор — Enter отправить, Esc отмена"));
   panel->setGeometry(px, py, pw, ph);
   }
 
@@ -286,8 +311,9 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
     }
   ensureBuilt();
   LineEntry en;
-  en.speaker    = std::string(speaker);
-  en.text       = std::string(text);
+  // В журнал кладём уже байты кодировки моды: шрифт игры не знает UTF-8.
+  en.speaker    = toGameEncoding(speaker);
+  en.text       = toGameEncoding(text);
   en.playerLine = playerLine;
   en.shownMs    = wallMs();
   // Одна и та же реплика дважды подряд — это не диалог, а эхо моста.
