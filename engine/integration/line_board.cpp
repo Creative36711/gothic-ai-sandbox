@@ -81,13 +81,13 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
 
 // Оверлей не должен съедать управление: пока он на экране, игрок продолжает
 // ходить и разговаривать. Поэтому все события уходят дальше (`ignore`).
-void LineBoardOverlay::mouseDownEvent (Tempest::MouseEvent& e)      { (void)e; }
-void LineBoardOverlay::mouseMoveEvent (Tempest::MouseEvent& e)      { (void)e; }
-void LineBoardOverlay::mouseWheelEvent(Tempest::MouseWheelEvent& e) { (void)e; }
-void LineBoardOverlay::keyDownEvent   (Tempest::KeyEvent& e)        { (void)e; }
-void LineBoardOverlay::keyRepeatEvent (Tempest::KeyEvent& e)        { (void)e; }
-void LineBoardOverlay::keyUpEvent     (Tempest::KeyEvent& e)        { (void)e; }
-void LineBoardOverlay::closeEvent     (Tempest::CloseEvent& e)      { e.ignore(); }
+void LineBoardOverlay::mouseDownEvent (Tempest::MouseEvent& e) { e.ignore(); }
+void LineBoardOverlay::mouseMoveEvent (Tempest::MouseEvent& e) { e.ignore(); }
+void LineBoardOverlay::mouseWheelEvent(Tempest::MouseEvent& e) { e.ignore(); }
+void LineBoardOverlay::keyDownEvent   (Tempest::KeyEvent&   e) { e.ignore(); }
+void LineBoardOverlay::keyRepeatEvent (Tempest::KeyEvent&   e) { e.ignore(); }
+void LineBoardOverlay::keyUpEvent     (Tempest::KeyEvent&   e) { e.ignore(); }
+void LineBoardOverlay::closeEvent     (Tempest::CloseEvent& e) { e.ignore(); }
 
 void LineBoardOverlay::resizeEvent(Tempest::SizeEvent& e) {
   Tempest::UiOverlay::resizeEvent(e);

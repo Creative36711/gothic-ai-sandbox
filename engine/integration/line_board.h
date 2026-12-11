@@ -50,7 +50,7 @@ class LineBoardOverlay : public Tempest::UiOverlay {
   public:
     void mouseDownEvent  (Tempest::MouseEvent& e) override;
     void mouseMoveEvent  (Tempest::MouseEvent& e) override;
-    void mouseWheelEvent (Tempest::MouseWheelEvent& e) override;
+    void mouseWheelEvent (Tempest::MouseEvent& e) override;
     void keyDownEvent    (Tempest::KeyEvent& e) override;
     void keyRepeatEvent  (Tempest::KeyEvent& e) override;
     void keyUpEvent      (Tempest::KeyEvent& e) override;
