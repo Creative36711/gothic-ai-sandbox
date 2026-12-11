@@ -230,6 +230,27 @@ class TestDirector(unittest.TestCase):
         self.assertEqual(res.commands[0].tool, "npc_say")
         self.assertEqual(res.lines[0]["emotion"], "FRIENDLY")
 
+    def test_plain_text_becomes_npc_line(self):
+        """Бесплатная модель ответила текстом без tool_call — это её реплика.
+
+        Живой прогон 2026-12-09: GrexLabs отдал 55 токенов обычного текста и ни
+        одного tool_call, движок не получил ни одной команды, NPC молчал.
+        """
+        self.llm.replies = [LlmReply(text='Реплика: «Ты кто такой? Здесь чужих не любят.»')]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN",
+                            event=Event(kind="dialog_open", payload={"npc_id": "NPC:2211"}))
+        self.assertEqual(len(res.commands), 1, "текст обязан дойти до движка")
+        self.assertEqual(res.commands[0].tool, "npc_say")
+        self.assertEqual(res.commands[0].args["npc_id"], "NPC:2211")
+        self.assertEqual(res.commands[0].args["text"], "Ты кто такой? Здесь чужих не любят.")
+
+    def test_plain_text_ignored_outside_dialog(self):
+        """На взгляд камерой (`npc_focus`) молчание остаётся нормой."""
+        self.llm.replies = [LlmReply(text="Молчу.")]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN",
+                            event=Event(kind="npc_focus", payload={"npc_id": "NPC:2211"}))
+        self.assertEqual(res.commands, [], "фокус не должен превращаться в болтовню")
+
     def test_retry_after_reject(self):
         self.llm.replies = [
             LlmReply(tool_calls=[{"id": "1", "function": {"name": "npc_say", "arguments": {
