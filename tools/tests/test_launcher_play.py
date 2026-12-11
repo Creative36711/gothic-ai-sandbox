@@ -627,9 +627,9 @@ class Setup(unittest.TestCase):
         finally:
             launcher.cmd_probe = old_probe
         cfg = launcher.load_config()
-        self.assertIn(cfg["preset"], ("anonym", "anonym_slow"),
+        self.assertIn(cfg["preset"], ("anonym", "anonym_alt", "anonym_slow"),
                       "пресет должен остаться бесплатным")
-        self.assertIn(cfg["provider"]["id"], ("ovh", "pollinations"))
+        self.assertIn(cfg["provider"]["id"], ("ovh", "pollinations", "grexlabs"))
         self.assertEqual(rc, 1, "без игры setup обязан сказать, что путей нет")
 
     def test_setup_falls_back_when_first_gateway_fails(self) -> None:
@@ -646,8 +646,13 @@ class Setup(unittest.TestCase):
             launcher.main(["setup", "--preset", "anonym"])
         finally:
             launcher.cmd_probe = old_probe
-        self.assertEqual(launcher.load_config()["preset"], "anonym_slow",
+        # Порядок запасных — тот, что сейчас живой (2026-12-09: OVH 429,
+        # GrexLabs и Pollinations отвечают). Проверяем правило, а не имя:
+        # остался второй попробованный бесплатный пресет.
+        self.assertEqual(calls[0], "anonym")
+        self.assertEqual(launcher.load_config()["preset"], calls[1],
                          "не сработал первый — должен остаться второй")
+        self.assertIn(calls[1], ("anonym_alt", "anonym_slow"))
 
     def test_setup_accepts_explicit_paths(self) -> None:
         base = pathlib.Path(self.tmp.name)
