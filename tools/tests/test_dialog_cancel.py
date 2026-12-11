@@ -50,6 +50,16 @@ class DialogCancelTest(unittest.TestCase):
         self.assertIn("nowMs() < s.noTalkUntilMs", ask)
         self.assertIn("player_cancelled", ask)
 
+    def test_closed_dialog_stays_closed_until_ctrl(self):
+        src = read("bridge_game.cpp")
+        self.assertIn("talkMutedNpc", src)
+        # Новый Ctrl по тому же NPC снимает запрет — иначе игрок не сможет
+        # заговорить с ним снова вообще.
+        hook = src.split("void open(Npc&, Npc& npc, AiOuputPipe*&) {", 1)[1].split("DialogHook& dialogHook()", 1)[0]
+        self.assertIn("s.talkMutedNpc.clear()", hook)
+        # И по закрытому NPC режиссёр не получает dialog_open.
+        self.assertIn("dialog_open не отправляю", hook)
+
     def test_reply_to_npc_respects_refusal_window(self):
         src = read("bridge_game.cpp")
         self.assertIn("noTalkUntilMs", src)

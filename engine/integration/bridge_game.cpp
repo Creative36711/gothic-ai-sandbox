@@ -164,6 +164,10 @@ struct State {
   // Крайний срок отказа по Esc. Убирает паузу «поле закрылось, но разговор
   // ещё может вернуться»: пока он не истёк, хуки поля не взводятся.
   int64_t     noTalkUntilMs = 0;
+  // С кем игрок закрыл разговор по Esc. До нового Ctrl по этому NPC режиссёр
+  // не получает `dialog_open`, и поле не открывается: иначе режиссёр сам
+  // возвращает разговор через полминуты, и Esc снова выглядит сломанным.
+  std::string talkMutedNpc;
 
   int64_t     worldLoadedMs = -1;
   bool        hintShown     = false;
@@ -474,7 +478,7 @@ void executeSay(const Command& cmd) {
   // `ask_player`: иначе разговор умирает после первой же фразы игрока (на живой
   // игре ушло ровно одно сообщение, дальше поле не открывалось).
   if(!st().playerInput.isOpen() && st().pendingAsk.empty() &&
-     nowMs() >= st().noTalkUntilMs) {
+     nowMs() >= st().noTalkUntilMs && st().talkMutedNpc != id) {
     st().talkDueMs = nowMs() + int64_t(sec) * 1000 + 400;
     st().talkNpc   = id;
     }
@@ -717,8 +721,9 @@ void beginAskPlayer(const Command& cmd) {
   // сразу: иначе режиссёр своим `ask_player` возвращает поле через секунду, и
   // отказ снова выглядит как «Esc не работает». Проверено живым прогоном
   // 2026-12-12 с `-bridge-autocancel`.
-  if(nowMs() < s.noTalkUntilMs) {
-    Tempest::Log::i("[bridge] ask_player отклонён: игрок только что нажал Esc");
+  const bool muted = !s.talkMutedNpc.empty() && s.talkMutedNpc == npc;
+  if(muted || nowMs() < s.noTalkUntilMs) {
+    Tempest::Log::i("[bridge] ask_player отклонён: ", muted ? "разговор закрыт игроком" : "игрок только что нажал Esc");
     s.ws.sendText(commandResult(cmd.cmdId, "cancelled", "player_cancelled"));
     return;
     }
@@ -806,6 +811,12 @@ class DialogHook {
         worldName = toUtf8(w->name());
         }
       s.dialogNpc = id;
+      if(!s.talkMutedNpc.empty() && s.talkMutedNpc == id) {
+        // Игрок сам снова нажал Ctrl по этому NPC — разговор разрешён.
+        Tempest::Log::i("[bridge] разговор с ", id, " снова разрешён (новый Ctrl)");
+        s.talkMutedNpc.clear();
+        s.noTalkUntilMs = 0;
+        }
 
       // Портовый скрипт умеет перезапускать вступление десятки раз в минуту
       // (на живом прогоне — 720 раз). Режиссёру один и тот же разговор нужен
@@ -818,6 +829,10 @@ class DialogHook {
         return;
       s.greetedMs[id] = now;
 
+      if(!s.talkMutedNpc.empty() && s.talkMutedNpc == id) {
+        Tempest::Log::i("[bridge] dialog_open не отправляю: игрок закрыл разговор по Esc");
+        return;
+        }
       Tempest::Log::i("[bridge] event dialog_open ", id);
       s.ws.sendText(eventFrame("dialog_open", id, worldName, "\"topic_hint\":\"\""));
       // Даём режиссёру 2.5 с на первую реплику NPC, потом открываем поле сами:
@@ -1273,8 +1288,9 @@ void bridgeOnTick() {
     // делаем — иначе человек увидит два поля подряд.
     if(s.talkDueMs > 0 && now >= s.talkDueMs) {
       s.talkDueMs = 0;
-      if(now < s.noTalkUntilMs) {
-        Tempest::Log::i("[bridge] поле не открываю: игрок только что отказался (Esc)");
+      const std::string who = s.talkNpc.empty() ? s.dialogNpc : s.talkNpc;
+      if(now < s.noTalkUntilMs || (!s.talkMutedNpc.empty() && s.talkMutedNpc == who)) {
+        Tempest::Log::i("[bridge] поле не открываю: разговор закрыт игроком (Esc)");
         }
       else if(!s.playerInput.isOpen() && s.pendingAsk.empty()) {
         s.talkFree    = true;
@@ -1322,6 +1338,7 @@ void bridgeOnTick() {
       s.talkFree   = false;
       s.aiDialogUntilMs = nowMs() + 1500;
       s.noTalkUntilMs   = nowMs() + 8000;
+      s.talkMutedNpc    = npc.empty() ? s.dialogNpc : npc;
       s.inputGuardUntilMs = nowMs() + 1200;
       Tempest::Log::i("[bridge] разговор закрыт по Esc");
       return;
