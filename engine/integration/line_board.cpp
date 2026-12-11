@@ -14,31 +14,7 @@
 #include <Tempest/SystemApi>
 #include <Tempest/Widget>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 namespace GothicAi {
-
-std::string toGameEncoding(std::string_view utf8) {
-#ifdef _WIN32
-  if(utf8.empty())
-    return {};
-  const int wn = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), nullptr, 0);
-  if(wn <= 0)
-    return std::string(utf8);
-  std::wstring w(size_t(wn), L'\0');
-  MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), w.data(), wn);
-  const int an = WideCharToMultiByte(1251, 0, w.data(), wn, nullptr, 0, nullptr, nullptr);
-  if(an <= 0)
-    return std::string(utf8);
-  std::string out(size_t(an), '\0');
-  WideCharToMultiByte(1251, 0, w.data(), wn, out.data(), an, nullptr, nullptr);
-  return out;
-#else
-  return std::string(utf8);
-#endif
-  }
 
 namespace {
 
@@ -263,6 +239,7 @@ void LineBoard::layout() {
     return;
   const int W = overlay->w();
   const int H = overlay->h();
+  Tempest::Log::i("[bridge] layout(): overlay=", W, "x", H, ", реплик=", int(lines.size()));
   if(W <= 0 || H <= 0)
     return;
   lastW = W;
@@ -294,7 +271,7 @@ void LineBoard::layout() {
 
   const int active = tail.empty() ? -1 : int(tail.size()) - 1;
   panel->setContent(tail, namePx, textPx, active,
-                    toGameEncoding("Разговор — Enter отправить, Esc отмена"));
+                    "Разговор — Enter отправить, Esc отмена");
   panel->setGeometry(px, py, pw, ph);
   }
 
@@ -318,9 +295,12 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
   ensureBuilt();
   Tempest::Log::i("[bridge] журнал: overlay готов");
   LineEntry en;
-  // В журнал кладём уже байты кодировки моды: шрифт игры не знает UTF-8.
-  en.speaker    = toGameEncoding(speaker);
-  en.text       = toGameEncoding(text);
+  // Шрифт журнала (Roboto из движка) читает UTF-8 — проверено кадром: имя
+  // «Ксардас» рисуется верно. Значит перекодировать НЕ надо, иначе получаем
+  // ромбики с вопросами вместо букв.
+  en.speaker    = std::string(speaker);
+  en.text       = std::string(text);
+  Tempest::Log::i("[bridge] журнал: текст ", int(en.text.size()), " байт");
   en.playerLine = playerLine;
   en.shownMs    = wallMs();
   // Одна и та же реплика дважды подряд — это не диалог, а эхо моста.

@@ -38,11 +38,6 @@ namespace GothicAi {
 
 class LineBoard;
 
-// Перекодировка UTF-8 → кодировка мода (cp1251), как в `fromUtf8` из
-// `bridge_game.cpp`. Без неё журнал рисует ромбики с вопросами: шрифт игры
-// ждёт байты моды, а мост присылает UTF-8. Проверено кадром 2026-12-11.
-std::string toGameEncoding(std::string_view utf8);
-
 // Одна запись журнала.
 struct LineEntry {
   std::string speaker;     // пусто — реплика героя
