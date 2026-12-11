@@ -105,6 +105,11 @@ class PlayerInput {
 
     const std::string& text() const { return lastText; }
 
+    // Игрок отказался (Esc). Отдельный признак нужен потому, что после Esc в
+    // `text()` лежит пустая строка — ровно как при Enter по пустому полю, а
+    // реакции разные: после Esc разговор закрыт, после пустого Enter он живёт.
+    bool cancelled() const { return wasCancelled; }
+
     // Для автотеста: через `ms` миллисекунд после открытия подставить `text` и
     // нажать Enter, как будто игрок набрал и подтвердил. Это единственный
     // способ проверить полный круг «режиссёр → поле → player_say → ответ NPC»
@@ -133,6 +138,7 @@ class PlayerInput {
     Tempest::LineEdit*  line    = nullptr;  // поле ввода, ребёнок панели
     bool                opened   = false;
     bool                finished = false;
+    bool                wasCancelled = false;  // Esc: разговор закрываем, а не продолжаем
     std::string lastText;
     std::string promptText;
     std::string autoText;          // что подставить в поле в режиме автотеста

@@ -244,6 +244,7 @@ bool PlayerInput::open(std::string_view prompt) {
 
   opened   = true;
   finished = false;
+  wasCancelled = false;
   lastText.clear();
 
   panel->setHint(promptText);
@@ -285,6 +286,7 @@ void PlayerInput::submitModel(const Tempest::TextModel& m) {
 
 void PlayerInput::submit(std::string_view text) {
   lastText.assign(text);
+  wasCancelled = false;
   finished = true;
   }
 

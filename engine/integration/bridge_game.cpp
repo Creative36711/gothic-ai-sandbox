@@ -1272,7 +1272,28 @@ void bridgeOnTick() {
       }
     const std::string txt = s.playerInput.text();
     const std::string npc = s.pendingAskNpc;
-    Tempest::Log::i("[bridge] ввод завершён: text=", txt);
+    const bool cancelled = s.playerInput.cancelled();
+    Tempest::Log::i("[bridge] ввод завершён: text=", txt,
+                    cancelled ? " (Esc — отказ)" : "");
+
+    // Esc = «я не хочу говорить». Раньше после него код всё равно взводил
+    // `talkDueMs`, и через секунду поле открывалось снова — со стороны это
+    // выглядело как «Esc не закрывает диалог». Отмену обрабатываем отдельно:
+    // снимаем и висящий ask_player, и отложенную реплику, и очередь на ввод.
+    if(cancelled) {
+      if(!s.pendingAsk.empty()) {
+        if(haveNet)
+          s.ws.sendText(commandResult(s.pendingAsk, "cancelled", "player_cancelled"));
+        s.pendingAsk.clear();
+        }
+      s.pendingLineText.clear();
+      s.talkDueMs  = 0;
+      s.talkFree   = false;
+      s.aiDialogUntilMs = nowMs() + 1500;
+      s.inputGuardUntilMs = nowMs() + 1200;
+      Tempest::Log::i("[bridge] разговор закрыт по Esc");
+      return;
+      }
     // Разговор закончился (Enter или Esc): отпускаем состояние «в диалоге»
     // через несколько секунд, иначе управление не вернётся никогда.
     s.aiDialogUntilMs = nowMs() + 4000;
