@@ -30,6 +30,19 @@ void trace(const char* what, int line = 0) {
   std::fclose(f);
   }
 
+// Байты строки в hex: единственный способ отличить «мост прислал cp1251» от
+// «шрифт не знает UTF-8» — по виду кадра они неотличимы.
+void traceBytes(const char* what, const std::string& s) {
+  FILE* f = std::fopen("bridge_trace.txt", "a");
+  if(f == nullptr)
+    return;
+  std::fprintf(f, "%s len=%d hex=", what, int(s.size()));
+  for(size_t i = 0; i < s.size() && i < 24; ++i)
+    std::fprintf(f, "%02X ", (unsigned char)s[i]);
+  std::fprintf(f, "\n");
+  std::fclose(f);
+  }
+
 #define TRACE(x) trace(x, __LINE__)
 
 int64_t wallMs() {
@@ -330,8 +343,9 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
   // Одна и та же реплика дважды подряд — это не диалог, а эхо моста.
   if(!lines.empty() && lines.back().text == en.text && lines.back().playerLine == en.playerLine)
     return;
+  traceBytes("text", en.text);
   trace("show:before-push");
-  lines.push_back(std::move(en));
+  lines.push_back(en);
   trace("show:pushed");
   while(lines.size() > kMaxLines * 2)
     lines.pop_front();
