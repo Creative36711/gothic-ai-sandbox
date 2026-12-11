@@ -168,6 +168,61 @@ class ChatClient:
         return LlmReply(text=str(msg.get("content") or ""), tool_calls=calls, usage=usage, raw=data)
 
 
+class FailoverLlm:
+    """Несколько шлюзов подряд: лимит одного — не приговор разговору.
+
+    Публичные шлюзы без ключа живут по лимиту на IP: OVH отдаёт
+    `429 API rate limit exceeded` ровно тогда, когда игрок заговорил с NPC,
+    и режиссёр молчит, хотя рядом работает второй бесплатный шлюз.
+    Переключение — это другой сервис, а не повтор того же запроса: история
+    диалога и инструменты уходят туда целиком, поэтому ответ остаётся
+    осмысленным.
+
+    Первый ответивший выигрывает; ошибки собираются в текст, чтобы в логе
+    было видно, почему не ответил ни один.
+    """
+
+    def __init__(self, chain: list["ChatClient"]):
+        self.chain = [c for c in chain if c is not None]
+        self.usage = self.chain[0].usage if self.chain else Usage()
+
+    def complete(self, messages: list[dict[str, Any]], **kw: Any) -> LlmReply:
+        errors: list[str] = []
+        for client in self.chain:
+            reply = client.complete(messages, **kw)
+            if reply.ok:
+                if errors:
+                    # Пишем в stdout моста: без этой строки в логе виден
+                    # только «медленно», а не «первый шлюз упёрся в лимит».
+                    print("[llm] переключился на", client.provider.id,
+                          "после:", " | ".join(errors), flush=True)
+                return reply
+            errors.append(f"{client.provider.id}: {reply.error}")
+            # 401/403 у одного шлюза ничего не говорят про следующий: у него
+            # свой ключ (или его нет вовсе), поэтому пробуем дальше всегда.
+        return LlmReply(error="; ".join(errors) or "no llm providers")
+
+
+def build_client(routing: Any) -> "FailoverLlm | ChatClient":
+    """Клиент под Routing: основной шлюз плюс бесплатные запасные.
+
+    Запасные подключаются только к шлюзам без ключа. Если человек заплатил
+    за ProxyAPI, тихая подмена на бесплатный шлюз была бы сюрпризом: он
+    платит за качество и должен видеть именно свой провайдер.
+    """
+    from .presets import KEYLESS_MODELS, fallback_providers
+
+    primary = ChatClient(routing.provider, routing.model_for("dialog"))
+    if routing.provider.id not in KEYLESS_PROVIDERS:
+        return primary
+    chain = [primary]
+    for prov in fallback_providers(routing):
+        model = KEYLESS_MODELS.get(prov.id)
+        if model:
+            chain.append(ChatClient(prov, model))
+    return FailoverLlm(chain) if len(chain) > 1 else primary
+
+
 class ScriptedLlm:
     """Заглушка для симулятора: отдаёт заранее заданные ответы.
 

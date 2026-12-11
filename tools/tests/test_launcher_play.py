@@ -7,8 +7,11 @@
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
+import os
 import pathlib
 import socket
 import sys
@@ -602,6 +605,186 @@ class QuickSaveFallback(unittest.TestCase):
                              "--new открывает меню: -w на этой сборке падает")
 
 
+class BridgeCodeStamp(unittest.TestCase):
+    """Живой мост после правки кода = старая версия в игре.
+
+    Мост переживает перезапуск игры, поэтому «фикс есть в репозитории, тесты
+    зелёные, а в игре не работает» — типичный сбой. Отпечаток кода ловит его.
+    """
+
+    def test_stamp_changes_with_code(self) -> None:
+        stamp = launcher.bridge_code_stamp()
+        self.assertRegex(stamp, r"^[0-9a-f]{16}$")
+        target = launcher.ROOT / "ai_director" / "bridge.py"
+        old = target.stat().st_mtime
+        try:
+            target.touch()
+            self.assertNotEqual(stamp, launcher.bridge_code_stamp())
+        finally:
+            os.utime(target, (old, old))
+
+    def test_stale_bridge_is_restarted(self) -> None:
+        """play не должен молча использовать мост прошлой версии."""
+        seen: list[list[str]] = []
+        old = (launcher.bridge_alive, launcher.port_owner, launcher.subprocess.Popen,
+               launcher.wait_bridge, launcher.CONFIG)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = pathlib.Path(tmp.name)
+        cache = launcher.ROOT / ".cache"
+        cache.mkdir(exist_ok=True)
+        stamp_file = cache / "bridge.code"
+        backup = stamp_file.read_text() if stamp_file.exists() else None
+        stamp_file.write_text("deadbeefdeadbeef")
+
+        class P:
+            pid = 1
+            returncode = None
+            def poll(self): return None
+            def wait(self, timeout=None): return 0
+            def terminate(self): pass
+            def kill(self): pass
+
+        killed: list[list[str]] = []
+        launcher.bridge_alive = lambda port: True
+        launcher.port_owner = lambda port: 4242 if port == 8770 else None
+        launcher.subprocess.run = lambda argv, **kw: killed.append(argv) or None
+        launcher.subprocess.Popen = lambda argv, **kw: (seen.append(argv), P())[1]
+        launcher.wait_bridge = lambda port, timeout=20: True
+        (base / "config.json").write_text(json.dumps({"game": {"gothic2_path": str(base),
+                                                              "opengothic_exe": str(base / "no.exe")}}))
+        launcher.CONFIG = base / "config.json"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                launcher.main(["play", "--dry-run"])
+        finally:
+            (launcher.bridge_alive, launcher.port_owner, launcher.subprocess.Popen,
+             launcher.wait_bridge, launcher.CONFIG) = old
+            if backup is None:
+                stamp_file.unlink(missing_ok=True)
+            else:
+                stamp_file.write_text(backup)
+        self.assertTrue(any("taskkill" in " ".join(k) for k in killed),
+                        "старый мост обязан быть погашен")
+        self.assertIn("прошлой версией кода", out.getvalue())
+
+
+def _play_argv(extra_args: list[str]) -> list[str]:
+    """Собрать argv игры так, как его строит `play` (без запуска движка)."""
+    seen: list[list[str]] = []
+    tmp = tempfile.TemporaryDirectory()
+    base = pathlib.Path(tmp.name)
+    game = base / "g2-g1mod-ru"
+    (game / "System").mkdir(parents=True)
+    (game / "System" / "Port.ini").write_text("[SETTINGS]\nWorld=World.zen\n")
+    exe = base / "Gothic2Notr.exe"
+    exe.write_bytes(b"MZ")
+    cfg = base / "config.json"
+    cfg.write_text(json.dumps({"game": {"gothic2_path": str(game), "opengothic_exe": str(exe)}}))
+
+    class P:
+        pid = 1
+        returncode = None
+        def poll(self): return None
+        def wait(self, timeout=None): return 0
+        def terminate(self): pass
+        def kill(self): pass
+
+    old = (launcher.CONFIG, launcher.subprocess.Popen, launcher.bridge_alive,
+           launcher.wait_first_hello)
+    launcher.CONFIG = cfg
+    launcher.subprocess.Popen = lambda argv, **kw: (seen.append(argv), P())[1]
+    launcher.bridge_alive = lambda port: False
+    launcher.wait_first_hello = lambda port, timeout=0: True
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            launcher.main(["play", "--no-bridge", "--timeout", "0.1",
+                           "--ready", str(base / "ready.json"), *extra_args])
+    finally:
+        (launcher.CONFIG, launcher.subprocess.Popen, launcher.bridge_alive,
+         launcher.wait_first_hello) = old
+        tmp.cleanup()
+    return seen[-1]
+
+
+class RailsOff(unittest.TestCase):
+    """Скриптовые диалоги выключены по умолчанию, `--scripted` их возвращает.
+
+    Причина: ванильные меню с готовыми вариантами отвечают за игрока и мешают
+    проверять свои реплики — жалоба по игре 2026-12-09. Пока рельсы резались
+    перехватом трубы, режим нельзя было включать по умолчанию (порт
+    перезапускал вступление, тик падал до 2 кадров в секунду). Теперь режем на
+    входе — в `AI_ProcessInfos`, — и режим стал обычным.
+    """
+
+    def test_rails_off_is_default(self) -> None:
+        self.assertIn("-bridge-ai-dialog", _play_argv([]))
+
+    def test_scripted_flag_returns_vanilla_dialogs(self) -> None:
+        argv = _play_argv(["--scripted"])
+        self.assertIn("-bridge-scripted", argv)
+        self.assertNotIn("-bridge-ai-dialog", argv)
+
+    def test_ai_dialog_flag_kept_for_compatibility(self) -> None:
+        self.assertIn("-bridge-ai-dialog", _play_argv(["--ai-dialog"]))
+
+
+class ModFlag(unittest.TestCase):
+    """Мод задаётся токеном `-game:<ini>`, иначе игра грузит ванильный мир.
+
+    Проверено на живой игре 2026-12-09: `-game <путь к Port.ini>` (пара
+    аргументов) upstream не разбирает вовсе — он ищет `-game:`. Игра при этом
+    молча грузила G2 (newworld.zen) вместо порта G1 (World.zen).
+    """
+
+    def _run(self, game_extra: dict) -> list[str]:
+        seen: list[list[str]] = []
+        old_popen, old_bridge, old_hello = (launcher.subprocess.Popen, launcher.bridge_alive,
+                                            launcher.wait_first_hello)
+        old_cfg = launcher.CONFIG
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = pathlib.Path(tmp.name)
+        game = base / "g2-g1mod-ru"
+        (game / "System").mkdir(parents=True)
+        (game / "System" / "Port.ini").write_text("[SETTINGS]\nWorld=World.zen\n")
+        exe = base / "Gothic2Notr.exe"
+        exe.write_bytes(b"MZ")
+        cfg = {"game": {"gothic2_path": str(game), "opengothic_exe": str(exe), **game_extra}}
+        (base / "config.json").write_text(json.dumps(cfg))
+        launcher.CONFIG = base / "config.json"
+
+        class P:
+            pid = 1
+            returncode = None
+            def poll(self): return None
+            def wait(self, timeout=None): return 0
+            def terminate(self): pass
+            def kill(self): pass
+
+        launcher.subprocess.Popen = lambda argv, **kw: (seen.append(argv), P())[1]
+        launcher.bridge_alive = lambda port: False
+        launcher.wait_first_hello = lambda port, timeout=0: True
+        try:
+            launcher.main(["play", "--no-bridge", "--timeout", "0.1", "--ready",
+                           str(base / "ready.json")])
+        finally:
+            launcher.subprocess.Popen, launcher.bridge_alive, launcher.wait_first_hello = (
+                old_popen, old_bridge, old_hello)
+            launcher.CONFIG = old_cfg
+        return seen[-1]
+
+    def test_mod_passed_as_single_token(self) -> None:
+        argv = self._run({})
+        self.assertIn("-game:Port.ini", argv, "мод обязан идти токеном -game:<ini>")
+        self.assertNotIn("-game", argv, "пары `-game <путь>` upstream не понимает")
+
+    def test_explicit_mod_ini_wins(self) -> None:
+        argv = self._run({"mod_ini": "Custom.ini"})
+        self.assertIn("-game:Custom.ini", argv,
+                      "если мод задан в конфиге — берём его, а не Port.ini")
+
+
 class Setup(unittest.TestCase):
     """`setup` — один раз, чтобы потом человеку хватало одной кнопки.
 
@@ -627,9 +810,9 @@ class Setup(unittest.TestCase):
         finally:
             launcher.cmd_probe = old_probe
         cfg = launcher.load_config()
-        self.assertIn(cfg["preset"], ("anonym", "anonym_slow"),
+        self.assertIn(cfg["preset"], ("anonym", "anonym_alt", "anonym_slow"),
                       "пресет должен остаться бесплатным")
-        self.assertIn(cfg["provider"]["id"], ("ovh", "pollinations"))
+        self.assertIn(cfg["provider"]["id"], ("ovh", "pollinations", "grexlabs"))
         self.assertEqual(rc, 1, "без игры setup обязан сказать, что путей нет")
 
     def test_setup_falls_back_when_first_gateway_fails(self) -> None:
@@ -646,8 +829,13 @@ class Setup(unittest.TestCase):
             launcher.main(["setup", "--preset", "anonym"])
         finally:
             launcher.cmd_probe = old_probe
-        self.assertEqual(launcher.load_config()["preset"], "anonym_slow",
+        # Порядок запасных — тот, что сейчас живой (2026-12-09: OVH 429,
+        # GrexLabs и Pollinations отвечают). Проверяем правило, а не имя:
+        # остался второй попробованный бесплатный пресет.
+        self.assertEqual(calls[0], "anonym")
+        self.assertEqual(launcher.load_config()["preset"], calls[1],
                          "не сработал первый — должен остаться второй")
+        self.assertIn(calls[1], ("anonym_alt", "anonym_slow"))
 
     def test_setup_accepts_explicit_paths(self) -> None:
         base = pathlib.Path(self.tmp.name)

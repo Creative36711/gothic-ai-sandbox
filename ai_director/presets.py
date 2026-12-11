@@ -57,6 +57,11 @@ DEFAULT_PROVIDERS: dict[str, Provider] = {
                     "OVHcloud (без ключа, ~2 зап./мин)"),
     "pollinations": Provider("pollinations", "https://text.pollinations.ai/openai",
                              "Pollinations (без ключа)"),
+    # Третий шлюз без ключа и без регистрации: модели с суффиксом `:free`
+    # (и `auto:free`) принимаются без заголовка Authorization. Заявлен tool
+    # calling, поэтому проверять надо именно вызовом инструмента (`probe`).
+    "grexlabs": Provider("grexlabs", "https://www.grexlabs.in/api/v1",
+                         "GrexLabs (без ключа, :free)"),
 }
 
 
@@ -133,10 +138,33 @@ DEFAULT_PRESETS["anonym_slow"] = Preset(
     note="0 ₽ тоже, но ~7 с на ответ. Зато без лимита 2/мин — годится, "
          "когда OVH упёрся в 429.")
 
+DEFAULT_PRESETS["anonym_alt"] = Preset(
+    id="anonym_alt", name="Аноним 3 (GrexLabs, без ключа)", price_10h=0,
+    tts_policy="key_only",
+    models={slot: "auto:free" for slot in SLOTS}, provider="grexlabs",
+    note="0 ₽ и без аккаунта: GrexLabs отдаёт модели с суффиксом :free без "
+         "Authorization. Запасной шлюз, когда OVH ответил 429, а Pollinations "
+         "слишком медленный. Жив ли — показывает `launcher.py probe --free`.")
+
 # Провайдеры, работающие без ключа: публичные шлюзы с лимитом по IP.
 # Один источник правды для проверок «нужен ли ключ» — иначе launcher пускает,
 # а клиент отказывается, и это выглядит как «шлюз не работает».
-KEYLESS_PROVIDERS = frozenset({"local", "ovh", "pollinations"})
+KEYLESS_PROVIDERS = frozenset({"local", "ovh", "pollinations", "grexlabs"})
+
+# Модель, которую надо просить у шлюза без ключа, если пресет писался под
+# другого провайдера. Имена моделей у шлюзов разные, и «gpt-oss-20b» у
+# GrexLabs — это 404, а не «шлюз умер».
+KEYLESS_MODELS: dict[str, str] = {
+    "ovh": "gpt-oss-20b",
+    "pollinations": "openai",
+    "grexlabs": "auto:free",
+}
+
+# Запасные шлюзы в порядке предпочтения. Порядок — по опыту живых прогонов
+# 2026-12-09 с машины в РФ: OVH отдаёт 429, Pollinations отвечает за ~7 с,
+# GrexLabs ответил tool_calls с первого раза. Основной шлюз всегда первый,
+# этот список — только «кто следующий».
+KEYLESS_FALLBACK_ORDER = ("grexlabs", "pollinations", "ovh")
 
 DEFAULT_PRESET = "naemnik"
 
@@ -155,6 +183,22 @@ class Routing:
     def describe(self) -> str:
         models = ", ".join(f"{k}={v}" for k, v in self.preset.models.items())
         return f"{self.preset.name} @ {self.provider.label or self.provider.id}: {models}"
+
+
+def fallback_providers(routing: "Routing") -> list[Provider]:
+    """Шлюзы, которыми можно подменить основной, если тот упёрся в лимит.
+
+    Только без ключа: подставлять шлюз, который потребует ключ, — значит
+    менять «молчит из-за лимита» на «молчит из-за 401». Основной шлюз в
+    список не попадает: его пробует клиент, который стоит первым в цепочке.
+    """
+    out: list[Provider] = []
+    for pid in KEYLESS_FALLBACK_ORDER:
+        if pid == routing.provider.id or pid not in DEFAULT_PROVIDERS:
+            continue
+        base = DEFAULT_PROVIDERS[pid]
+        out.append(Provider(id=base.id, base_url=base.base_url, label=base.label))
+    return out
 
 
 def load_routing(cfg: dict[str, Any] | None = None) -> Routing:

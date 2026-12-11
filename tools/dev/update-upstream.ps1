@@ -1,4 +1,4 @@
-<#
+﻿<#
   Обновление upstream OpenGothic: посмотреть / применить / откатить.
 
   Правила и почему именно так — docs/ENGINE_UPGRADE.md. Коротко:
@@ -37,6 +37,29 @@ $HOOKS = @(
      Anchor='void Gothic::tick(uint64_t dt) {';
      Marker='// gothic-ai: hook tick';
      Code='  GothicAi::onTick();' },
+  @{ Id='dialog'; File='common\ui\dialogmenu.cpp';
+     Anchor='void DialogMenu::openPipe(Npc &player, Npc &npc, AiOuputPipe *&out) {';
+     Marker='// gothic-ai: hook dialog';
+     Code='  if(GothicAi::takeDialog(player,npc,out)) return;' },
+  # Разговор с NPC. Рельсы режем здесь, на входе: `startDialog` запускает
+  # скриптовый info-диалог (меню + `КОНЕЦ`), а нам нужен наш разговор.
+  @{ Id='talk'; File='common\game\playercontrol.cpp';
+     Anchor='    if((state&BS_MAX)!=BS_NONE)';
+     Marker='// gothic-ai: hook talk';
+     Code='    if(GothicAi::playerTalk(other)) return true;' },
+  # `AI_ProcessInfos` — единственная дверь, через которую скрипт начинает
+  # разговор. Закрываем её здесь: info-диалога не существует, а NPC всё равно
+  # зовёт режиссёра через `npcWantsTalk`.
+  @{ Id='talk_rails'; File='common\game\gamescript.cpp';
+     Anchor='    aiOutOrderId=0;';
+     Marker='// gothic-ai: hook talk_rails';
+     Code='    if(npc!=nullptr && GothicAi::npcWantsTalk(*npc)) return;' },
+  # Клавиатура, пока открыто поле ввода реплики. Без этого набор текста
+  # открывал инвентарь и паузу: буквы уходили и в поле, и в горячие клавиши.
+  @{ Id='keys'; File='common\mainwindow.cpp';
+     Anchor='void MainWindow::keyDownEvent(KeyEvent &event) {';
+     Marker='// gothic-ai: hook keys';
+     Code='  if(GothicAi::inputCaptured()) { event.accept(); return; }' },
   @{ Id='main'; File='game\main.cpp';
      Anchor='  Gothic               gothic;';
      Marker='// gothic-ai: hook main';
@@ -143,7 +166,7 @@ if($Apply) {
   New-Item -ItemType Directory -Path $dst -Force | Out-Null
   $src = Join-Path $Repo 'engine\integration'
   foreach($f in 'gothic_ai_dev.h','gothic_ai_dev.cpp','bridge_net.h','bridge_net.cpp','bridge_game.h','bridge_game.cpp','player_input.h','player_input.cpp',
-            'game_shot.h','game_shot.cpp') {
+            'game_shot.h','game_shot.cpp','line_board.h','line_board.cpp') {
     Copy-Item (Join-Path $src $f) $dst -Force
   }
   Say "  наш слой скопирован в common\ai" 'Green'

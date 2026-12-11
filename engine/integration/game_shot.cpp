@@ -1,5 +1,6 @@
 #include "game_shot.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
 #include <string>
@@ -15,6 +16,47 @@ namespace GothicAi {
 namespace {
 
 #ifdef _WIN32
+
+// Снимок области экрана в буфер BGRA сверху вниз.
+bool blitToBuffer(HDC src, int x, int y, int w, int h, int bx, int by,
+                  std::vector<uint8_t>& buf) {
+  HDC     mem = CreateCompatibleDC(src);
+  HBITMAP bmp = CreateCompatibleBitmap(src, w, h);
+  HGDIOBJ old = SelectObject(mem, bmp);
+
+  // SRCCOPY|CAPTUREBLT: без CAPTUREBLT поверхность слоёного окна снимается
+  // пустой — это же поведение и давало белый прямоугольник через PrintWindow.
+  const BOOL ok = BitBlt(mem, bx, by, w, h, src, x, y, SRCCOPY | CAPTUREBLT);
+
+  BITMAPINFO bi = {};
+  bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
+  bi.bmiHeader.biWidth       = w;
+  bi.bmiHeader.biHeight      = -h;      // сверху вниз
+  bi.bmiHeader.biPlanes      = 1;
+  bi.bmiHeader.biBitCount    = 32;
+  bi.bmiHeader.biCompression = BI_RGB;
+
+  const int lines = GetDIBits(mem, bmp, 0, UINT(h), buf.data(), &bi, DIB_RGB_COLORS);
+  SelectObject(mem, old);
+  DeleteObject(bmp);
+  DeleteDC(mem);
+  return ok && lines > 0;
+  }
+
+// Пустой кадр узнаём по однородности: если 99% пикселей одного цвета, значит
+// снимали не то окно (у Vulkan в DC окна лежит чёрный прямоугольник).
+bool isUniform(const std::vector<uint8_t>& b) {
+  if(b.size() < 4)
+    return true;
+  size_t same = 0;
+  const size_t stride = std::max<size_t>(4, (b.size() / 4096 / 4) * 4);
+  size_t n = 0;
+  for(size_t i = 0; i + 4 <= b.size(); i += stride, ++n) {
+    if(b[i] == b[0] && b[i + 1] == b[1] && b[i + 2] == b[2])
+      ++same;
+    }
+  return n > 0 && same * 100 >= n * 99;
+  }
 
 // PNG пишем сами: тащить в этот файл зависимости движка (Device, Pixmap) ради
 // одного кадра — лишняя связность, а формат простой. Сжатие — deflate
@@ -146,34 +188,26 @@ bool grabWindowShot(std::string_view path) {
     return false;
     }
 
-  HDC     screen = GetDC(hwnd);
-  HDC     mem    = CreateCompatibleDC(screen);
-  HBITMAP bmp    = CreateCompatibleBitmap(screen, w, h);
-  HGDIOBJ old    = SelectObject(mem, bmp);
-
-  // SRCCOPY|CAPTUREBLT: без CAPTUREBLT поверхность слоёного окна снимается
-  // пустой — это же поведение и давало белый прямоугольник через PrintWindow.
-  const BOOL ok = BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT);
-
-  BITMAPINFO bi = {};
-  bi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-  bi.bmiHeader.biWidth       = w;
-  bi.bmiHeader.biHeight      = -h;      // сверху вниз
-  bi.bmiHeader.biPlanes      = 1;
-  bi.bmiHeader.biBitCount    = 32;
-  bi.bmiHeader.biCompression = BI_RGB;
-
+  // Кадр снимаем дважды: сначала из DC окна, а если он вышел пустым (у
+  // Vulkan-поверхности так и бывает) — с рабочего стола по экранным
+  // координатам окна. Второй путь читает уже скомпонованный кадр, то есть то,
+  // что видит человек.
   std::vector<uint8_t> buf(size_t(w) * size_t(h) * 4);
-  const int lines = GetDIBits(mem, bmp, 0, UINT(h), buf.data(), &bi, DIB_RGB_COLORS);
-
-  SelectObject(mem, old);
-  DeleteObject(bmp);
-  DeleteDC(mem);
+  HDC screen = GetDC(hwnd);
+  const bool fromWindow = blitToBuffer(screen, 0, 0, w, h, 0, 0, buf);
   ReleaseDC(hwnd, screen);
-
-  if(!ok || lines == 0) {
-    Tempest::Log::e("[bridge] shot: GDI вернул пустой кадр");
-    return false;
+  if(!fromWindow || isUniform(buf)) {
+    RECT wr = {};
+    GetWindowRect(hwnd, &wr);
+    HDC desk = GetDC(nullptr);
+    const bool fromDesk = blitToBuffer(desk, wr.left, wr.top, w, h, 0, 0, buf);
+    ReleaseDC(nullptr, desk);
+    Tempest::Log::i("[bridge] shot: окно пустое, снимаю с рабочего стола: ",
+                    int(fromDesk));
+    if(!fromDesk) {
+      Tempest::Log::e("[bridge] shot: GDI вернул пустой кадр");
+      return false;
+      }
     }
 
   const bool saved = writePng(std::string(path), buf.data(), w, h, w * 4);

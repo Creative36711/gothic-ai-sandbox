@@ -29,7 +29,7 @@ def _load_config(path: pathlib.Path) -> dict:
 def cmd_serve(args: argparse.Namespace) -> int:
     from .bridge import serve
     from .director import Director
-    from .llm import ChatClient
+    from .llm import ChatClient, FailoverLlm, build_client
     from .memory import HashingEmbedder, Memory
     from .presets import load_routing
     from .tts import TtsEngine
@@ -48,7 +48,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
         client = SnapshotEchoLlm("Ты кто такой? Здесь чужих не любят.")
         print("  режим --fake: LLM заменена заглушкой, ключ не нужен")
     else:
-        client = ChatClient(routing.provider, routing.model_for("dialog"))
+        client = build_client(routing)
+        if isinstance(client, FailoverLlm) and len(client.chain) > 1:
+            print("  запасные шлюзы:", ", ".join(c.provider.id for c in client.chain[1:]))
     director = Director(store, memory, client)
     tts = TtsEngine(cache_dir=pathlib.Path(cfg.get("storage", {}).get("cache_dir", ".cache/tts")))
 

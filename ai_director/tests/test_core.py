@@ -12,7 +12,8 @@ sys.path.insert(0, str(ROOT))
 
 from ai_director.bridge import Bridge, slot_for  # noqa: E402
 from ai_director.director import Director, load_tools_spec  # noqa: E402
-from ai_director.llm import ChatClient, LlmReply, ScriptedLlm, Usage, build_system_prompt  # noqa: E402
+from ai_director.llm import (ChatClient, FailoverLlm, LlmReply, ScriptedLlm, Usage,  # noqa: E402
+                             build_client, build_system_prompt)
 from ai_director.memory import HashingEmbedder, Memory  # noqa: E402
 from ai_director.models import Event, ToolCall, WorldSnapshot  # noqa: E402
 from ai_director.navigation import Navigation, WayNet  # noqa: E402
@@ -212,6 +213,67 @@ class TestValidator(unittest.TestCase):
         self.assertEqual(len(bad), 1)
 
 
+class TestToolCallAsText(unittest.TestCase):
+    """Модель отвечает текстом вызова вместо tool_call — так тоже бывает.
+
+    Живой кадр 2026-12-11: в диалоговом окне игрок увидел
+    `npc_say(npc_id="NPC:1", text="…") ask_player()`. Причина — свободный
+    ответ модели принимался как реплика целиком. Теперь из него вынимается
+    `text="…"`, а `ask_player()` превращается в открытие поля ввода.
+    """
+
+    def setUp(self):
+        self.store = fresh_store()
+        self.mem = Memory(self.store, HashingEmbedder(dim=64))
+        self.llm = ScriptedLlm()
+        self.d = Director(self.store, self.mem, self.llm)
+
+    def _open(self):
+        return Event(kind="dialog_open", payload={"npc_id": "NPC:2211"})
+
+    def test_call_text_is_turned_into_a_line(self):
+        self.llm.replies = [LlmReply(text='npc_say(npc_id="NPC:2211", text="Эй, кто ты такой?") '
+                                          'ask_player()', tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        said = [c for c in res.commands if c.tool == "npc_say"]
+        self.assertEqual(len(said), 1)
+        self.assertEqual(said[0].args["text"], "Эй, кто ты такой?")
+        self.assertEqual(said[0].args["npc_id"], "NPC:2211")
+
+    def test_call_text_also_opens_player_input(self):
+        self.llm.replies = [LlmReply(text='npc_say(npc_id="NPC:2211", text="Ну?") ask_player()',
+                                     tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        self.assertIn("ask_player", [c.tool for c in res.commands])
+
+    def test_call_text_without_text_argument_says_nothing(self):
+        self.llm.replies = [LlmReply(text="ask_player(npc_id=\"NPC:2211\")", tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        self.assertNotIn("npc_say", [c.tool for c in res.commands])
+        self.assertIn("ask_player", [c.tool for c in res.commands])
+
+    def test_junk_text_is_not_shown_and_gets_one_retry(self):
+        """`X...` в диалоговом окне — тоже брак: мусор не показываем, просим ещё раз."""
+        self.llm.replies = [LlmReply(text="X...", tool_calls=[]),
+                            LlmReply(text="Чего тебе надо?", tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        said = [c for c in res.commands if c.tool == "npc_say"]
+        self.assertEqual(len(said), 1)
+        self.assertEqual(said[0].args["text"], "Чего тебе надо?")
+
+    def test_junk_after_retry_keeps_npc_silent(self):
+        self.llm.replies = [LlmReply(text="X...", tool_calls=[]),
+                            LlmReply(text="...", tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        self.assertEqual(res.commands, [])
+
+    def test_plain_text_still_becomes_a_line(self):
+        self.llm.replies = [LlmReply(text="Ты новенький, да?", tool_calls=[])]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN", event=self._open())
+        said = [c for c in res.commands if c.tool == "npc_say"]
+        self.assertEqual(said[0].args["text"], "Ты новенький, да?")
+
+
 class TestDirector(unittest.TestCase):
     def setUp(self):
         self.store = fresh_store()
@@ -228,6 +290,27 @@ class TestDirector(unittest.TestCase):
         self.assertEqual(len(res.commands), 1)
         self.assertEqual(res.commands[0].tool, "npc_say")
         self.assertEqual(res.lines[0]["emotion"], "FRIENDLY")
+
+    def test_plain_text_becomes_npc_line(self):
+        """Бесплатная модель ответила текстом без tool_call — это её реплика.
+
+        Живой прогон 2026-12-09: GrexLabs отдал 55 токенов обычного текста и ни
+        одного tool_call, движок не получил ни одной команды, NPC молчал.
+        """
+        self.llm.replies = [LlmReply(text='Реплика: «Ты кто такой? Здесь чужих не любят.»')]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN",
+                            event=Event(kind="dialog_open", payload={"npc_id": "NPC:2211"}))
+        self.assertEqual(len(res.commands), 1, "текст обязан дойти до движка")
+        self.assertEqual(res.commands[0].tool, "npc_say")
+        self.assertEqual(res.commands[0].args["npc_id"], "NPC:2211")
+        self.assertEqual(res.commands[0].args["text"], "Ты кто такой? Здесь чужих не любят.")
+
+    def test_plain_text_ignored_outside_dialog(self):
+        """На взгляд камерой (`npc_focus`) молчание остаётся нормой."""
+        self.llm.replies = [LlmReply(text="Молчу.")]
+        res = self.d.handle(slot="dialog", world_name="WORLD.ZEN",
+                            event=Event(kind="npc_focus", payload={"npc_id": "NPC:2211"}))
+        self.assertEqual(res.commands, [], "фокус не должен превращаться в болтовню")
 
     def test_retry_after_reject(self):
         self.llm.replies = [
@@ -493,6 +576,53 @@ class TestLlmClient(unittest.TestCase):
         self.assertEqual(msgs[1]["content"], "СРЕЗ")
 
 
+class TestFailover(unittest.TestCase):
+    """Лимит одного бесплатного шлюза не должен замолчать разговор."""
+
+    def _client(self, pid: str, transport) -> ChatClient:
+        from ai_director.presets import DEFAULT_PROVIDERS
+        prov = DEFAULT_PROVIDERS[pid]
+        return ChatClient(prov, "m", max_retries=0, transport=transport)
+
+    def test_second_gateway_answers_after_429(self):
+        import urllib.error
+
+        def limited(req, timeout):
+            raise urllib.error.HTTPError("u", 429, "rate limit", {}, None)  # type: ignore[arg-type]
+
+        good = lambda req, t: json.dumps(  # noqa: E731
+            {"choices": [{"message": {"content": "ok"}}]}).encode()
+        llm = FailoverLlm([self._client("ovh", limited), self._client("grexlabs", good)])
+        reply = llm.complete([{"role": "user", "content": "x"}])
+        self.assertTrue(reply.ok)
+        self.assertEqual(reply.text, "ok")
+
+    def test_all_gateways_down_reports_each(self):
+        import urllib.error
+
+        def limited(req, timeout):
+            raise urllib.error.HTTPError("u", 429, "rate limit", {}, None)  # type: ignore[arg-type]
+
+        llm = FailoverLlm([self._client("ovh", limited), self._client("grexlabs", limited)])
+        reply = llm.complete([{"role": "user", "content": "x"}])
+        self.assertFalse(reply.ok)
+        self.assertIn("ovh", reply.error)
+        self.assertIn("grexlabs", reply.error)
+
+    def test_keyless_primary_gets_fallbacks(self):
+        r = load_routing({"preset": "anonym", "provider": {"id": "ovh"}})
+        client = build_client(r)
+        self.assertIsInstance(client, FailoverLlm)
+        ids = [c.provider.id for c in client.chain]
+        self.assertEqual(ids[0], "ovh")
+        self.assertIn("grexlabs", ids)
+        self.assertEqual(len(ids), len(set(ids)), "один шлюз не должен повторяться")
+
+    def test_paid_provider_has_no_silent_fallback(self):
+        r = load_routing({"provider": {"id": "proxyapi", "api_key": "sk-x"}})
+        self.assertIsInstance(build_client(r), ChatClient)
+
+
 class TestBridge(unittest.TestCase):
     def setUp(self):
         self.store = fresh_store()
@@ -587,7 +717,8 @@ class TestBridge(unittest.TestCase):
             {"id": "2", "function": {"name": "npc_say", "arguments": {
                 "npc_id": "NPC:2211", "text": "Привет."}}},
         ]
-        self.llm.replies = [LlmReply(tool_calls=calls)]
+        # Второй ответ — пустой: он достанется отложенному событию.
+        self.llm.replies = [LlmReply(tool_calls=calls), LlmReply(text="")]
         self.out.clear()
         self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
         batch = next(f for f in self.out if f["type"] == "commands")
@@ -595,12 +726,17 @@ class TestBridge(unittest.TestCase):
         self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
         self.assertEqual(self.store.recent_dialogues("NPC:2211"), [])
         self.bridge.feed({"type": "event", "kind": "player_line", "world_name": "WORLD.ZEN"})
-        self.assertEqual(self.out[-1]["reason"], "pending_commands")
+        # Раньше здесь был отказ `pending_commands` и событие пропадало. Теперь
+        # оно откладывается и уходит, как только движок подтвердит команды:
+        # движок шлёт снимок и события пачкой, и первый `dialog_open` терялся.
+        self.assertEqual(self.bridge.stats["deferred"], 1)
+        self.assertFalse(any(f.get("reason") == "pending_commands" for f in self.out))
         self.bridge.feed({"type": "command_result", "cmd_id": flag_id, "status": "rejected", "reason": "not_now"})
         self.assertIsNone(self.store.get_flag("WORLD.ZEN", "TEST_ACK"))
         self.bridge.feed({"type": "command_result", "cmd_id": speech_id, "status": "ok"})
         self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
         self.assertEqual(len([f for f in self.out if f["type"] == "dialog_line"]), 1)
+        self.assertEqual(self.bridge._deferred, [], "отложенное событие должно уйти")
         self.bridge.feed({"type": "command_result", "cmd_id": speech_id, "status": "ok"})
         self.assertEqual(len(self.store.recent_dialogues("NPC:2211")), 1)
         self.assertEqual(len([f for f in self.out if f["type"] == "dialog_line"]), 1)

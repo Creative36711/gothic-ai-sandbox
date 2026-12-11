@@ -47,6 +47,7 @@ worlds/
 launcher/
   launcher.py            ключи (DPAPI), пресеты, doctor, probe, play
 tools/engine_check.py    сверка с upstream OpenGothic без форка
+docs/CONCEPT.md          задумка целиком: герой, Устав мира, режиссёр, что умеет движок
 docs/PLAN.md             порядок работ и почему так
 docs/HANDOFF.md          передача работы: состояние, что делать дальше, ловушки
 docs/BUILD.md            сборка движка: инкрементальность, тулчейн, чек-лист

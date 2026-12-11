@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -47,6 +48,95 @@ class TurnResult:
         from .models import new_id
         return {"type": "commands", "cmd_batch_id": new_id("batch"),
                 "commands": [c.as_raw() for c in self.commands]}
+
+
+_LINE_PREFIX = ("npc:", "реплика:", "ответ:", "ответ npc:", "текст:", "say:")
+
+# Модель иногда отвечает не tool_call, а текстом вызова — `npc_say(npc_id="…",
+# text="…") ask_player()`. Если принять это за реплику, игрок увидит в диалоге
+# строчку кода (живой кадр 2026-12-11). Такой текст не реплика: из него можно
+# только вынуть `text="…"`, остальное выбрасываем.
+_TOOL_CALL_RE = re.compile(r"\b(npc_say|npc_whisper_or_shout|npc_emote|dialog_choice|"
+                           r"ask_player|player_say|log_thought|say|whisper)\s*\(")
+_TOOL_TEXT_RE = re.compile(r"""text\s*=\s*(["'])(.*?)\1""", re.S)
+
+
+_ASK_PLAYER_RE = re.compile(r"\bask_player\s*\(")
+
+
+def _wants_player_input(text: str) -> bool:
+    """Просил ли текст модели открыть поле игроку (`ask_player()`)."""
+    return bool(_ASK_PLAYER_RE.search(text))
+
+
+def _strip_tool_calls(text: str) -> tuple[str, bool]:
+    """Похоже ли на вызов инструмента и что из него можно спасти.
+
+    Возвращает (текст реплики, был ли вызов). Если `text=` в вызове есть —
+    берём его содержимое (это и есть то, что модель хотела сказать). Если нет —
+    реплики нет вовсе, и лучше промолчать, чем показать игроку код.
+    """
+    if not _TOOL_CALL_RE.search(text):
+        return text, False
+    found = _TOOL_TEXT_RE.search(text)
+    if not found:
+        return "", True
+    return " ".join(found.group(2).split()), True
+
+
+def _looks_like_line(text: str) -> bool:
+    """Похоже ли это на речь человека.
+
+    Свободные шлюзы иногда отвечают мусором: `X...`, `{"text": …}`, кусками
+    кода. Показать такое в диалоговом окне хуже, чем промолчать (живой кадр
+    2026-12-11), поэтому репликой считаем только текст, где есть буквы и нет
+    признаков разметки.
+    """
+    letters = sum(ch.isalpha() for ch in text)
+    if letters < 2:
+        return False
+    if any(sym in text for sym in ("{", "}", "```", "<|", "\n\n")):
+        return False
+    return True
+
+
+def _as_npc_line(thoughts: list[str]) -> str:
+    """Вытащить реплику из свободного текста модели.
+
+    Слабая бесплатная модель любит обрамлять ответ: «Реплика: «...»»,
+    кавычки, markdown, пояснения после. Лишнее отрезаем — субтитр должен
+    выглядеть как речь NPC, а не как выгрузка из чата.
+    """
+    for raw in reversed(thoughts):
+        text = " ".join(str(raw).split())
+        if not text:
+            continue
+        text, was_call = _strip_tool_calls(text)
+        if was_call:
+            # Модель написала вызов вместо вызова. Реквизит `text="…"` уже
+            # вынут, дальше чистим его как обычную реплику.
+            if not text:
+                continue
+        lowered = text.lower()
+        for prefix in _LINE_PREFIX:
+            if lowered.startswith(prefix):
+                text = text[len(prefix):].strip()
+                break
+        for quote in ('"', "«", "“"):
+            if text.startswith(quote):
+                closing = {'"': '"', "«": "»", "“": "”"}[quote]
+                end = text.rfind(closing)
+                if end > 0:
+                    text = text[1:end]
+                break
+        text = text.replace("**", "").replace("*", "").strip()
+        if not _looks_like_line(text):
+            continue
+        if len(text) > 240:
+            text = text[:237].rstrip() + "…"
+        if text:
+            return text
+    return ""
 
 
 class Director:
@@ -122,7 +212,36 @@ class Director:
                 result.thoughts.append(reply.text.strip())
             calls = [ToolCall.from_raw(tc) for tc in reply.tool_calls]
             if not calls:
+                # Модель ответила обычным текстом, без tool_call. Бесплатные шлюзы
+                # так делают регулярно: реплика есть, а движок её не видит.
+                # Принимаем текст как npc_say — но только если он похож на речь,
+                # и с одной повторной попыткой: иначе в диалоге оказывается
+                # `X...` или строчка кода (живой кадр 2026-12-11).
+                if slot == "dialog" and event is not None \
+                        and event.kind in {"dialog_open", "player_say"}:
+                    npc = str(event.payload.get("npc_id") or "").strip()
+                    line = _as_npc_line([reply.text])
+                    asked = bool(npc) and _wants_player_input(reply.text)
+                    if npc and line:
+                        calls = [ToolCall(call_id="fallback-text", tool="npc_say",
+                                          args={"npc_id": npc, "text": line})]
+                        self.log.append(f"fallback: текст модели принят как реплика {npc}")
+                    if asked:
+                        calls.append(ToolCall(call_id="fallback-ask", tool="ask_player",
+                                              args={"npc_id": npc}))
+                        self.log.append(f"fallback: модель просила ответ игрока — "
+                                        f"открываю поле ({npc})")
+                    if line or asked:
+                        break
+                    if attempt == 0 and reply.text.strip():
+                        rejects = [f"ответ не похож на реплику NPC: {reply.text.strip()[:60]!r}. "
+                                   f"Ответь ровно одним вызовом npc_say с текстом 1-2 предложения."]
+                        all_rejects.extend(rejects)
+                        continue
+                    self.log.append(f"fallback: ответ модели не реплика, промолчали: "
+                                    f"{reply.text.strip()[:80]!r}")
                 break
+
             good, bad = self.validator.filter_batch(calls, world_name)
             rejects = [msg for _, msg in bad]
             if capabilities is not None:
