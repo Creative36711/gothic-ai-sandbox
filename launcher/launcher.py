@@ -941,6 +941,7 @@ def cmd_play(args: argparse.Namespace) -> int:
     ready.unlink(missing_ok=True)
 
     menu_mode = False
+    used_save = False
     argv = [str(exe), "-g", str(game.get("gothic2_path", "")),
             "-game", str(pathlib.Path(game.get("gothic2_path", "")) / "System" / "Port.ini")]
     # Полный экран — не косметика, а лечение двух жалоб человека сразу.
@@ -972,6 +973,7 @@ def cmd_play(args: argparse.Namespace) -> int:
         print("  а пункт меню загружает мир тем же путём, что и всегда.")
     elif quick_save_exists(exe, str(game.get("gothic2_path", ""))):
         argv += ["-save", "q"]
+        used_save = True
     else:
         menu_mode = True
         print("! быстрого сейва нет — открываю меню.")
@@ -980,11 +982,14 @@ def cmd_play(args: argparse.Namespace) -> int:
     if args.tp:
         argv += ["-devtp", args.tp]
     if args.save_after > 0:
-        # Быстрый сейв нужен человеку, а не нам: без него каждый запуск — это
-        # меню, «Новая игра» и пролог, и человек спрашивает «а что нажимать».
         # `-devsave` живёт в нашем слое и зовёт `Gothic::quickSave` из тика.
+        # Проверено 2026-12-09: сейв действительно пишется, но ложится рядом
+        # с exe (`opengothic/save_slot_0.sav`), а `-save q` ищет его в
+        # `Saves/current/` и копию оттуда не грузит (мир не появляется за
+        # 120 с). Поэтому флаг честно называется экспериментальным.
         argv += ["-devsave", str(int(args.save_after))]
-        print(f"быстрый сейв: через {int(args.save_after)} с после загрузки мира")
+        print(f"быстрый сейв: через {int(args.save_after)} с после загрузки мира "
+              f"(экспериментально: play его пока не грузит)")
     if args.dry_run:
         # Проверка на живом ПК без второго окна игры: что именно мы запустим
         # и где искали сейв. Нужно, когда человек спрашивает «а что нажать» —
@@ -1026,6 +1031,11 @@ def cmd_play(args: argparse.Namespace) -> int:
         time.sleep(0.3)
     else:
         print(f"маркер не появился за {args.timeout} с — смотри log.txt рядом с игрой")
+        if used_save:
+            # `-save q` — это загрузка «как есть»: если сейв битый или от другой
+            # сборки, игра молча остаётся ни с чем, и это выглядит как поломка.
+            print("  был передан `-save q`: сейв есть, но мир не загрузился.")
+            print("  запусти с --new — откроется меню, там «Новая игра».")
         if menu_mode:
             # Самая частая причина на этой машине: игра ждёт выбора в меню,
             # а со стороны это выглядит как «мир не загрузился».
@@ -1131,7 +1141,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="поднять и выйти, оставив мост и игру работать")
     pl.add_argument("--save-after", type=float, default=0.0,
                     help="через N секунд после загрузки мира сделать быстрый сейв "
-                         "(дальше play стартует сразу, без меню и пролога)")
+                         "(пока экспериментально: см. docs/PLAY.md)")
     pl.add_argument("--window", action="store_true",
                     help="окно вместо полного экрана (для снимков; в окне курсор и камера мышью не работают)")
     pl.set_defaults(func=cmd_play)
