@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <string_view>
 #include <vector>
 
@@ -17,6 +18,17 @@
 namespace GothicAi {
 
 namespace {
+
+// Аварийная трассировка с немедленным сбросом на диск: `Tempest::Log`
+// буферизует строки, и при падении последние шаги теряются — именно так
+// «падение в отрисовке» выглядело как «игра просто закрылась».
+void trace(const char* what) {
+  FILE* f = std::fopen("bridge_trace.txt", "a");
+  if(f == nullptr)
+    return;
+  std::fprintf(f, "%s\n", what);
+  std::fclose(f);
+  }
 
 int64_t wallMs() {
   using namespace std::chrono;
@@ -99,6 +111,7 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
     Tempest::Log::i("[bridge] paint журнала #", paints, " ", w(), "x", h(),
                     " строк=", int(lines.size()));
   ++paints;
+  trace("paint:begin");
   Tempest::Painter p(e);
   const int W = w();
   const int H = h();
@@ -110,6 +123,7 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
   //  * рамка в два слоя: внешняя охристая (как поле ввода) и внутренняя
   //    тонкая тёмная — тот самый вид «кованого» окна;
   //  * золотая линия-разделитель под заголовком.
+  trace("paint:rect");
   p.setBrush(Tempest::Brush(Tempest::Color(0.03f, 0.03f, 0.04f, 0.78f)));
   p.drawRect(0, 0, W, H);
   p.setBrush(Tempest::Brush(Tempest::Color(0.f, 0.f, 0.f, 0.25f)));
@@ -145,6 +159,7 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
     y += std::max(pad / 2, 3);
     }
 
+  trace("paint:fonts");
   const Tempest::Font nf = makeFont(float(namePx));
   const Tempest::Font tf = makeFont(float(textPx));
   const int x0   = pad + std::max(W / 40, 4);
@@ -202,6 +217,7 @@ void LineBoardOverlay::keyUpEvent     (Tempest::KeyEvent&   e) { e.ignore(); }
 void LineBoardOverlay::closeEvent     (Tempest::CloseEvent& e) { e.ignore(); }
 
 void LineBoardOverlay::resizeEvent(Tempest::SizeEvent& e) {
+  trace("overlay:resize");
   Tempest::UiOverlay::resizeEvent(e);
   owner.layout();
   }
@@ -237,6 +253,7 @@ int contentHeight(const LineBoard&, int textPx, int namePx, int panelW,
 void LineBoard::layout() {
   if(overlay == nullptr || panel == nullptr)
     return;
+  trace("layout:enter");
   const int W = overlay->w();
   const int H = overlay->h();
   Tempest::Log::i("[bridge] layout(): overlay=", W, "x", H, ", реплик=", int(lines.size()));
@@ -269,10 +286,12 @@ void LineBoard::layout() {
   const int px     = (W - pw) / 2;
   const int py     = std::max(bottom - ph, m);
 
+  trace("layout:measured");
   const int active = tail.empty() ? -1 : int(tail.size()) - 1;
   panel->setContent(tail, namePx, textPx, active,
                     "Разговор — Enter отправить, Esc отмена");
   panel->setGeometry(px, py, pw, ph);
+  trace("layout:geometry");
   }
 
 void LineBoard::ensureBuilt() {
@@ -291,9 +310,9 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
     hide();
     return;
     }
-  Tempest::Log::i("[bridge] журнал: show begin");
+  trace("show:begin");
   ensureBuilt();
-  Tempest::Log::i("[bridge] журнал: overlay готов");
+  trace("show:built");
   LineEntry en;
   // Шрифт журнала (Roboto из движка) читает UTF-8 — проверено кадром: имя
   // «Ксардас» рисуется верно. Значит перекодировать НЕ надо, иначе получаем
@@ -307,11 +326,14 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
   if(!lines.empty() && lines.back().text == en.text && lines.back().playerLine == en.playerLine)
     return;
   lines.push_back(std::move(en));
+  trace("show:pushed");
   while(lines.size() > kMaxLines * 2)
     lines.pop_front();
   untilMs = wallMs() + int64_t(std::max(seconds, 1)) * 1000;
   overlay->setVisible(true);
+  trace("show:visible");
   layout();
+  trace("show:laid-out");
   Tempest::Log::i("[bridge] журнал: layout готов");
   overlay->update();
   Tempest::Log::i("[bridge] журнал: ", int(lines.size()), " реплик, panel=",
