@@ -88,8 +88,12 @@ void PaintPanel::resizeEvent(Tempest::SizeEvent& e) {
   // «вся ширина минус поля».
   if(inner==nullptr)
     return;
-  const int m   = std::max(h()/10, 5);
-  const int top = int(makeFont(float(h())/11.f).pixelSize()) + m;
+  // Подсказка занимает свою строку, поле — остальное. Раньше отступ считался
+  // от мелкого шрифта подсказки, и каретка крупного поля налезала на надпись
+  // (видно на кадре из игры).
+  const int m     = std::max(h()/12, 4);
+  const int hintH = int(makeFont(float(h())/13.f).pixelSize());
+  const int top   = m + hintH + m/2;
   inner->setGeometry(m, top, std::max(w()-2*m, 10), std::max(h()-top-m, 16));
   }
 
@@ -122,10 +126,15 @@ void PaintPanel::paintEvent(Tempest::PaintEvent& e) {
   p.drawRect(m, h()-m, std::max(w()-2*m, 8), 1);
 
   // Подсказка сверху — крупнее поля, чтобы её было видно сразу.
-  const Tempest::Font f = makeFont(float(h())/11.f);
+  const Tempest::Font f = makeFont(float(h())/13.f);
   p.setFont(f);
   p.setBrush(Tempest::Brush(Tempest::Color(1.f, 0.92f, 0.72f, 1.f)));
   p.drawText(m, int(f.pixelSize()) + m/2, std::string_view(hint));
+  // Справка по клавишам — мелко справа: игрок не должен догадываться.
+  const std::string keys = "Enter — отправить, Esc — отмена";
+  const int kw = int(f.textSize(std::string_view(keys)).w);
+  p.setBrush(Tempest::Brush(Tempest::Color(0.8f, 0.75f, 0.62f, 0.9f)));
+  p.drawText(std::max(w() - kw - m, m), int(f.pixelSize()) + m/2, std::string_view(keys));
   }
 
 // --------------------------------------------------------- PlayerInputOverlay
