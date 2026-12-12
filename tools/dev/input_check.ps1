@@ -208,9 +208,10 @@ if ($Phase -eq 'esc') {
   'кадр 6: Esc — меню открылось'
 }
 
-# --- закрываем игру и пишем лог ---
-Stop-Process -Name Gothic2Notr -Force -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 3
+} finally {
+  # Игра нужна только на прогон — сворачиваем сразу, даже при сбое шага.
+  Stop-Process -Name Gothic2Notr -Force -ErrorAction SilentlyContinue
+}
 
 '=== log bridge ==='
 $log = Join-Path 'C:\Games\Gothic II' 'log.txt'
