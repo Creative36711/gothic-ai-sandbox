@@ -313,8 +313,12 @@ bool PlayerInput::step() {
     cancel();
     }
   else if(autoAtMs!=0 && now>=autoAtMs) {
+    // Одна реплика за прогон: иначе поле открывается хуком диалога после
+    // каждого ответа NPC, автотест снова «печатает» то же самое, и в мост
+    // уходит бесконечный поток player_say (видно в логе живого прогона).
     autoAtMs = 0;
     submit(autoText);
+    autoText.clear();
     }
   if(!finished && kAutoCancelMs>0 && now-openedAtMs>kAutoCancelMs) {
     Tempest::Log::i("[bridge] поле ввода открыто слишком долго — отменяю");
