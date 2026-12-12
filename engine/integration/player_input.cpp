@@ -69,7 +69,8 @@ class InputLine : public Tempest::LineEdit {
       Tempest::Painter p(e);
       Tempest::WidgetState st = state();
       st.focus = false;
-      p.setScissor(Tempest::Rect(0, 0, w(), h()));
+      // Без scissor: у поля может быть нулевая ширина (его ведёт панель), и
+      // отсечение по `w()` съедало текст целиком — на кадре поле было пустым.
       style().draw(p, text(), Tempest::Style::TE_TextEditContent, st,
                    Tempest::Rect(0, 0, w(), h()), Tempest::Style::Extra(*this));
 
