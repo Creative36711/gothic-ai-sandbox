@@ -1157,6 +1157,29 @@ class TestReferenceSkipsMeta(unittest.TestCase):
         from ai_director.director import _as_npc_line
         self.assertEqual(_as_npc_line(["Чего тебе? (усмехаясь)"]), "Чего тебе?")
 
+    def test_speaker_prefix_is_cut(self):
+        """Имя в начале реплики задваивается: журнал добавляет его сам.
+
+        Живой прогон 2026-12-12: в журнале стояло «Ксардас: Ксардас: Дай бог,
+        молчи!». Чистим, только когда слева действительно имя.
+        """
+        from ai_director.director import _as_npc_line
+        self.assertEqual(_as_npc_line(["Ксардас: Дай бог, молчи!"], "Ксардас"),
+                         "Дай бог, молчи!")
+        self.assertEqual(_as_npc_line(["Диего: Чего тебе?"], "Ксардас"),
+                         "Чего тебе?")
+        # Без двоеточия после одного слова ничего не режем.
+        self.assertEqual(_as_npc_line(["Дай бог, молчи!"], "Ксардас"),
+                         "Дай бог, молчи!")
+
+    def test_tool_result_echo_is_not_a_line(self):
+        """Эхо результата инструмента — не речь NPC (живой прогон 2026-12-12)."""
+        from ai_director.director import _as_npc_line
+        for bad in ['Дай бог, молчи! Возвращаемое слово: "Кто"',
+                    "Возвращаю реплику игроку."]:
+            out = _as_npc_line([bad])
+            self.assertNotIn("Возвраща", out, bad)
+
 
 class TestDialogueHistory(unittest.TestCase):
     """История разговора уходит в промпт — иначе NPC знакомится заново."""

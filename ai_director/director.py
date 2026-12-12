@@ -102,9 +102,38 @@ _META_MARKERS = (
     # Модель пересказывает саму инструкцию — из директивы в речь.
     "инструмент", "функци", "вызов ", "вызова ",
     "реплика npc", "ответ npc",
+    # Эхо результата инструмента (живой прогон 2026-12-12): «Возвращаемое
+    # слово: "Кто"» — это не речь, а выгрузка из протокола.
+    "возвращаемое слово", "возвращаю ", "возвращаем ", "результат:",
+    "result:", "аргумент", "параметр",
     # Служебные пометки в скобках и «роль».
     "(npc)", "[npc]", "npc:",
 )
+
+
+def _strip_speaker_prefix(text: str, npc_name: str = "") -> str:
+    """Убрать имя говорящего в начале реплики.
+
+    Живой прогон 2026-12-12: пришло «Ксардас: Дай бог, молчи!» — движок сам
+    добавляет имя в журнал, и оно задваивалось. Режем только когда слева
+    действительно имя (из досье или одно слово с большой буквы) и после него
+    двоеточие: «Ксардас: …» — да, «Он сказал: …» — тоже пересказ.
+    """
+    if not text:
+        return text
+    known = npc_name.strip().lower()
+    m = re.match(r"^\s*([^:\n]{1,24}?)\s*[:\uFF1A]\s*(.+)$", text, re.S)
+    if not m:
+        return text
+    head = m.group(1).strip()
+    rest = m.group(2).strip()
+    if not rest:
+        return text
+    low = head.lower()
+    if low == known or (head[:1].isupper() and len(head.split()) <= 2
+                        and low not in ("npc", "замечание", "примечание")):
+        return rest
+    return text
 
 
 def _trim_to_speech(text: str) -> str:
@@ -175,7 +204,7 @@ def _looks_like_line(text: str) -> bool:
     return True
 
 
-def _as_npc_line(thoughts: list[str]) -> str:
+def _as_npc_line(thoughts: list[str], npc_name: str = "") -> str:
     """Вытащить реплику из свободного текста модели.
 
     Слабая бесплатная модель любит обрамлять ответ: «Реплика: «...»»,
@@ -206,6 +235,7 @@ def _as_npc_line(thoughts: list[str]) -> str:
                 break
         text = text.replace("**", "").replace("*", "").strip()
         text = _trim_to_speech(text)
+        text = _strip_speaker_prefix(text, npc_name)
         if not _looks_like_line(text):
             continue
         if len(text) > 220:
@@ -306,7 +336,8 @@ class Director:
                 if slot == "dialog" and event is not None \
                         and event.kind in {"dialog_open", "player_say"}:
                     npc = str(event.payload.get("npc_id") or "").strip()
-                    line = _as_npc_line([reply.text])
+                    speaker = str((event.payload.get("display_name") if event else "") or "")
+                    line = _as_npc_line([reply.text], speaker)
                     asked = bool(npc) and _wants_player_input(reply.text)
                     if npc and line:
                         calls = [ToolCall(call_id="fallback-text", tool="npc_say",
