@@ -201,6 +201,20 @@ if($Apply) {
     Say "  $($h.Id): вставлен" 'Green'
   }
 
+  # ws2_32 для bridge_net (Winsock): у пина CMake в WIN32-ветке линкует
+  # только shlwapi DbgHelp, а #pragma comment понимает лишь MSVC — MinGW
+  # падал на __imp_select/recv/send/closesocket. Сброс перед хуками (выше)
+  # возвращает CMakeLists к пину, вставка каждый прогон свежая.
+  $cmPath = Join-Path $Upstream 'CMakeLists.txt'
+  $cmText = [System.IO.File]::ReadAllText($cmPath)
+  $cmOld  = 'target_link_libraries(${PROJECT_NAME} shlwapi DbgHelp)'
+  if($cmText.Contains($cmOld)) {
+    [System.IO.File]::WriteAllText($cmPath, $cmText.Replace($cmOld, $cmOld + ' ws2_32'), (New-Object System.Text.UTF8Encoding($false)))
+    Say '  CMakeLists: + ws2_32 (bridge_net)' 'Green'
+  } elseif(-not $cmText.Contains('ws2_32')) {
+    Fail 'не нашёл WIN32 target_link_libraries(shlwapi DbgHelp) в корневом CMakeLists — обнови скрипт'
+  }
+
   # --- 3. наш слой в common/ai ---------------------------------------------
   $dst = Join-Path $Upstream 'common\ai'
   New-Item -ItemType Directory -Path $dst -Force | Out-Null
