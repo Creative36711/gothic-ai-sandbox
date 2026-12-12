@@ -1066,13 +1066,19 @@ class TestSnapshotEchoLlm(unittest.TestCase):
         focus = ask_directive(slot="dialog", npc_name="Торус", event_kind="npc_focus")
         talk = ask_directive(slot="dialog", npc_name="Торус", event_kind="dialog_open")
         self.assertIn("Молчание", focus)
-        self.assertIn("npc_say", talk)
-        # `dialog_choice` из инструкции убран намеренно: живые прогоны показали,
-        # что модель от этого начинает «режиссировать» в субтитре — пересказывать
-        # действия игрока и называть инструменты. В разговоре нужен ровно один
-        # инструмент: npc_say, затем ask_player.
-        self.assertNotIn("dialog_choice", talk)
-        self.assertIn("ask_player", talk)
+        self.assertIn("слово игроку", talk)
+        # Имён инструментов в хвосте инструкции НЕТ намеренно. Живые прогоны
+        # (2026-12-11, 2026-12-12) показали: слабая бесплатная модель копирует
+        # увиденное в речь, и в субтитре оказывается «Теперь нужно вызвать
+        # ask_player» или строка кода. Что вызывать, сказано в неизменном
+        # префиксе (TOOL_GUIDE) и в схеме инструментов — этого достаточно.
+        for name in ("npc_say", "ask_player", "dialog_choice", "log_thought"):
+            self.assertNotIn(name, talk)
+            self.assertNotIn(name, focus)
+        from ai_director.prompts import DIALOG_RULES, TOOL_GUIDE
+        self.assertIn("npc_say", DIALOG_RULES)
+        self.assertIn("ask_player", DIALOG_RULES)
+        self.assertIn("npc_say", TOOL_GUIDE)
 
 
 class TestEventPayload(unittest.TestCase):
@@ -1126,6 +1132,30 @@ class TestReferenceSkipsMeta(unittest.TestCase):
         from ai_director.director import _as_npc_line
         self.assertEqual(_as_npc_line(['npc_say(npc_id="NPC:1", text="Чего тебе? Проходи.") ask_player()']),
                          "Чего тебе? Проходи.")
+
+    def test_instruction_echo_is_not_a_line(self):
+        """Модель повторяет инструкцию вместо речи — промолчать лучше.
+
+        Слабые бесплатные шлюзы (2026-12-12) отвечали в диалоге буквально
+        «Теперь нужно вызвать ask_player, чтобы игрок ответил» или «Вызываю
+        npc_say с репликой». Игрок видел это вместо реплики Ксардаса.
+        """
+        from ai_director.director import _as_npc_line
+        for bad in ["Теперь нужно вызвать ask_player, чтобы игрок ответил.",
+                    "Вызываю npc_say с репликой.",
+                    '{"text": "Чего тебе?"}',
+                    "Использую инструмент, чтобы ответить."]:
+            self.assertEqual(_as_npc_line([bad]), "", bad)
+
+    def test_explanation_tail_is_cut(self):
+        """Хвост-пересказ после реплики — не речь NPC."""
+        from ai_director.director import _as_npc_line
+        self.assertEqual(_as_npc_line(["Чего тебе? Проходи. — сказал он, и замолчал."]),
+                         "Чего тебе? Проходи.")
+
+    def test_emotion_parentheses_are_cut(self):
+        from ai_director.director import _as_npc_line
+        self.assertEqual(_as_npc_line(["Чего тебе? (усмехаясь)"]), "Чего тебе?")
 
 
 class TestDialogueHistory(unittest.TestCase):

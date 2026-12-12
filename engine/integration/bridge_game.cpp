@@ -582,12 +582,6 @@ void handleFrame(const std::string& frame) {
     return;
     }
 
-  if(type == "dialog_line") {
-    // Реплика уже показана в момент исполнения npc_say. Повторная печать
-    // здесь давала два одинаковых субтитра подряд.
-    return;
-    }
-
   if(type == "error") {
     Tempest::Log::i("[bridge] server error: ", frame);
     return;

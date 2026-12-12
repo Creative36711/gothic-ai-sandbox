@@ -64,6 +64,10 @@ _TOOL_TEXT_RE = re.compile(r"""text\s*=\s*(["'])(.*?)\1""", re.S)
 
 _ASK_PLAYER_RE = re.compile(r"\bask_player\s*\(")
 
+# Имена инструментов: если они попали в текст реплики, это точно не речь NPC.
+_TOOL_NAMES = ("npc_say", "ask_player", "dialog_choice", "log_thought",
+               "npc_emote", "player_say", "npc_whisper")
+
 
 def _wants_player_input(text: str) -> bool:
     """Просил ли текст модели открыть поле игроку (`ask_player()`)."""
@@ -90,9 +94,16 @@ def _strip_tool_calls(text: str) -> tuple[str, bool]:
 # нужно вызвать ask_player, чтобы игрок ответил» — это режиссёрский текст,
 # а не речь NPC. Игроку такое показывать нельзя ни при каких условиях.
 _META_MARKERS = (
-    "ask_player", "npc_say", "dialog_choice", "log_thought",
-    "теперь нужно", "нужно вызвать", "чтобы игрок ответил",
-    "вызвать ", "вызываю ", "вызываем ",
+    "ask_player", "npc_say", "dialog_choice", "log_thought", "npc_emote",
+    "player_say", "dialog_open",
+    "теперь нужно", "теперь вызвать", "нужно вызвать", "чтобы игрок ответил",
+    "чтобы игрок мог ответить", "чтобы продолжить разговор",
+    "вызвать ", "вызываю ", "вызываем ", "вызывается ",
+    # Модель пересказывает саму инструкцию — из директивы в речь.
+    "инструмент", "функци", "вызов ", "вызова ",
+    "реплика npc", "ответ npc",
+    # Служебные пометки в скобках и «роль».
+    "(npc)", "[npc]", "npc:",
 )
 
 
@@ -113,10 +124,29 @@ def _trim_to_speech(text: str) -> str:
     cut = len(t)
     for marker in _META_MARKERS:
         pos = low.find(marker)
+        if pos == 0:
+            # Инструкция начинается с самого служебного слова: речи тут нет.
+            return ""
         if pos > 0:
             cut = min(cut, pos)
     if cut < len(t):
         t = t[:cut].rstrip(" ,.;:—-")
+        # От служебного оборота остался огрызок в одно-два слова без знака
+        # конца («Использую», «Сейчас ») — это не реплика, а обрубок мысли.
+        if len(t.split()) < 3 and not t.endswith((".", "!", "?", "…")):
+            return ""
+    # Сначала ремарки в скобках: «(усмехаясь)» — не речь, эмоция задаётся
+    # полем emotion_anim, и в субтитре скобки выглядят как брак.
+    t = re.sub(r"\s*\([^)]{0,40}\)\s*", " ", t).strip()
+    # Хвост-пересказ после реплики: «… — сказал он, и замолчал».
+    for sep in (" — ", " – ", " - "):
+        pos = t.find(sep)
+        if 8 < pos < len(t) - 3:
+            tail = t[pos:].lower()
+            if any(w in tail for w in ("сказал", "сказала", "добавил", "молч",
+                                       "инструмент", "npc", "игрок", "и всё")):
+                t = t[:pos].rstrip(" ,;:—-")
+                break
     # `Имя сказал: "…"` / `Имя говорит: «…»` — берём то, что в кавычках.
     m = re.search(r'[:\uFF1A]\s*["\u00ab\u201c]([^"\u00bb\u201d]{2,})["\u00bb\u201d]', t)
     if m:
@@ -137,7 +167,10 @@ def _looks_like_line(text: str) -> bool:
     letters = sum(ch.isalpha() for ch in text)
     if letters < 2:
         return False
-    if any(sym in text for sym in ("{", "}", "```", "<|", "\n\n")):
+    if any(sym in text for sym in ("{", "}", "```", "<|", "\n\n", "()", "=>")):
+        return False
+    low = text.lower()
+    if any(m in low for m in _TOOL_NAMES):
         return False
     return True
 
