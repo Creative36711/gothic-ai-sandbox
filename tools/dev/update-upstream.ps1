@@ -208,10 +208,13 @@ if($Apply) {
   $cmPath = Join-Path $Upstream 'CMakeLists.txt'
   $cmText = [System.IO.File]::ReadAllText($cmPath)
   $cmOld  = 'target_link_libraries(${PROJECT_NAME} shlwapi DbgHelp)'
-  if($cmText.Contains($cmOld)) {
-    [System.IO.File]::WriteAllText($cmPath, $cmText.Replace($cmOld, $cmOld + ' ws2_32'), (New-Object System.Text.UTF8Encoding($false)))
+  $cmNew  = 'target_link_libraries(${PROJECT_NAME} shlwapi DbgHelp ws2_32)'
+  if($cmText.Contains($cmNew)) {
+    Say '  CMakeLists: ws2_32 уже есть'
+  } elseif($cmText.Contains($cmOld)) {
+    [System.IO.File]::WriteAllText($cmPath, $cmText.Replace($cmOld, $cmNew), (New-Object System.Text.UTF8Encoding($false)))
     Say '  CMakeLists: + ws2_32 (bridge_net)' 'Green'
-  } elseif(-not $cmText.Contains('ws2_32')) {
+  } else {
     Fail 'не нашёл WIN32 target_link_libraries(shlwapi DbgHelp) в корневом CMakeLists — обнови скрипт'
   }
 
