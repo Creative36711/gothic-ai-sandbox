@@ -58,6 +58,14 @@ class InputLine : public Tempest::LineEdit {
       e.accept();
       }
 
+  protected:
+    // Гасим каретку Tempest: она синяя и 3 px (`TextModel::drawCursor`), на
+    // кадре читалась как толстая палка. Свою рисует PaintPanel — там же, где
+    // известен отступ и шрифт.
+    void paintEvent(Tempest::PaintEvent& e) override {
+      (void)e;
+      }
+
   private:
     PlayerInput& owner;
   };
@@ -79,6 +87,11 @@ void PaintPanel::setInner(Tempest::Widget* w) {
 
 void PaintPanel::setHint(std::string_view h) {
   hint.assign(h);
+  update();
+  }
+
+void PaintPanel::setTextModel(const Tempest::TextModel* m) {
+  textModel = m;
   update();
   }
 
@@ -131,6 +144,31 @@ void PaintPanel::paintEvent(Tempest::PaintEvent& e) {
   p.setFont(f);
   p.setBrush(Tempest::Brush(Tempest::Color(1.f, 0.92f, 0.72f, 1.f)));
   p.drawText(m, int(f.pixelSize()) + m/2, std::string_view(hint));
+  // Текст и каретку рисуем здесь, а не в `LineEdit`: у него каретка жёстко
+  // синяя и 3 px (`TextModel::drawCursor`), на кадре читалась как толстая
+  // палка. Рисуем ПОСЛЕ фона и рамки — иначе своя же подложка закрасит текст.
+  if(textModel!=nullptr && inner!=nullptr) {
+    const int tx = inner->x();
+    const int ty = inner->y();
+    const Tempest::Font f = inner->font();
+    const int fh = int(f.pixelSize());
+    if(fh > 0) {
+      textModel->paint(p, f, Tempest::Color(1.f, 0.97f, 0.88f, 1.f), tx, ty + fh);
+      if(focused()) {
+        // Мигание — по общему тику, без своего таймера.
+        const int phase = int((Tempest::Application::tickCount()/16) & 1);
+        if(phase==0) {
+          const auto pos = textModel->mapToCoords(textModel->selectionStart());
+          p.setBrush(Tempest::Brush(Tempest::Color(0.95f, 0.80f, 0.45f, 0.95f)));
+          p.drawRect(tx + pos.x, ty, 2, fh);
+          }
+        // Перерисовка под каждую фазу: без этого каретка «застывает» между
+        // событиями клавиатуры и мигания не видно.
+        Tempest::Widget::update();
+        }
+      }
+    }
+
   // Справки по клавишам здесь больше нет: она уже стоит в шапке журнала
   // («Разговор — Enter отправить, Esc отмена»), а дубль в узкой панели
   // обрезался по правому краю и читался как мусор (кадр 2026-12-12).
@@ -200,6 +238,7 @@ void PlayerInput::ensureBuilt() {
 
   line = new InputLine(*this);
   panel->setInner(line);
+  panel->setTextModel(line);
 
   Tempest::SystemApi::addOverlay(overlay);
   layoutPanel();
@@ -234,6 +273,10 @@ void PlayerInput::layoutPanel() {
     line->setFont(makeFont(float(panel->h())/2.6f));
     line->setTextColor(Tempest::Color(1.f, 0.97f, 0.88f, 1.f));
     }
+  }
+
+bool PaintPanel::focused() const {
+  return inner!=nullptr && inner->hasFocus();
   }
 
 bool PlayerInput::open(std::string_view prompt) {
@@ -285,6 +328,10 @@ void PlayerInput::forwardKey(Tempest::KeyEvent& e) {
   if(inp!=nullptr)
     inp->forward(e); else
     e.accept();
+  }
+
+void PlayerInput::drawCaret(Tempest::Painter&, const Tempest::TextModel&) const {
+  // Каретку рисует PaintPanel — см. `PaintPanel::paintEvent`.
   }
 
 void PlayerInput::submitModel(const Tempest::TextModel& m) {

@@ -36,6 +36,8 @@
 
 namespace Tempest {
 class LineEdit;
+class Painter;
+class TextModel;
 }
 
 namespace GothicAi {
@@ -51,6 +53,9 @@ class PaintPanel : public Tempest::Widget {
     // Поле ввода кладём внутрь с отступом: иначе текст липнет к рамке.
     void setInner(Tempest::Widget* w);
     void setHint(std::string_view h);
+    // Модель текста поля: панель рисует и текст, и каретку сама.
+    void setTextModel(const Tempest::TextModel* m);
+    bool focused() const;
 
   protected:
     void paintEvent (Tempest::PaintEvent& e) override;
@@ -59,7 +64,13 @@ class PaintPanel : public Tempest::Widget {
   private:
     std::string hint;
     Tempest::Widget* inner = nullptr;
+    const Tempest::TextModel* textModel = nullptr;
   };
+
+// Каретка поля. Tempest рисует её сам и жёстко: `Color(0,0,1,1)` и 3 px
+// (ui/textmodel.cpp, `TextModel::drawCursor`), без настройки стилем. На живом
+// кадре из-за этого в пустом поле стояла толстая синяя палка — не в стиле
+// панели. Рисуем свою: охристая, тоньше, мигает.
 
 // Верхний слой Tempest, который забирает клавиатуру, пока открыт.
 class PlayerInputOverlay : public Tempest::UiOverlay {
@@ -122,6 +133,9 @@ class PlayerInput {
 
     // Готовый текст из поля ввода: у TextModel нет неявного string_view.
     void submitModel(const Tempest::TextModel& m);
+
+    // Каретку рисует панель, а не сам LineEdit: у Tempest она синяя и толстая.
+    void drawCaret(Tempest::Painter& p, const Tempest::TextModel& m) const;
 
   private:
     friend class PlayerInputOverlay;
