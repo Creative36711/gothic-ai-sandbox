@@ -78,7 +78,7 @@ class InputLine : public Tempest::LineEdit {
         Tempest::Log::i("[bridge] linePaint: w=", w(), " h=", h(),
                         " fnt=", font().pixelSize(), " x=", x(), " y=", y(),
                         " text=\"", text().c_str() ? text().c_str() : std::string(),
-                        "\" sel=", selectionStart().offset, "/", selectionEnd().offset);
+                        "\" len=", text().size());
         }
       }
       // Без scissor: у поля может быть нулевая ширина (его ведёт панель), и
@@ -301,7 +301,7 @@ bool PlayerInput::open(std::string_view prompt) {
     line->setSelection(autoText.size(), autoText.size());
     line->setFocus(true);
     Tempest::Log::i("[bridge] open: text=\"", line->text().c_str() ? line->text().c_str() : std::string(),
-                    "\" len=", autoText.size(), " sel=", line->selectionStart().offset);
+                    "\" len=", line->text().size());
     }
 
   overlay->setVisible(true);
