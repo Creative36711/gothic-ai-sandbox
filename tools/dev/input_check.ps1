@@ -94,6 +94,9 @@ function Send-Key([string]$K) {
 
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 Get-ChildItem $OutDir -Filter "$Name-*.png" -ErrorAction SilentlyContinue | Remove-Item -Force
+# Прошлый прогон мог упасть до штатного Stop — игра ещё висит.
+Stop-Process -Name Gothic2Notr -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
 $ready = Join-Path $Repo '.cache/dev/ready.json'
 if (Test-Path $ready) { Remove-Item $ready -Force }
 
