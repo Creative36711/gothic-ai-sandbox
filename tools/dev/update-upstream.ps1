@@ -214,10 +214,11 @@ if($Apply) {
   # --- 4. сборка -----------------------------------------------------------
   Say ''
   Say 'повторная конфигурация (CMake GLOB не видит новые файлы без неё)' 'Cyan'
-  # gcc16 против старого rapidjson (только наш слой его включает):
-  # -Wno-error=deprecated-declarations — std::iterator deprecated в заголовке;
-  # -Wno-template-body — gcc16 по умолчанию ошибается в телах шаблонов rapidjson.
-  & cmake -S $Upstream -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=-Wno-error=deprecated-declarations -Wno-template-body" 2>&1 | Select-Object -Last 3 | ForEach-Object { Say "  $_" }
+  # gcc16 против старого кода пина (rapidjson, gamemenu и т.п.):
+  # -Wno-error — предупреждения не рвут сборку (настоящие ошибки компиляции
+  #   остаются ошибками); наши TU и так прошли -Werror в этой же сборке;
+  # -Wno-template-body — gcc16 по умолчанию ошибается в телах шаблонов.
+  & cmake -S $Upstream -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS=-Wno-error -Wno-template-body" 2>&1 | Select-Object -Last 3 | ForEach-Object { Say "  $_" }
   if($LASTEXITCODE -ne 0) { Fail 'cmake не прошёл' }
 
   Say 'сборка…' 'Cyan'
