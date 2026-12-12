@@ -26,8 +26,8 @@ public class IcWin {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
-  [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
@@ -38,7 +38,7 @@ public class IcWin {
 function Get-FocusWindow {
   $fg = [IcWin]::GetForegroundWindow()
   if ($fg -eq [IntPtr]::Zero) { return $null }
-  $pid2 = 0
+  $pid2 = [uint32]0
   [void][IcWin]::GetWindowThreadProcessId($fg, [ref]$pid2)
   $p = Get-Process -Id $pid2 -ErrorAction SilentlyContinue
   if ($p -and $p.ProcessName -eq 'Gothic2Notr') { return $p }
@@ -50,7 +50,7 @@ function Focus-GameWindow([IntPtr]$hwnd) {
   if (-not [IcWin]::SetForegroundWindow($hwnd)) {
     $fg = [IcWin]::GetForegroundWindow()
     $cur = [IcWin]::GetCurrentThreadId()
-    $other = 0
+    $other = [uint32]0
     [void][IcWin]::GetWindowThreadProcessId($fg, [ref]$other)
     if ($other -and $other -ne $cur) {
       [void][IcWin]::AttachThreadInput($cur, $other, $true)
