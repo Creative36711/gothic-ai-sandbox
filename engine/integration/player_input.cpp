@@ -60,30 +60,30 @@ class InputLine : public Tempest::LineEdit {
       }
 
   protected:
-    // Текст рисуем сами, без `Style::draw`: именно он рисует каретку — жёстко
-    // `Color(0,0,1,1)` и 3 px (ui/style.cpp -> TextModel::drawCursor), без
-    // настройки стилем. На живом кадре это читалось как толстая синяя палка в
-    // пустом поле. Своя каретка — в охру панели, 2 px, мигает тем же тиком,
-    // что и у Tempest (`cursorFlashTime`), чтобы не заводить свой таймер.
+    // Текст рисует `Style::draw` — у него проверенная раскладка. Но он же
+    // рисует и каретку: жёстко `Color(0,0,1,1)` и 3 px (ui/style.cpp ->
+    // TextModel::drawCursor), без настройки стилем. На живом кадре это читалось
+    // как толстая синяя палка в пустом поле. Поэтому в стиль отдаём состояние
+    // без фокуса — так каретку он не тронет, — а свою рисуем сами.
     void paintEvent(Tempest::PaintEvent& e) override {
       Tempest::Painter p(e);
-      const Tempest::Font& f = font();
-      const int fh   = int(f.pixelSize());
-      if(fh<=0)
-        return;
-      const auto& m  = margins();
-      const int   x0 = m.left;
-      const int   y0 = m.top;
-
-            text().paint(p, f, Tempest::Color(1.f, 0.97f, 0.88f, 1.f), x0, y0 + int(f.metrics().ascent));
+      Tempest::WidgetState st = state();
+      st.focus = false;
+      p.setScissor(Tempest::Rect(0, 0, w(), h()));
+      style().draw(p, text(), Tempest::Style::TE_TextEditContent, st,
+                   Tempest::Rect(0, 0, w(), h()), Tempest::Style::Extra(*this));
 
       if(!hasFocus())
         return;
+      const int fh = int(font().pixelSize());
+      if(fh<=0)
+        return;
       if((Tempest::Application::tickCount()/Tempest::Style::cursorFlashTime)%2)
         return;
-      const auto pos = text().mapToCoords(selectionStart());
+      const auto& m   = margins();
+      const auto  pos = text().mapToCoords(selectionStart());
       p.setBrush(Tempest::Brush(Tempest::Color(0.95f, 0.80f, 0.45f, 0.95f)));
-      p.drawRect(x0 + pos.x, y0 + pos.y, 2, fh);
+      p.drawRect(m.left + pos.x, m.top + pos.y, 2, fh);
       }
 
   private:
