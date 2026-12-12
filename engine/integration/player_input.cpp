@@ -10,7 +10,6 @@
 #include <Tempest/Font>
 #include <Tempest/LineEdit>
 #include <Tempest/Log>
-#include <Tempest/Log>
 #include <Tempest/Painter>
 #include <Tempest/Style>
 #include <Tempest/Pen>
