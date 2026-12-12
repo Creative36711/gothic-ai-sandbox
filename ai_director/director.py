@@ -204,6 +204,30 @@ def _looks_like_line(text: str) -> bool:
     return True
 
 
+def _one_say_per_turn(calls: list[ToolCall], slot: str) -> list[ToolCall]:
+    """В диалоге — одна реплика на ход.
+
+    Живой прогон 2026-12-12 с бесплатной моделью: на одно событие пришло пять
+    `npc_say` подряд, и все ушли в движок одним пакетом. На экране это выглядит
+    как «NPC выпалил монолог из пяти фраз без паузы» — ровно то, на что игрок
+    жалуется: не заваливать текстом. Оставляем ПОСЛЕДНЮЮ реплику — модель к
+    ней шла, первые обычно разогрев, — и сохраняем порядок с остальными
+    инструментами (npc_say должен идти до ask_player).
+    """
+    if slot != "dialog":
+        return calls
+    says = [c for c in calls if c.tool in ("npc_say", "npc_whisper_or_shout")]
+    if len(says) <= 1:
+        return calls
+    keep = says[-1]
+    out: list[ToolCall] = []
+    for c in calls:
+        if c.tool in ("npc_say", "npc_whisper_or_shout") and c is not keep:
+            continue
+        out.append(c)
+    return out
+
+
 def _as_npc_line(thoughts: list[str], npc_name: str = "") -> str:
     """Вытащить реплику из свободного текста модели.
 
@@ -371,6 +395,7 @@ class Director:
             calls = good  # даже если все вызовы отклонены, в движок ничего не уйдёт
             break
 
+        calls = _one_say_per_turn(calls, slot)
         if len(calls) > self.max_tools:
             calls = calls[: self.max_tools]
         for c in calls:

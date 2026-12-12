@@ -1181,6 +1181,35 @@ class TestReferenceSkipsMeta(unittest.TestCase):
             self.assertNotIn("Возвраща", out, bad)
 
 
+class TestOneSayPerTurn(unittest.TestCase):
+    """В диалоге не может быть двух реплик в одном ходу.
+
+    Живой прогон 2026-12-12: бесплатная модель прислала пять `npc_say` подряд,
+    и игрок увидел монолог из пяти фраз без паузы.
+    """
+
+    def test_extra_says_are_dropped_in_dialog(self):
+        from ai_director.director import _one_say_per_turn
+        from ai_director.models import ToolCall
+        calls = [ToolCall(call_id=str(i), tool="npc_say",
+                          args={"npc_id": "NPC:2", "text": f"фраза {i}"}) for i in range(4)]
+        calls.append(ToolCall(call_id="ask", tool="ask_player", args={"npc_id": "NPC:2"}))
+        out = _one_say_per_turn(calls, "dialog")
+        says = [c for c in out if c.tool == "npc_say"]
+        self.assertEqual(len(says), 1)
+        # Остаётся последняя: к ней модель шла, первые — разогрев.
+        self.assertEqual(says[0].args["text"], "фраза 3")
+        # Остальные инструменты не потеряны.
+        self.assertTrue(any(c.tool == "ask_player" for c in out))
+
+    def test_non_dialog_slot_is_untouched(self):
+        from ai_director.director import _one_say_per_turn
+        from ai_director.models import ToolCall
+        calls = [ToolCall(call_id="a", tool="npc_say", args={"npc_id": "NPC:1", "text": "раз"}),
+                 ToolCall(call_id="b", tool="npc_say", args={"npc_id": "NPC:2", "text": "два"})]
+        self.assertEqual(len(_one_say_per_turn(calls, "crowd")), 2)
+
+
 class TestDialogueHistory(unittest.TestCase):
     """История разговора уходит в промпт — иначе NPC знакомится заново."""
 
