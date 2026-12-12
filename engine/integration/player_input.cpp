@@ -11,6 +11,7 @@
 #include <Tempest/LineEdit>
 #include <Tempest/Log>
 #include <Tempest/Painter>
+#include <Tempest/Style>
 #include <Tempest/Pen>
 #include <Tempest/SystemApi>
 #include <Tempest/TextModel>
@@ -56,6 +57,46 @@ class InputLine : public Tempest::LineEdit {
     void forward(Tempest::KeyEvent& e) {
       Tempest::LineEdit::keyDownEvent(e);
       e.accept();
+      }
+
+  protected:
+    // Текст рисует `Style::draw` — у него проверенная раскладка. Но он же
+    // рисует и каретку: жёстко `Color(0,0,1,1)` и 3 px (ui/style.cpp ->
+    // TextModel::drawCursor), без настройки стилем. На живом кадре это читалось
+    // как толстая синяя палка в пустом поле. Поэтому в стиль отдаём состояние
+    // без фокуса — так каретку он не тронет, — а свою рисуем сами.
+    void paintEvent(Tempest::PaintEvent& e) override {
+      Tempest::Painter p(e);
+      Tempest::WidgetState st = state();
+      st.focus = false;
+      // Диагностика вида поля: на кадре видно только каретку, и по логу сразу
+      // ясно, пуст ли текст, какой шрифт и какого размера поле.
+      {
+      static int logged = 0;
+      if(logged<20) {
+        ++logged;
+        Tempest::Log::i("[bridge] linePaint: w=", w(), " h=", h(),
+                        " fnt=", font().pixelSize(), " x=", x(), " y=", y(),
+                        " text=\"", text().c_str() ? text().c_str() : std::string(),
+                        "\" len=", text().size());
+        }
+      }
+      // Без scissor: у поля может быть нулевая ширина (его ведёт панель), и
+      // отсечение по `w()` съедало текст целиком — на кадре поле было пустым.
+      style().draw(p, text(), Tempest::Style::TE_TextEditContent, st,
+                   Tempest::Rect(0, 0, w(), h()), Tempest::Style::Extra(*this));
+
+      if(!hasFocus())
+        return;
+      const int fh = int(font().pixelSize());
+      if(fh<=0)
+        return;
+      if((Tempest::Application::tickCount()/Tempest::Style::cursorFlashTime)%2)
+        return;
+      const auto& m   = margins();
+      const auto  pos = text().mapToCoords(selectionStart());
+      p.setBrush(Tempest::Brush(Tempest::Color(0.95f, 0.80f, 0.45f, 0.95f)));
+      p.drawRect(m.left + pos.x, m.top + pos.y, 2, fh);
       }
 
   private:
@@ -231,7 +272,7 @@ void PlayerInput::layoutPanel() {
   // Шрифт считаем здесь, а не в `open`: до первого кадра у панели нет высоты,
   // и размер получился бы минимальным.
   if(line!=nullptr && panel->h()>0) {
-    line->setFont(makeFont(float(panel->h())/2.6f));
+    line->setFont(makeFont(float(panel->h())/6.0f));
     line->setTextColor(Tempest::Color(1.f, 0.97f, 0.88f, 1.f));
     }
   }
@@ -252,8 +293,16 @@ bool PlayerInput::open(std::string_view prompt) {
 
   // Шрифт считаем от высоты панели: у неё уже есть геометрия к этому моменту.
   if(line!=nullptr) {
-    line->setText(std::string_view());
+    // Авто-фраза сразу стоит в поле: так на кадре видно и текст, и каретку за
+    // ним. Иначе автотест отправляет строку, которую никто не увидел.
+    const std::string& seed = prefill.empty() ? autoText : prefill;
+    line->setText(std::string_view(seed));
+    // Каретка — в конец: после setText выбор остаётся в начале, и она стояла
+    // бы перед текстом.
+    line->setSelection(seed.size(), seed.size());
     line->setFocus(true);
+    Tempest::Log::i("[bridge] open: text=\"", line->text().c_str() ? line->text().c_str() : std::string(),
+                    "\" len=", line->text().size());
     }
 
   overlay->setVisible(true);
@@ -313,8 +362,12 @@ bool PlayerInput::step() {
     cancel();
     }
   else if(autoAtMs!=0 && now>=autoAtMs) {
+    // Одна реплика за прогон: иначе поле открывается хуком диалога после
+    // каждого ответа NPC, автотест снова «печатает» то же самое, и в мост
+    // уходит бесконечный поток player_say (видно в логе живого прогона).
     autoAtMs = 0;
     submit(autoText);
+    autoText.clear();
     }
   if(!finished && kAutoCancelMs>0 && now-openedAtMs>kAutoCancelMs) {
     Tempest::Log::i("[bridge] поле ввода открыто слишком долго — отменяю");

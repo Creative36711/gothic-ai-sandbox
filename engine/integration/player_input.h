@@ -32,10 +32,13 @@
 #include <cstdint>
 #include <string>
 
+#include <Tempest/Font>
 #include <Tempest/UiOverlay>
 
 namespace Tempest {
 class LineEdit;
+class Painter;
+class TextModel;
 }
 
 namespace GothicAi {
@@ -51,7 +54,6 @@ class PaintPanel : public Tempest::Widget {
     // Поле ввода кладём внутрь с отступом: иначе текст липнет к рамке.
     void setInner(Tempest::Widget* w);
     void setHint(std::string_view h);
-
   protected:
     void paintEvent (Tempest::PaintEvent& e) override;
     void resizeEvent(Tempest::SizeEvent& e) override;
@@ -115,6 +117,10 @@ class PlayerInput {
     // способ проверить полный круг «режиссёр → поле → player_say → ответ NPC»
     // без человека за клавиатурой. Живому игроку не мешает: по умолчанию выкл.
     void setAutoSubmit(std::string_view text, int ms);
+    // Поставить текст в поле, но не отправлять его. Нужно для кадра «поле с
+    // репликой»: авто-фраза уходит через секунду, и на снимке пусто.
+    void setPrefill(std::string_view text) { prefill = text; }
+
     // Для автотеста: через `ms` миллисекунд нажать Esc, как будто игрок передумал.
     // Нужно, чтобы проверить отказ без человека за клавиатурой: SendKeys до
     // окна игры не доходит, когда у него нет фокуса.
@@ -145,7 +151,8 @@ class PlayerInput {
     bool                wasCancelled = false;  // Esc: разговор закрываем, а не продолжаем
     std::string lastText;
     std::string promptText;
-    std::string autoText;          // что подставить в поле в режиме автотеста
+    std::string autoText;
+    std::string prefill;          // что подставить в поле в режиме автотеста
     int64_t     autoAtMs   = 0;    // когда подставить (0 — не надо)
     int         autoDelayMs = 1500;
     int64_t     autoCancelAtMs = 0;   // когда изобразить Esc (0 — не надо)
