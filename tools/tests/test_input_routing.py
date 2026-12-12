@@ -65,3 +65,46 @@ class InputRoutingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DialogPauseEscTest(unittest.TestCase):
+    """Esc в паузе между репликами (поле закрыто) закрывает разговор.
+
+    Живой прогон показал: между репликами поле закрыто, Esc уходил в игру и
+    открывал главное меню. Ловим регрессию: хук окна должен разбирать Esc,
+    когда разговор жив, а тело закрытия — быть общей функцией.
+    """
+
+    HOOK = ROOT / "tools" / "dev" / "update-upstream.ps1"
+    DEV_H = ROOT / "engine" / "integration" / "gothic_ai_dev.h"
+    BRIDGE = ROOT / "engine" / "integration" / "bridge_game.cpp"
+
+    def test_hook_calls_on_window_key(self):
+        src = self.HOOK.read_text(encoding="utf-8")
+        self.assertIn("GothicAi::onWindowKey(event)", src)
+        # Старый хук (inputCaptured) не должен остаться в скрипте.
+        self.assertNotIn("GothicAi::inputCaptured()) { event.accept()", src)
+
+    def test_force_flag_exists(self):
+        src = self.HOOK.read_text(encoding="utf-8")
+        self.assertIn("[switch]$Force", src)
+
+    def test_header_declares_on_window_key_at_global_scope(self):
+        h = self.DEV_H.read_text(encoding="utf-8")
+        self.assertIn("bool onWindowKey(Tempest::KeyEvent& event);", h)
+        # Forward-decl Tempest::KeyEvent обязан быть ДО namespace GothicAi,
+        # иначе объявится GothicAi::Tempest::KeyEvent.
+        self.assertLess(h.index("namespace Tempest"), h.index("namespace GothicAi"))
+
+    def test_bridge_defines_on_window_key(self):
+        src = self.BRIDGE.read_text(encoding="utf-8")
+        self.assertIn("bool onWindowKey(Tempest::KeyEvent& e)", src)
+        self.assertIn("bool dialogueActive()", src)
+
+    def test_cancelled_branch_shares_end_dialogue(self):
+        src = self.BRIDGE.read_text(encoding="utf-8")
+        branch = src.split("if(cancelled) {", 1)[1].split("return;", 1)[0]
+        self.assertIn("endDialogueByPlayer(", branch)
+        # Тело закрытия вынесено: вторая копия дрейфовала бы.
+        self.assertNotIn("talkDueMs  = 0", branch)
+        self.assertIn("static void endDialogueByPlayer", src)

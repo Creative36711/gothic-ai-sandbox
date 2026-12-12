@@ -21,7 +21,8 @@ param(
   [int]   $SmokeSec  = 60,
   [switch]$Check,
   [switch]$Apply,
-  [switch]$Rollback
+  [switch]$Rollback,
+  [switch]$Force        # применять, даже если у upstream нет новых коммитов
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +60,7 @@ $HOOKS = @(
   @{ Id='keys'; File='common\mainwindow.cpp';
      Anchor='void MainWindow::keyDownEvent(KeyEvent &event) {';
      Marker='// gothic-ai: hook keys';
-     Code='  if(GothicAi::inputCaptured()) { event.accept(); return; }' },
+     Code='  if(GothicAi::onWindowKey(event)) { return; }' },
   @{ Id='main'; File='game\main.cpp';
      Anchor='  Gothic               gothic;';
      Marker='// gothic-ai: hook main';
@@ -99,7 +100,10 @@ $log = & git -C $Upstream log --oneline "HEAD..origin/master" 2>&1
 $count = (& git -C $Upstream rev-list --count "HEAD..origin/master" 2>&1) -join ''
 
 Say ''
-if($count -eq '0') { Say 'новых коммитов нет — обновлять нечего' 'Green'; exit 0 }
+if($count -eq '0') {
+  if(-not $Force) { Say 'новых коммитов нет — обновлять нечего (для пересборки слоя: -Force)' 'Green'; exit 0 }
+  Say '-Force: коммитов у upstream нет, но слой и хуки применяю заново' 'Yellow'
+}
 Say "новых коммитов: $count" 'Cyan'
 $log | Select-Object -First 25 | ForEach-Object { Say "  $_" }
 if([int]$count -gt 25) { Say "  … и ещё $([int]$count - 25)" }
@@ -126,7 +130,22 @@ if($Apply) {
     if(-not (Test-Path $path)) { Fail "нет файла $($h.File) — upstream переставил файлы, правь скрипт" }
     $text = Get-Content $path -Raw -Encoding UTF8
 
-    if($text.Contains($h.Marker)) { Say "  $($h.Id): уже на месте"; continue }
+    if($text.Contains($h.Marker)) {
+      # Маркер есть, но код под ним мог устареть: хук мы уже правили
+      # (inputCaptured -> onWindowKey). Сверяем строку после маркера с
+      # ожидаемым кодом и переписываем её, если различается.
+      $mi     = $text.IndexOf($h.Marker)
+      $after  = $text.Substring($mi + $h.Marker.Length)
+      $nl     = $after.IndexOf("`n")
+      $cur    = if($nl -ge 0) { $after.Substring(0, $nl) } else { $after }
+      if($cur.Contains($h.Code.Trim())) { Say "  $($h.Id): уже на месте"; continue }
+      Say "  $($h.Id): код хука устарел — переписываю" 'Yellow'
+      $head   = $text.Substring(0, $mi + $h.Marker.Length)
+      $tail   = if($nl -ge 0) { $text.Substring($mi + $h.Marker.Length + $nl + 1) } else { '' }
+      $text   = $head + "`r`n  " + $h.Code + $tail
+      [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
+      continue
+      }
 
     # Хук мог быть вставлен руками, до появления меток. Тогда вызов уже есть, и
     # вторая вставка дала бы двойной GothicAi::onTick() в тике — это не «шум»,
