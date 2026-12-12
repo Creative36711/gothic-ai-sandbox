@@ -60,6 +60,50 @@ class InputLine : public Tempest::LineEdit {
       }
 
   protected:
+    // ГЛАВНЫЙ ПЕРЕХВАТ КЛАВИАТУРЫ. Диспетчер Tempest (eventdispatcher.cpp,
+    // implDispatch) при фокусе на поле отдаёт клавишу СРАЗУ сюда, минуя
+    // оверлей: цепочка фокуса ведёт к этому виджету, и его keyDownEvent
+    // вызывается напрямую. При этом LineEdit/AbstractTextInput НИКОГДА не
+    // зовут e.accept() — без accept() событие проваливается мимо оверлея
+    // в окно игры, и там срабатывают горячие клавиши: буква открывает
+    // инвентарь или журнал, Enter уходит в игру, а Esc (база его игнорирует)
+    // открывает главное меню вместо выхода из диалога. Раньше весь перехват
+    // стоял в keyDownEvent оверлея — при фокусе на поле он просто не
+    // выполнялся, поэтому «правило 6» из PLAYER_INPUT.md не работало.
+    void keyDownEvent(Tempest::KeyEvent& e) override {
+      route(e, false);
+      }
+
+    void keyRepeatEvent(Tempest::KeyEvent& e) override {
+      route(e, true);
+      }
+
+  private:
+    void route(Tempest::KeyEvent& e, bool repeat) {
+      // Поле закрыто (строка скрыта, но фокус остался): игра работает как
+      // обычно — ничего не перехватываем.
+      if(!owner.isOpen()) {
+        e.ignore();
+        return;
+        }
+      // Esc = отказ от реплики и выход из диалога. Базовый LineEdit эту
+      // клавишу не обрабатывает, поэтому ловим её сами.
+      if(e.key==Tempest::Event::K_ESCAPE) {
+        owner.cancel();
+        e.accept();
+        return;
+        }
+      // Текст, Backspace, стрелки, Enter (onEnter -> submitModel). После
+      // обработки событие ВСЕГДА принимается: пока поле открыто, игра не
+      // должна увидеть ни одной клавиши.
+      if(repeat)
+        Tempest::LineEdit::keyRepeatEvent(e);
+      else
+        Tempest::LineEdit::keyDownEvent(e);
+      e.accept();
+      }
+
+  protected:
     // Текст рисует `Style::draw` — у него проверенная раскладка. Но он же
     // рисует и каретку: жёстко `Color(0,0,1,1)` и 3 px (ui/style.cpp ->
     // TextModel::drawCursor), без настройки стилем. На живом кадре это читалось
@@ -295,7 +339,10 @@ bool PlayerInput::open(std::string_view prompt) {
   if(line!=nullptr) {
     // Авто-фраза сразу стоит в поле: так на кадре видно и текст, и каретку за
     // ним. Иначе автотест отправляет строку, которую никто не увидел.
-    const std::string& seed = prefill.empty() ? autoText : prefill;
+    // prefill одноразовый (holdinput): копируем и сбрасываем, чтобы старое
+    // предзаполнение не всплыло в следующем, обычном открытии.
+    const std::string seed = prefill.empty() ? autoText : prefill;
+    prefill.clear();
     line->setText(std::string_view(seed));
     // Каретка — в конец: после setText выбор остаётся в начале, и она стояла
     // бы перед текстом.
@@ -344,6 +391,12 @@ void PlayerInput::submit(std::string_view text) {
   lastText.assign(text);
   wasCancelled = false;
   finished = true;
+  // Сообщение уходит из поля сразу в момент Enter, а не через кадр, когда
+  // step() вызовет close(). text() читает lastText, который уже скопирован,
+  // — очистка модели ввода результат не теряет. Без этого поле оставалось
+  // с текстом, пока не сработает отложенное переоткрытие.
+  if(line!=nullptr)
+    line->setText(std::string_view());
   }
 
 void PlayerInput::cancel() {
@@ -383,6 +436,10 @@ void PlayerInput::close() {
   if(!opened)
     return;
   opened = false;
+  // Скрытое поле не хранит прошлую реплику: следующий open() начнёт с пустой
+  // строки даже если по какой-то причине не доедет до setText.
+  if(line!=nullptr)
+    line->setText(std::string_view());
   if(overlay!=nullptr)
     overlay->setVisible(false);
   }
