@@ -69,18 +69,6 @@ class InputLine : public Tempest::LineEdit {
       Tempest::Painter p(e);
       Tempest::WidgetState st = state();
       st.focus = false;
-      // Диагностика вида поля: на кадре видно только каретку, и по логу сразу
-      // ясно, пуст ли текст, какой шрифт и какого размера поле.
-      {
-      static int logged = 0;
-      if(logged<20) {
-        ++logged;
-        Tempest::Log::i("[bridge] linePaint: w=", w(), " h=", h(),
-                        " fnt=", font().pixelSize(), " x=", x(), " y=", y(),
-                        " text=\"", text().c_str() ? text().c_str() : std::string(),
-                        "\" len=", text().size());
-        }
-      }
       // Без scissor: у поля может быть нулевая ширина (его ведёт панель), и
       // отсечение по `w()` съедало текст целиком — на кадре поле было пустым.
       style().draw(p, text(), Tempest::Style::TE_TextEditContent, st,
@@ -301,8 +289,6 @@ bool PlayerInput::open(std::string_view prompt) {
     // бы перед текстом.
     line->setSelection(seed.size(), seed.size());
     line->setFocus(true);
-    Tempest::Log::i("[bridge] open: text=\"", line->text().c_str() ? line->text().c_str() : std::string(),
-                    "\" len=", line->text().size());
     }
 
   overlay->setVisible(true);
