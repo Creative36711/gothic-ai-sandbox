@@ -102,6 +102,7 @@ Start-Sleep -Seconds 2
 $ready = Join-Path $Repo '.cache/dev/ready.json'
 if (Test-Path $ready) { Remove-Item $ready -Force }
 
+try {
 '=== launcher play ==='
 $playArgs = @((Join-Path $Repo 'launcher/launcher.py'), 'play', '--detach', '--fresh', '--timeout', '5', '--hold-input', '--fake')
 $env:PYTHONUTF8 = '1'
