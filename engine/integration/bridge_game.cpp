@@ -1225,8 +1225,10 @@ void bridgeOnTick() {
   // Второй кадр, когда поле уже открыто: именно его смотрим глазами, когда
   // правим вид поля (каретка, шрифт, подсказка).
   if(s.playerInput.isOpen() && !s.shot2Done) {
+    // 600 мс: поле живёт недолго — авто-фраза отправляется через 1200 мс, и
+    // поздний снимок ловил уже пустую панель.
     if(s.shot2DueMs == 0)
-      s.shot2DueMs = nowMs() + 2500;
+      s.shot2DueMs = nowMs() + 600;
     else if(nowMs() >= s.shot2DueMs && !s.shotPath.empty()) {
       s.shot2Done = true;
       std::string p2 = s.shotPath;
