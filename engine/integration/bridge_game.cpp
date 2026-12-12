@@ -139,6 +139,10 @@ struct State {
   std::string shotPath;
   bool        shotDone  = false;
   int64_t     shotDueMs = 0;       // 0 — ждём загрузки мира, потом считаем от неё
+  // Кадр «поле открыто»: первый кадр снимается сразу по реплике NPC, а поле к
+  // этому моменту ещё закрыто. Для проверки вида поля нужен второй, позже.
+  int64_t     shot2DueMs = 0;
+  bool        shot2Done  = false;
   int64_t     lineShownMs = 0;     // когда на экране появилась строка разговора
   // До какого момента клавиши наши. Нужен на промежуток между «NPC хочет
   // говорить» и появлением поля: человек в это время жмёт Esc/Enter от
@@ -1218,6 +1222,22 @@ void bridgeOnTick() {
   // `--shot` не висел вечно, если разговора так и не было.
   const bool shotByLine = s.lineShownMs > 0 && nowMs() - s.lineShownMs > 1200 &&
                           s.lineBoard.visible();
+  // Второй кадр, когда поле уже открыто: именно его смотрим глазами, когда
+  // правим вид поля (каретка, шрифт, подсказка).
+  if(s.playerInput.isOpen() && !s.shot2Done) {
+    if(s.shot2DueMs == 0)
+      s.shot2DueMs = nowMs() + 2500;
+    else if(nowMs() >= s.shot2DueMs && !s.shotPath.empty()) {
+      s.shot2Done = true;
+      std::string p2 = s.shotPath;
+      const auto dot = p2.rfind('.');
+      if(dot != std::string::npos)
+        p2.insert(dot, "-field");
+      Tempest::Log::i("[bridge] shot: снимаю поле ввода, ", p2);
+      grabWindowShot(p2);
+      }
+    }
+
   if(!s.shotPath.empty() && !s.shotDone && s.shotDueMs > 0 &&
      (shotByLine || nowMs() >= s.shotDueMs)) {
     s.shotDone = true;
