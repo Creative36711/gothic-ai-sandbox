@@ -27,7 +27,9 @@ param(
   [switch]$NoSmoke     # собрать без прогона игры (smoke — отдельной задачей)
 )
 
-$ErrorActionPreference = 'Stop'
+# Continue: stderr cmake/git (предупреждения) при Stop — исключение и обрыв
+# сборки. rc-проверки и Fail() в скрипте явные.
+$ErrorActionPreference = 'Continue'
 if(-not $Repo)     { $Repo     = Join-Path $Root 'gothic-ai-sandbox' }
 if(-not $Upstream) { $Upstream = Join-Path $Root 'OpenGothic-upstream' }
 if(-not $BuildDir) { $BuildDir = Join-Path $Root 'OpenGothic-build2' }
