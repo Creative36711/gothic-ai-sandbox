@@ -75,8 +75,7 @@ class InputLine : public Tempest::LineEdit {
       const int   x0 = m.left;
       const int   y0 = m.top;
 
-      p.setScissor(Rect(0,0,w(),h()));
-      text().paint(p, f, Tempest::Color(1.f, 0.97f, 0.88f, 1.f), x0, y0 + int(f.metrics().ascent));
+            text().paint(p, f, Tempest::Color(1.f, 0.97f, 0.88f, 1.f), x0, y0 + int(f.metrics().ascent));
 
       if(!hasFocus())
         return;
