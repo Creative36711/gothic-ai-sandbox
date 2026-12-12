@@ -33,7 +33,9 @@ param(
   [switch]$Window
 )
 
-$ErrorActionPreference = 'Stop'
+# Continue, а не Stop: stderr нативных команд (python, git) в PS 5.1 при
+# Stop становится исключением и роняет шаг — так уже было в relay-задачах.
+$ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 if (-not ('LiveWin' -as [type])) {

@@ -18,11 +18,13 @@ param(
   [string]$Upstream  = '',            # по умолчанию $Root\OpenGothic-upstream
   [string]$BuildDir  = '',            # по умолчанию $Root\OpenGothic-build2
   [string]$Branch    = 'gothic-ai-work',
+  [string]$Game      = '',            # папка ресурсов для smoke (иначе дефолт скрипта)
   [int]   $SmokeSec  = 60,
   [switch]$Check,
   [switch]$Apply,
   [switch]$Rollback,
-  [switch]$Force        # применять, даже если у upstream нет новых коммитов
+  [switch]$Force,       # применять, даже если у upstream нет новых коммитов
+  [switch]$NoSmoke     # собрать без прогона игры (smoke — отдельной задачей)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -122,8 +124,15 @@ if($Check) { Say ''; Say '-Check: больше ничего не делаю'; ex
 # --- 2. ветка и переклейка хуков --------------------------------------------
 if($Apply) {
   Say ''
-  Say "переключаюсь на ветку $Branch от origin/master" 'Cyan'
-  Invoke-Git @('checkout','-B',$Branch,'origin/master') $Upstream | Out-Null
+  if($Force) {
+    # -Force = «применить слой к текущему состоянию upstream»: на пине
+    # cold-start (новый клон) или когда пересборка нужна без апдейта.
+    # Checkout на origin/master здесь увёл бы с проверенного пина.
+    Say '-Force: upstream не переключаю, работаю с текущим состоянием' 'Yellow'
+  } else {
+    Say "переключаюсь на ветку $Branch от origin/master" 'Cyan'
+    Invoke-Git @('checkout','-B',$Branch,'origin/master') $Upstream | Out-Null
+  }
 
   foreach($h in $HOOKS) {
     $path = Join-Path $Upstream $h.File
@@ -204,9 +213,15 @@ if($Apply) {
 
   # --- 5. smoke ------------------------------------------------------------
   Say ''
-  Say 'smoke: игра + мост' 'Cyan'
-  & (Join-Path $Repo 'tools\dev\update-upstream-smoke.ps1') -Root $Root -BuildDir $BuildDir -Sec $SmokeSec
-  if($LASTEXITCODE -ne 0) { Fail 'smoke не прошёл — смотри вывод выше. Откат: -Rollback' }
+  if($NoSmoke) {
+    Say '-NoSmoke: прогон игры пропущен (запусти smoke отдельно)' 'Yellow'
+  } else {
+    Say 'smoke: игра + мост' 'Cyan'
+    $smokeArgs = @('-Root', $Root, '-BuildDir', $BuildDir, '-Sec', "$SmokeSec")
+    if($Game) { $smokeArgs += @('-Game', $Game) }
+    & (Join-Path $Repo 'tools\dev\update-upstream-smoke.ps1') @smokeArgs
+    if($LASTEXITCODE -ne 0) { Fail 'smoke не прошёл — смотри вывод выше. Откат: -Rollback' }
+  }
 
   Say ''
   Say 'ГОТОВО. Не забудь: обнови пин upstream в docs/ENVIRONMENT.md и строку в журнале docs/ENGINE_UPGRADE.md' 'Green'
