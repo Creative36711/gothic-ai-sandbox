@@ -1298,6 +1298,9 @@ void bridgeOnTick() {
         s.pendingAskNpc  = s.dialogNpc.empty() ? s.focusNpc : s.dialogNpc;
         if(!s.autoHold && !s.autoSay.empty())
           s.playerInput.setAutoSubmit(s.autoSay, 1200);
+        if(s.autoHold)
+          s.playerInput.setPrefill(s.autoSay.empty() ? "Так я и поверил. Говори толком."
+                                                     : s.autoSay);
         if(s.autoCancelMs > 0)
           s.playerInput.setAutoCancel(s.autoCancelMs);
         s.playerInput.open("Сказать:");

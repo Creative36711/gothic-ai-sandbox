@@ -295,10 +295,11 @@ bool PlayerInput::open(std::string_view prompt) {
   if(line!=nullptr) {
     // Авто-фраза сразу стоит в поле: так на кадре видно и текст, и каретку за
     // ним. Иначе автотест отправляет строку, которую никто не увидел.
-    line->setText(autoText.empty() ? std::string_view() : std::string_view(autoText));
+    const std::string& seed = prefill.empty() ? autoText : prefill;
+    line->setText(std::string_view(seed));
     // Каретка — в конец: после setText выбор остаётся в начале, и она стояла
     // бы перед текстом.
-    line->setSelection(autoText.size(), autoText.size());
+    line->setSelection(seed.size(), seed.size());
     line->setFocus(true);
     Tempest::Log::i("[bridge] open: text=\"", line->text().c_str() ? line->text().c_str() : std::string(),
                     "\" len=", line->text().size());
