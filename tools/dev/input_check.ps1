@@ -117,6 +117,15 @@ if (-not $gp) {
   $gp = Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
 }
 if (-not $gp) { throw 'игра не запустилась (нет Gothic2Notr)' }
+# Окно появляется ПОЗЖЕ процесса (сплэш → меню): ждём ненулевой handle,
+# иначе Assert-Window работает с hwnd=0 и никогда не активирует окно.
+$winDeadline = (Get-Date).AddSeconds(30)
+while ((Get-Date) -lt $winDeadline) {
+  $gp.Refresh()
+  if ($gp.MainWindowHandle -ne [IntPtr]::Zero) { break }
+  Start-Sleep -Milliseconds 300
+}
+if ($gp.MainWindowHandle -eq [IntPtr]::Zero) { throw 'окно игры не появилось за 30с' }
 $hwnd = [IntPtr]$gp.MainWindowHandle
 Write-Output ('hwnd=' + $hwnd)
 Assert-Window $hwnd 0
