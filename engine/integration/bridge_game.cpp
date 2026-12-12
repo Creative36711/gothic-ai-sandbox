@@ -1150,6 +1150,16 @@ void bridgeInitFromCommandLine() {
     s.autoHold = true;
     Tempest::Log::i("[bridge] holdinput: поле останется открытым");
     }
+  // Кадр «поле с репликой»: при `-bridge-holdinput` поле получает текст сразу
+  // на разборе аргументов. Позже ставить нельзя — поле открывает ещё и
+  // режиссёр (`ask_player`), и первый открывается пустым.
+  if(s.autoHold) {
+    s.playerInput.setPrefill(s.autoSay.empty() ? "Так я и поверил. Говори толком."
+                                               : s.autoSay);
+    Tempest::Log::i("[bridge] holdinput: предзаполнение поля\"",
+                    s.autoSay.c_str() ? s.autoSay : std::string(), "\"");
+    }
+
   // Автотест отказа: поле открывается и через N мс «само» жмёт Esc. Нужен
   // потому, что SendKeys до окна игры не доходит, пока у него нет фокуса, —
   // а ветку отказа надо проверять целиком, вместе с «поле не вернулось».
@@ -1298,9 +1308,7 @@ void bridgeOnTick() {
         s.pendingAskNpc  = s.dialogNpc.empty() ? s.focusNpc : s.dialogNpc;
         if(!s.autoHold && !s.autoSay.empty())
           s.playerInput.setAutoSubmit(s.autoSay, 1200);
-        if(s.autoHold)
-          s.playerInput.setPrefill(s.autoSay.empty() ? "Так я и поверил. Говори толком."
-                                                     : s.autoSay);
+
         if(s.autoCancelMs > 0)
           s.playerInput.setAutoCancel(s.autoCancelMs);
         s.playerInput.open("Сказать:");
