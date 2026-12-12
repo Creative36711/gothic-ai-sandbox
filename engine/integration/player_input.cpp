@@ -280,7 +280,9 @@ bool PlayerInput::open(std::string_view prompt) {
 
   // Шрифт считаем от высоты панели: у неё уже есть геометрия к этому моменту.
   if(line!=nullptr) {
-    line->setText(std::string_view());
+    // Авто-фраза сразу стоит в поле: так на кадре видно и текст, и каретку за
+    // ним. Иначе автотест отправляет строку, которую никто не увидел.
+    line->setText(autoText.empty() ? std::string_view() : std::string_view(autoText));
     line->setFocus(true);
     }
 
