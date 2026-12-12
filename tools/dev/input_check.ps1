@@ -124,7 +124,8 @@ function Dump-BridgeLog {
 Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 800
 
-$playArgs = @('launcher/launcher.py', 'play', '--detach', '--fresh', '--hold-input', '--fake')
+# Абсолютный путь: relay-шаг выполняется не из каталога репозитория.
+$playArgs = @((Join-Path $Repo 'launcher/launcher.py'), 'play', '--detach', '--fresh', '--hold-input', '--fake')
 if ($Window) { $playArgs += '--window' }
 $env:PYTHONUTF8 = '1'
 $out = & $Python @playArgs 2>&1
