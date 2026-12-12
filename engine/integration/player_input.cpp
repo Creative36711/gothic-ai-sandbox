@@ -283,6 +283,9 @@ bool PlayerInput::open(std::string_view prompt) {
     // Авто-фраза сразу стоит в поле: так на кадре видно и текст, и каретку за
     // ним. Иначе автотест отправляет строку, которую никто не увидел.
     line->setText(autoText.empty() ? std::string_view() : std::string_view(autoText));
+    // Каретка — в конец: после setText выбор остаётся в начале, и она стояла
+    // бы перед текстом.
+    line->setSelection(autoText.size(), autoText.size());
     line->setFocus(true);
     }
 
