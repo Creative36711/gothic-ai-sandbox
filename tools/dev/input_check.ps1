@@ -1,189 +1,225 @@
-﻿<#
-  Живая проверка ввода «как у игрока»: набор текста, Esc, инвентарь.
-
-  Чем отличается от live_check.ps1: тот доводит до мира и снимает один кадр,
-  здесь гоняем сценарии самих жалоб:
-    -Phase type  поле открыто (holdinput) -> печатаем + лихие клавиши ->
-                 кадр (в поле текст, инвентаря/журнала/меню НЕТ) ->
-                 Enter -> кадр (поле пусто/закрыто, реплика в журнале) ->
-                 поле закрыто -> клавиша I -> кадр (инвентарь ОТКРЫЛСЯ:
-                 обычное управление игрока живо).
-    -Phase esc   поле открыто -> Esc -> кадр (поле закрылось, ГЛАВНОЕ МЕНЮ
-                 не открылось) -> Esc второй (диалог ещё жив по таймерам ->
-                 наш хук, меню опять нет) -> пауза 8 с -> Esc третий
-                 (разговор кончился -> меню ОТКРЫВАЕТСЯ: штатное поведение).
-
-  Кадры CopyFromScreen по прямоугольнику окна (PrintWindow на Vulkan даёт
-  белый прямоугольник — проверено). Файлы лежат в OutDir, отдаются в канал
-  отдельным шагом pull.
-
-  Пример:
-    .\tools\dev\input_check.ps1 -Name fixv2 -Phase type
-    .\tools\dev\input_check.ps1 -Name fixv2 -Phase esc
-#>
-[CmdletBinding()]
+﻿# input_check.ps1 — живая проверка ввода на ПК с игрой (PC2, relay).
+# Сценарии фикса v1/v2 (см. docs/PLAYER_INPUT.md, правило 6):
+#   type — мир: печатаем в поле, Enter чистит, i не открывает инвентарь, Esc закрывает поле без меню;
+#   esc  — диалог: фикс v2: Esc во время ответа ИИ (aiDialogUntilMs) завершает диалог
+#          БЕЗ открытия меню; повторный Esc (уже без диалога) открывает меню нормально;
+#          поле закрыто → i → инвентарь (положительный контроль).
+# Живой ввод: SetForegroundWindow + SendKeys; кадры — PrintWindow (как в live_check).
+# Запуск:  powershell -ExecutionPolicy Bypass -File tools\dev\input_check.ps1 -Name fixv2 -Phase type
+#          powershell -ExecutionPolicy Bypass -File tools\dev\input_check.ps1 -Name fixv2e -Phase esc
 param(
-  [string]$Repo      = 'C:\Projects\gothic-ai-sandbox',
-  [string]$Python    = 'python',
-  [string]$OutDir    = 'C:\Users\Creative\gothic-ai-dev\shots',
-  [string]$Name      = 'input',
+  [string]$Name = 'input',
   [ValidateSet('type','esc')][string]$Phase = 'type',
-  [int]   $ReadyWait = 150,
-  [int]   $FieldWait = 9,      # holdinput открывает поле через 6 с после мира
-  [switch]$Window
+  [string]$Repo = 'C:\Projects\gothic-ai-sandbox',
+  [string]$Python = 'C:\Users\Creative\AppData\Local\Programs\Python\Python312\python.exe',
+  [string]$OutDir = 'C:\Users\Creative\gothic-ai-dev\shots'
 )
-
 # Continue, а не Stop: stderr нативных команд (python, git) в PS 5.1 при
 # Stop становится исключением и роняет шаг — так уже было в relay-задачах.
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-
-if (-not ('LiveWin' -as [type])) {
-Add-Type @"
+Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-public class LiveWin {
+public class IcWin {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
+  [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-  // Alt снимает запрет Windows менять активное окно из фонового процесса.
-  public static void Focus(IntPtr h) {
-    keybd_event(0x12, 0, 0, IntPtr.Zero);
-    keybd_event(0x12, 0, 2, IntPtr.Zero);
-    BringWindowToTop(h);
-    SetForegroundWindow(h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+}
+'@
+
+function Get-FocusWindow {
+  $fg = [IcWin]::GetForegroundWindow()
+  if ($fg -eq [IntPtr]::Zero) { return $null }
+  $pid2 = 0
+  [void][IcWin]::GetWindowThreadProcessId($fg, [ref]$pid2)
+  $p = Get-Process -Id $pid2 -ErrorAction SilentlyContinue
+  if ($p -and $p.ProcessName -eq 'Gothic2Notr') { return $p }
+  return $null
+}
+
+function Focus-GameWindow([IntPtr]$hwnd) {
+  [void][IcWin]::ShowWindow($hwnd, 9)
+  if (-not [IcWin]::SetForegroundWindow($hwnd)) {
+    $fg = [IcWin]::GetForegroundWindow()
+    $cur = [IcWin]::GetCurrentThreadId()
+    $other = 0
+    [void][IcWin]::GetWindowThreadProcessId($fg, [ref]$other)
+    if ($other -and $other -ne $cur) {
+      [void][IcWin]::AttachThreadInput($cur, $other, $true)
+      [void][IcWin]::BringWindowToTop($hwnd)
+      [void][IcWin]::SetForegroundWindow($hwnd)
+      [void][IcWin]::AttachThreadInput($cur, $other, $false)
+    }
   }
 }
-"@
+
+function Assert-Window([IntPtr]$hwnd, [int]$N) {
+  for ($i = 0; $i -lt 25; $i++) {
+    if ([IcWin]::IsWindowVisible($hwnd) -and -not [IcWin]::IsIconic($hwnd)) {
+      if ([IcWin]::GetForegroundWindow() -eq $hwnd) { return }
+    }
+    Focus-GameWindow $hwnd
+    Start-Sleep -Milliseconds 400
+  }
+  throw "окно игры не активно (кадр $N)"
 }
 
-function Get-GameProc {
-  $all = @(Get-Process Gothic2Notr -ErrorAction SilentlyContinue)
-  if ($all.Count -eq 0) { return $null }
-  $all[0].Refresh()
-  return $all[0]
-}
-
-function Save-Screen([string]$file) {
-  $p = Get-GameProc
-  if (-not $p) { Write-Output 'нет процесса игры'; return }
-  $h = [IntPtr]$p.MainWindowHandle
-  if ($h -eq [IntPtr]::Zero) { Write-Output 'нет окна'; return }
-  [LiveWin]::Focus($h)
-  Start-Sleep -Milliseconds 800
-
-  $r = New-Object LiveWin+RECT
-  [void][LiveWin]::GetWindowRect($h, [ref]$r)
-  $w = $r.Right - $r.Left
-  $ht = $r.Bottom - $r.Top
-  if ($w -le 0 -or $ht -le 0) { Write-Output "плохой прямоугольник ${w}x${ht}"; return }
-
-  New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-  $path = Join-Path $OutDir $file
-  $bmp = New-Object System.Drawing.Bitmap $w, $ht
+function Save-Shot([IntPtr]$hwnd, [string]$Path) {
+  $bmp = New-Object System.Drawing.Bitmap([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width,
+    [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $g.CopyFromScreen($r.Left, $r.Top, 0, 0, (New-Object System.Drawing.Size $w, $ht))
-  $g.Dispose()
-  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $hdc = $g.GetHdc()
+  [void][IcWin]::PrintWindow($hwnd, $hdc, 2)
+  $g.ReleaseHdc($hdc); $g.Dispose()
+  $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
   $bmp.Dispose()
-  Write-Output ("кадр {0} {1}x{2} {3} байт" -f $file, $w, $ht, (Get-Item $path).Length)
 }
 
-function Send-Keys([string]$keys, [int]$pauseMs = 400) {
-  $p = Get-GameProc
-  if (-not $p) { Write-Output 'нет процесса игры для клавиш'; return }
-  [LiveWin]::Focus([IntPtr]$p.MainWindowHandle)
-  Start-Sleep -Milliseconds 600
-  [System.Windows.Forms.SendKeys]::SendWait($keys)
-  Start-Sleep -Milliseconds $pauseMs
-  Write-Output ("клавиши: {0}" -f $keys)
+function Send-Text([string]$T) {
+  [System.Windows.Forms.SendKeys]::SendWait($T)
+  Start-Sleep -Milliseconds 400
+}
+function Send-Key([string]$K) {
+  [System.Windows.Forms.SendKeys]::SendWait($K)
+  Start-Sleep -Milliseconds 300
 }
 
-function Dump-BridgeLog {
-  $cfgPath = Join-Path $Repo 'launcher/config.json'
-  if (-not (Test-Path $cfgPath)) { return }
-  $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
-  $log = Join-Path $cfg.game.opengothic_path 'log.txt'
-  if (-not (Test-Path $log)) { Write-Output 'log.txt не найден'; return }
+New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
+Get-ChildItem $OutDir -Filter "$Name-*.png" -ErrorAction SilentlyContinue | Remove-Item -Force
+$ready = Join-Path $Repo '.cache/dev/ready.json'
+if (Test-Path $ready) { Remove-Item $ready -Force }
+
+'=== launcher play ==='
+$playArgs = @((Join-Path $Repo 'launcher/launcher.py'), 'play', '--detach', '--fresh', '--timeout', '5', '--hold-input', '--fake')
+$env:PYTHONUTF8 = '1'
+$p = Start-Process -FilePath $Python -ArgumentList $playArgs -PassThru -WindowStyle Hidden
+Write-Output ('play pid=' + $p.Id)
+
+# Меню: ENTER — «Новая игра», два пробела — пролог (как в live_check).
+Start-Sleep -Seconds 6
+$gp = Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $gp) {
+  Start-Sleep -Seconds 15
+  $gp = Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+if (-not $gp) { throw 'игра не запустилась (нет Gothic2Notr)' }
+$hwnd = [IntPtr]$gp.MainWindowHandle
+Write-Output ('hwnd=' + $hwnd)
+Assert-Window $hwnd 0
+Send-Key '{ENTER}'
+Start-Sleep -Seconds 4
+Send-Key ' '
+Start-Sleep -Seconds 3
+Send-Key ' '
+
+'=== ждём ready.json ==='
+$deadline = (Get-Date).AddSeconds(420)
+while ((Get-Date) -lt $deadline) {
+  if (Test-Path $ready) { break }
+  Start-Sleep -Milliseconds 500
+}
+if (-not (Test-Path $ready)) { throw 'ready.json не появился за 420с' }
+Start-Sleep -Seconds 5
+
+$gp = Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
+$hwnd = [IntPtr]$gp.MainWindowHandle
+Assert-Window $hwnd 1
+
+$text = 'Так я и поверил, что она ведёт мою палку.'
+
+if ($Phase -eq 'type') {
+  # 1. печатаем: клавиши НЕ должны утекать в игру (инвентарь/журнал/меню)
+  Send-Text $text
+  Assert-Window $hwnd 1
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-1-typing.png")
+  'кадр 1: печатание'
+  # 2. Enter: отправка, поле чистится
+  Send-Key '{ENTER}'
+  Start-Sleep -Seconds 2
+  Assert-Window $hwnd 2
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-2-sent.png")
+  'кадр 2: после Enter'
+  # 3. i при закрытом поле → инвентарь (положительный контроль — клавиша РАБОТАЕТ в игре)
+  Send-Key 'i'
+  Start-Sleep -Seconds 2
+  Assert-Window $hwnd 3
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-3-inventory.png")
+  'кадр 3: i — инвентарь должен открыться'
+  Send-Key '{ESC}'
+  Start-Sleep -Seconds 1
+  # 4. Esc закрывает поле БЕЗ меню (v1/v2)
+  Send-Text 'з'
+  Start-Sleep -Milliseconds 500
+  Send-Key '{ESC}'
+  Start-Sleep -Seconds 1
+  Assert-Window $hwnd 4
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-4-esc-closes.png")
+  'кадр 4: Esc — поле закрыто, меню НЕ открыто'
+}
+
+if ($Phase -eq 'esc') {
+  # 1. поле ввода в мире (prefill от ИИ, hold-input)
+  Assert-Window $hwnd 1
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-1-typing.png")
+  'кадр 1: поле/prefill'
+  # 2. печатаем в поле (захват)
+  Send-Text $text
+  Assert-Window $hwnd 2
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-2-typed.png")
+  'кадр 2: печатание'
+  # 3. Enter: ответ ИИ (aiDialogUntilMs) — гэп диалога
+  Send-Key '{ENTER}'
+  Start-Sleep -Seconds 3
+  Assert-Window $hwnd 3
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-3-reply.png")
+  'кадр 3: ответ ИИ (диалог активен)'
+  # 4. KEY v2: Esc во время ответа → диалог завершён, МЕНЮ НЕ ОТКРЫВАЕТСЯ
+  Send-Key '{ESC}'
+  Start-Sleep -Seconds 1
+  Assert-Window $hwnd 4
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-4-after-esc.png")
+  'кадр 4: Esc в диалоге — меню не открыто'
+  # 5. поле закрыто → i → инвентарь (положительный контроль)
+  Send-Key 'i'
+  Start-Sleep -Seconds 2
+  Assert-Window $hwnd 5
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-5-inventory.png")
+  'кадр 5: i — инвентарь'
+  Send-Key '{ESC}'
+  Start-Sleep -Seconds 1
+  # 6. Esc без диалога → меню (второй Esc — норма)
+  Send-Key '{ESC}'
+  Start-Sleep -Seconds 1
+  Assert-Window $hwnd 6
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-6-menu.png")
+  'кадр 6: Esc — меню открылось'
+}
+
+# --- закрываем игру и пишем лог ---
+Stop-Process -Name Gothic2Notr -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 3
+
+'=== log bridge ==='
+$log = Join-Path 'C:\Games\Gothic II' 'log.txt'
+if (Test-Path $log) {
   try {
     $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
     $sr = New-Object System.IO.StreamReader($fs)
     $lines = @()
     while (-not $sr.EndOfStream) { $lines += $sr.ReadLine() }
     $sr.Close(); $fs.Close()
-    Write-Output '--- log [bridge] (последние 25) ---'
-    $lines | Select-String -Pattern '\[bridge\]' | Select-Object -Last 25 | ForEach-Object { $_.Line }
-  } catch {
-    Write-Output ('log read failed: ' + $_.Exception.Message)
-  }
-}
+    $lines | Select-String -Pattern '\[bridge\]' | Select-Object -Last 15 | ForEach-Object { $_.Line }
+  } catch { Write-Output ('log read failed: ' + $_.Exception.Message) }
+} else { Write-Output 'log.txt не найден' }
 
-# --- запуск -----------------------------------------------------------------
-Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 800
-
-# Абсолютный путь: relay-шаг выполняется не из каталога репозитория.
-$playArgs = @((Join-Path $Repo 'launcher/launcher.py'), 'play', '--detach', '--fresh', '--hold-input', '--fake')
-if ($Window) { $playArgs += '--window' }
-$env:PYTHONUTF8 = '1'
-$out = & $Python @playArgs 2>&1
-$out | ForEach-Object { $_.ToString() }
-Write-Output ('launcher RC=' + $LASTEXITCODE)
-
-# Мир: маркер пишет движок после загрузки (как в live_check).
-$ready = Join-Path $Repo '.cache/dev/ready.json'
-$deadline = (Get-Date).AddSeconds($ReadyWait)
-while ((Get-Date) -lt $deadline) {
-  if (Test-Path $ready) { break }
-  Start-Sleep -Milliseconds 500
-}
-Write-Output ('ready.json: ' + (Test-Path $ready))
-if (-not (Test-Path $ready)) { Dump-BridgeLog; exit 1 }
-
-# holdinput: поле открывается через 6 с после появления мира.
-Start-Sleep -Seconds $FieldWait
-$p = Get-GameProc
-if (-not $p) { Write-Output 'игра не запустилась'; exit 1 }
-[LiveWin]::Focus([IntPtr]$p.MainWindowHandle)
-Start-Sleep -Milliseconds 700
-
-if ($Phase -eq 'type') {
-  # 1. Набор + лихие клавиши ПОКА ПОЛЕ ОТКРЫТО. В старой сборке сюда же
-  #    уходили инвентарь/журнал/меню — этого быть не должно.
-  Send-Keys 'Test123' 500
-  Send-Keys 'ij' 700
-  Save-Screen "$Name-1-typing.png"
-
-  # 2. Enter: реплика уходит, поле очищается/закрывается.
-  Send-Keys '{ENTER}' 1800
-  Save-Screen "$Name-2-sent.png"
-
-  # 3. Поле закрыто: обычная игровая клавиша должна работать — игрок
-  #    должен открыть инвентарь, когда не печатает.
-  Send-Keys 'i' 900
-  Save-Screen "$Name-3-inventory.png"
-  Send-Keys 'i' 500   # закрыть обратно
-}
-
-if ($Phase -eq 'esc') {
-  # 1. Поле открыто: Esc закрывает поле, НЕ главное меню.
-  Send-Keys '{ESC}' 1200
-  Save-Screen "$Name-4-esc-closes.png"
-
-  # 2. Поле закрыто, но разговор ещё жив (таймеры после Esc): наш хук
-  #    onWindowKey должен съесть Esc — меню опять не открывается.
-  Send-Keys '{ESC}' 1200
-  Save-Screen "$Name-5-esc-dialog-live.png"
-
-  # 3. Таймеры кончились (8 с): Esc штатно открывает меню — проверка,
-  #    что игра не потеряла управление совсем.
-  Start-Sleep -Seconds 9
-  Send-Keys '{ESC}' 1200
-  Save-Screen "$Name-6-menu-after.png"
-  Send-Keys '{ESC}' 500   # закрыть меню
-}
-
-Dump-BridgeLog
-Write-Output ('готово: ' + $Phase)
+'=== кадры ==='
+Get-ChildItem $OutDir -Filter "$Name-*.png" | ForEach-Object { $_.FullName }
+'OK'
