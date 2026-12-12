@@ -1,0 +1,12 @@
+{
+  "supabase_url": "",
+  "supabase_key": "",
+  "channel_config": "C:/Projects/supabase-local-bridge/config/channel.json",
+  "project_ref": "exkecvzxmlqkerrgngfp",
+  "repo_url": "https://github.com/Creative36711/gothic-ai",
+  "branch": "main",
+  "project_name": "Gothic AI",
+  "mission_goal": "",
+  "author": "agent",
+  "storage": "supabase"
+}
