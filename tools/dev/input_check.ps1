@@ -18,10 +18,11 @@ param(
 # Stop становится исключением и роняет шаг — так уже было в relay-задачах.
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+if (-not ('IcWinX' -as [type])) {
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-public class IcWin {
+public class IcWinX {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
@@ -34,37 +35,38 @@ public class IcWin {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 }
 '@
+}
 
 function Get-FocusWindow {
-  $fg = [IcWin]::GetForegroundWindow()
+  $fg = [IcWinX]::GetForegroundWindow()
   if ($fg -eq [IntPtr]::Zero) { return $null }
   $pid2 = [uint32]0
-  [void][IcWin]::GetWindowThreadProcessId($fg, [ref]$pid2)
+  [void][IcWinX]::GetWindowThreadProcessId($fg, [ref]$pid2)
   $p = Get-Process -Id $pid2 -ErrorAction SilentlyContinue
   if ($p -and $p.ProcessName -eq 'Gothic2Notr') { return $p }
   return $null
 }
 
 function Focus-GameWindow([IntPtr]$hwnd) {
-  [void][IcWin]::ShowWindow($hwnd, 9)
-  if (-not [IcWin]::SetForegroundWindow($hwnd)) {
-    $fg = [IcWin]::GetForegroundWindow()
-    $cur = [IcWin]::GetCurrentThreadId()
+  [void][IcWinX]::ShowWindow($hwnd, 9)
+  if (-not [IcWinX]::SetForegroundWindow($hwnd)) {
+    $fg = [IcWinX]::GetForegroundWindow()
+    $cur = [IcWinX]::GetCurrentThreadId()
     $other = [uint32]0
-    [void][IcWin]::GetWindowThreadProcessId($fg, [ref]$other)
+    [void][IcWinX]::GetWindowThreadProcessId($fg, [ref]$other)
     if ($other -and $other -ne $cur) {
-      [void][IcWin]::AttachThreadInput($cur, $other, $true)
-      [void][IcWin]::BringWindowToTop($hwnd)
-      [void][IcWin]::SetForegroundWindow($hwnd)
-      [void][IcWin]::AttachThreadInput($cur, $other, $false)
+      [void][IcWinX]::AttachThreadInput($cur, $other, $true)
+      [void][IcWinX]::BringWindowToTop($hwnd)
+      [void][IcWinX]::SetForegroundWindow($hwnd)
+      [void][IcWinX]::AttachThreadInput($cur, $other, $false)
     }
   }
 }
 
 function Assert-Window([IntPtr]$hwnd, [int]$N) {
   for ($i = 0; $i -lt 25; $i++) {
-    if ([IcWin]::IsWindowVisible($hwnd) -and -not [IcWin]::IsIconic($hwnd)) {
-      if ([IcWin]::GetForegroundWindow() -eq $hwnd) { return }
+    if ([IcWinX]::IsWindowVisible($hwnd) -and -not [IcWinX]::IsIconic($hwnd)) {
+      if ([IcWinX]::GetForegroundWindow() -eq $hwnd) { return }
     }
     Focus-GameWindow $hwnd
     Start-Sleep -Milliseconds 400
@@ -77,7 +79,7 @@ function Save-Shot([IntPtr]$hwnd, [string]$Path) {
     [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $hdc = $g.GetHdc()
-  [void][IcWin]::PrintWindow($hwnd, $hdc, 2)
+  [void][IcWinX]::PrintWindow($hwnd, $hdc, 2)
   $g.ReleaseHdc($hdc); $g.Dispose()
   $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
   $bmp.Dispose()
