@@ -136,6 +136,11 @@ if($Apply) {
     Invoke-Git @('checkout','-B',$Branch,'origin/master') $Upstream | Out-Null
   }
 
+  # Сброс к пину: хуки и копирование применяются СВЕЖО каждый прогон.
+  # Без этого повторный -Apply (или retry после сбоя сборки) вставляет вызовы
+  # повторно: строки хуков удваивались, include склеивался с соседним.
+  Invoke-Git @('checkout','--','.') $Upstream | Out-Null
+
   foreach($h in $HOOKS) {
     $path = Join-Path $Upstream $h.File
     if(-not (Test-Path $path)) { Fail "нет файла $($h.File) — upstream переставил файлы, правь скрипт" }
@@ -147,13 +152,17 @@ if($Apply) {
       # ожидаемым кодом и переписываем её, если различается.
       $mi     = $text.IndexOf($h.Marker)
       $after  = $text.Substring($mi + $h.Marker.Length)
+      # Маркер кончается строкой: without этого $cur="\r" (CRLF) и путь
+      # «переписываю» срабатывал каждый прогон, вставляя код хука снова.
+      $after  = $after -replace '^\r?\n',''
       $nl     = $after.IndexOf("`n")
       $cur    = if($nl -ge 0) { $after.Substring(0, $nl) } else { $after }
+      $cur    = $cur.TrimEnd("`r")
       if($cur.Contains($h.Code.Trim())) { Say "  $($h.Id): уже на месте"; continue }
       Say "  $($h.Id): код хука устарел — переписываю" 'Yellow'
       $head   = $text.Substring(0, $mi + $h.Marker.Length)
-      $tail   = if($nl -ge 0) { $text.Substring($mi + $h.Marker.Length + $nl + 1) } else { '' }
-      $text   = $head + "`r`n  " + $h.Code + $tail
+      $tail   = if($nl -ge 0) { $after.Substring($nl + 1) } else { '' }
+      $text   = $head + "`r`n  " + $h.Code + "`r`n" + $tail
       [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
       continue
       }
@@ -182,10 +191,11 @@ if($Apply) {
     $text = $text.Insert($insertAt, $patch)
     # include — один раз на файл
     if($text -notmatch [regex]::Escape('ai/gothic_ai_dev.h')) {
-      $inc = "`r`n#include `"ai/gothic_ai_dev.h`""
       $firstInc = $text.IndexOf('#include')
       if($firstInc -lt 0) { Fail "нет ни одного #include в $($h.File)" }
-      $text = $text.Insert($firstInc, $inc.TrimStart("`r","`n"))
+      # Свой перевод строки ПОСЛЕ вставки: старый include должен начать новую
+      # строку. Склейка "#include "a.h"#include "b.h"" — лишние токены при -Werror.
+      $text = $text.Insert($firstInc, ('#include "ai/gothic_ai_dev.h"' + "`r`n"))
     }
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
     Say "  $($h.Id): вставлен" 'Green'
