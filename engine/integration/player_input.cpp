@@ -11,6 +11,7 @@
 #include <Tempest/LineEdit>
 #include <Tempest/Log>
 #include <Tempest/Painter>
+#include <Tempest/Style>
 #include <Tempest/Pen>
 #include <Tempest/SystemApi>
 #include <Tempest/TextModel>
@@ -59,24 +60,31 @@ class InputLine : public Tempest::LineEdit {
       }
 
   protected:
-    // Рисуем текст базой (прокрутка, выделение — её работа), а каретку —
-    // своей: у Tempest она жёстко синяя и 3 px (`TextModel::drawCursor`), на
-    // кадре читалась как толстая палка.
+    // Текст рисуем сами, без `Style::draw`: именно он рисует каретку — жёстко
+    // `Color(0,0,1,1)` и 3 px (ui/style.cpp -> TextModel::drawCursor), без
+    // настройки стилем. На живом кадре это читалось как толстая синяя палка в
+    // пустом поле. Своя каретка — в охру панели, 2 px, мигает тем же тиком,
+    // что и у Tempest (`cursorFlashTime`), чтобы не заводить свой таймер.
     void paintEvent(Tempest::PaintEvent& e) override {
       Tempest::Painter p(e);
-      style().draw(p, this, Style::E_Background, state(), Rect(0,0,w(),h()),
-                   Style::Extra(*this));
-      style().draw(p, textM, Style::TE_TextEditContent, state(), Rect(0,0,w(),h()),
-                   Style::Extra(*this));
+      const Tempest::Font& f = font();
+      const int fh   = int(f.pixelSize());
+      if(fh<=0)
+        return;
+      const auto& m  = margins();
+      const int   x0 = m.left;
+      const int   y0 = m.top;
+
+      p.setScissor(Rect(0,0,w(),h()));
+      text().paint(p, f, Tempest::Color(1.f, 0.97f, 0.88f, 1.f), x0, y0 + int(f.metrics().ascent));
+
       if(!hasFocus())
         return;
-      // Мигание по общему тику — свой таймер тут не нужен.
-      if((Tempest::Application::tickCount()/16) % 2)
+      if((Tempest::Application::tickCount()/Tempest::Style::cursorFlashTime)%2)
         return;
-      const auto pos = textM.mapToCoords(selS);
-      const int  fh  = int(fnt.pixelSize());
+      const auto pos = text().mapToCoords(selectionStart());
       p.setBrush(Tempest::Brush(Tempest::Color(0.95f, 0.80f, 0.45f, 0.95f)));
-      p.drawRect(pos.x, pos.y, 2, fh);
+      p.drawRect(x0 + pos.x, y0 + pos.y, 2, fh);
       }
 
   private:
