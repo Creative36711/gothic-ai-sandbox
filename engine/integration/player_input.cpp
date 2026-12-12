@@ -272,7 +272,7 @@ void PlayerInput::layoutPanel() {
   // Шрифт считаем здесь, а не в `open`: до первого кадра у панели нет высоты,
   // и размер получился бы минимальным.
   if(line!=nullptr && panel->h()>0) {
-    line->setFont(makeFont(float(panel->h())/2.6f));
+    line->setFont(makeFont(float(panel->h())/6.0f));
     line->setTextColor(Tempest::Color(1.f, 0.97f, 0.88f, 1.f));
     }
   }
