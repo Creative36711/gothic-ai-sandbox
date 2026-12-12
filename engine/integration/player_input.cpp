@@ -10,6 +10,7 @@
 #include <Tempest/Font>
 #include <Tempest/LineEdit>
 #include <Tempest/Log>
+#include <Tempest/Log>
 #include <Tempest/Painter>
 #include <Tempest/Style>
 #include <Tempest/Pen>
@@ -69,6 +70,17 @@ class InputLine : public Tempest::LineEdit {
       Tempest::Painter p(e);
       Tempest::WidgetState st = state();
       st.focus = false;
+      // Диагностика вида поля: на кадре видно только каретку, и по логу сразу
+      // ясно, пуст ли текст, какой шрифт и какого размера поле.
+      {
+      static bool logged = false;
+      if(!logged) {
+        logged = true;
+        Tempest::Log::i("[bridge] linePaint: w=", w(), " h=", h(),
+                        " fnt=", font().pixelSize(), " x=", x(), " y=", y(),
+                        " text=\"", text().c_str() ? text().c_str() : std::string(), "\"");
+        }
+      }
       // Без scissor: у поля может быть нулевая ширина (его ведёт панель), и
       // отсечение по `w()` съедало текст целиком — на кадре поле было пустым.
       style().draw(p, text(), Tempest::Style::TE_TextEditContent, st,
