@@ -39,8 +39,11 @@ class DialogCancelTest(unittest.TestCase):
     def test_esc_branch_does_not_reopen_input(self):
         src = read("bridge_game.cpp")
         self.assertIn("if(cancelled) {", src)
-        branch = src.split("if(cancelled) {", 1)[1].split("Tempest::Log::i(\"[bridge] разговор закрыт по Esc\")", 1)[0]
-        # В ветке отказа не должно быть взвода очереди на поле.
+        # Ветка теперь одна строка: общий шаг закрытия + return. Тело
+        # (в том числе обнуление talkDueMs) живёт в endDialogueByPlayer.
+        branch = src.split("if(cancelled) {", 1)[1].split("return;", 1)[0]
+        self.assertIn("endDialogueByPlayer(", branch)
+        # В самой ветке отказа не должно быть взвода очереди на поле.
         self.assertNotIn("s.talkDueMs =", branch)
 
     def test_ask_player_refused_after_esc(self):
