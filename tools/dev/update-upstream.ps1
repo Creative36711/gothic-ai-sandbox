@@ -175,7 +175,14 @@ if($Apply) {
     }
   }
   Say "переключаюсь на ветку $Branch от $base" 'Cyan'
-  Invoke-Git @('checkout','-B',$Branch,$base) $Upstream | Out-Null
+  # `-f` обязателен. Без него `checkout -B` только переставляет указатель
+  # ветки, а правки в рабочей копии оставляет: если ветка уже стоит на пине,
+  # git нечего обновлять и он молча сохраняет испорченные файлы от прошлого
+  # прогона. Проверено на ПК 2026-12-13: правильный include вставлялся в уже
+  # сломанную строку `#include "ai/gothic_ai_dev.h"#include "gamescript.h"`,
+  # и сборка падала на той же ошибке, что и до правки.
+  Invoke-Git @('checkout','-f','-B',$Branch,$base) $Upstream | Out-Null
+  Invoke-Git @('reset','--hard',$base) $Upstream | Out-Null
 
   foreach($h in $HOOKS) {
     $path = Join-Path $Upstream $h.File
@@ -247,6 +254,19 @@ if($Apply) {
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
     Say "  $($h.Id): вставлен" 'Green'
   }
+
+  # Проверка после переклейки: битая директива не должна дойти до компилятора.
+  # Ошибка «extra tokens at end of '#include' directive» стоит минуты сборки,
+  # а ловится одной строкой здесь.
+  foreach($h in $HOOKS) {
+    $path = Join-Path $Upstream $h.File
+    $line = (Get-Content $path -Encoding UTF8 | Where-Object { $_ -match 'gothic_ai_dev\.h.*#include' })
+    if($line) { Fail "после переклейки в $($h.File) склеенная директива: $line" }
+    if(-not ((Get-Content $path -Encoding UTF8) -match [regex]::Escape('#include "ai/gothic_ai_dev.h"'))) {
+      Fail "в $($h.File) нет include нашего заголовка — переклейка не сработала"
+    }
+  }
+  Say '  проверка вставок: директива include отдельной строкой' 'Green'
 
   # --- 3. наш слой в common/ai ---------------------------------------------
   $dst = Join-Path $Upstream 'common\ai'

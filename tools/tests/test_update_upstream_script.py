@@ -65,6 +65,16 @@ class ScriptShape(unittest.TestCase):
         self.assertIn("$lineStartInc", self.src)
         self.assertNotIn('$text.Insert($firstInc, $inc.TrimStart', self.src)
 
+    def test_clone_is_reset_before_patching(self) -> None:
+        """`checkout -B` без `-f` оставляет испорченные файлы прошлого прогона."""
+        self.assertIn("'checkout','-f','-B'", self.src)
+        self.assertIn("'reset','--hard'", self.src)
+
+    def test_patched_files_are_checked(self) -> None:
+        """Склеенная директива ловится до компилятора, а не на 60-й секунде сборки."""
+        self.assertIn("gothic_ai_dev\\.h.*#include", self.src)
+        self.assertIn("переклейка не сработала", self.src)
+
     def test_key_up_hook_present(self) -> None:
         self.assertIn("hook keys_up", self.src)
         self.assertIn("MainWindow::keyUpEvent", self.src)
