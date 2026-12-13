@@ -90,12 +90,22 @@ function Invoke-Git([string[]]$argv, [string]$Where) {
   # виде роняет скрипт на успешном checkout, а фильтр по типу записи не успевает
   # сработать. Поэтому stderr отбрасывается, а при реальном коде возврата
   # текст ошибки берётся отдельным вызовом.
-  $out = & git -C $Where @argv
-  $code = $LASTEXITCODE
-  if($code -ne 0) {
-    $err = (& git -C $Where @argv 2>&1 | Out-String)
-    Fail ("git " + ($argv -join ' ') + "`n" + $err)
+  # $ErrorActionPreference='Stop' (стоит в начале скрипта ради падений на
+  # файлах) делает исключение из ЛЮБОЙ строки stderr — в том числе когда git
+  # пишет туда «Reset branch 'gothic-ai-work'» при успешном checkout и код
+  # возврата 0. Из-за этого переклейка хуков не работала вообще: скрипт
+  # умирал на переключении ветки. Здесь ожидаемо «шумный» git, поэтому
+  # строгий режим снимается только на время вызова, а ошибка определяется по
+  # коду возврата, как и положено.
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $out  = & git -C $Where @argv 2>&1
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prevEap
   }
+  if($code -ne 0) { Fail ("git " + ($argv -join ' ') + "`n" + ($out -join "`n")) }
   return $out
 }
 
