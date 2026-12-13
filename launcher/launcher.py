@@ -1016,7 +1016,7 @@ def cmd_lang(args: argparse.Namespace) -> int:
     if args.ru is None:
         print_lang_report(game_dir)
         for src in before.get("sources", []):
-            if src.get("lang") == "?":
+            if src.get("lang") == "?" and "modvdf" not in src.get("where", ""):
                 print(f"  {src['where']}: язык не определён")
         if before.get("lang") != "ru":
             found = port_lang.ru_archives()

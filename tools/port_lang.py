@@ -77,8 +77,10 @@ def mod_dat_langs(path: pathlib.Path) -> list[tuple[str, str]]:
     """
     out: list[tuple[str, str]] = []
     try:
+        # Большие моды (G1_Sounds — 700 МБ) не читаем: в них нет GOTHIC.DAT,
+        # а цена ошибки — секунды ожидания при каждом `play`.
         if path.stat().st_size > MAX_MOD_BYTES:
-            return [("*", "?")]
+            return out
         from tools.vdf import Vdf, VdfError
     except Exception:                                   # pragma: no cover
         return out
