@@ -115,6 +115,21 @@ def grab_shot(path: str, pid: int | None = None) -> str:
     return out
 
 
+def engine_log_candidates(path: str = "") -> list[str]:
+    """Какие файлы лога пробник считает «логом движка» и есть ли они."""
+    out: list[str] = []
+    if path:
+        out.append(f"{path} exists={Path(path).exists()}")
+    try:
+        cfg = json.loads(config_path().read_text(encoding="utf-8"))
+        exe = Path(cfg.get("game", {}).get("opengothic_exe", ""))
+        cand = exe.parent / "log.txt"
+        out.append(f"{cand} exists={cand.exists()} size={cand.stat().st_size if cand.exists() else 0}")
+    except (OSError, ValueError, KeyError) as exc:
+        out.append(f"конфиг: {exc}")
+    return out
+
+
 def engine_log_evidence(path: str, npc_id: str, value: str) -> str:
     """Строка лога движка о переходе отношения; empty — не нашли.
 
@@ -359,6 +374,9 @@ def main(argv: list[str] | None = None) -> int:
     if game is not None or args.log:
         log_line = engine_log_evidence(args.log, npc_id, "HOSTILE")
         report["engine_log"] = log_line
+        # Если строки нет — в отчёт путь и размер: иначе не отличить «движок не
+        # писал» от «искали не в том файле».
+        report["engine_log_look"] = engine_log_candidates(args.log)
         step("лог движка подтверждает переход в HOSTILE", bool(log_line), line=log_line)
 
     ok = all(s["ok"] for s in report["steps"])
