@@ -38,13 +38,41 @@ class EscClosesDialogueTest(unittest.TestCase):
         self.assertIn("lineBoard.hide()", hook)
 
     def test_second_esc_soon_after_exit_does_not_open_menu(self):
-        # Живой прогон: первый Esc закрыл разговор, второй через 2 с открыл
-        # меню, потому что окно «в диалоге» уже истекло.
+        """Esc ставит паузу В ОБОИХ случаях, а не только при живом разговоре.
+
+        Живой прогон 2026-12-13: игрок ответил, реплики остались на экране,
+        первый Esc погасил журнал — и паузу не поставил, потому что она
+        ставилась лишь в `endDialogueByPlayer`. Второй Esc через полсекунды
+        открывал главное меню. Со стороны это «нет выхода из диалога».
+        """
         self.assertIn("quietAfterEscMs", self.src)
-        hook = self.src.split("bool onWindowKey", 1)[1]
-        self.assertIn("nowMs() < st0.quietAfterEscMs", hook)
+        hook = self.src.split("bool onWindowKey", 1)[1].split("bool onWindowKeyUp", 1)[0]
+        self.assertIn("nowMs() < s.quietAfterEscMs", hook)
+        # Ветка «журнал виден» обязана ставить окно сама.
+        hide_branch = hook.split("st().lineBoard.visible()", 1)[1].split("e.accept()", 1)[0]
+        self.assertIn("quietAfterEscMs = nowMs() + 8000", hide_branch)
         end = self.src.split("static void endDialogueByPlayer", 1)[1].split("\n  }", 1)[0]
         self.assertIn("quietAfterEscMs = nowMs() + 8000", end)
+
+    def test_key_up_is_hooked_too(self):
+        """Меню и инвентарь открываются при ОТПУСКАНИИ клавиши.
+
+        В upstream `MainWindow::keyUpEvent` есть `rootMenu.setMenu(...)` и
+        `inventory.open(...)`, а в `keyDownEvent` — только `onKeyPressed`.
+        Пока хук стоял лишь на нажатии, отпускание Esc открывало меню (отсюда
+        «Esc не закрывает диалог»), а отпускание `i`/`j` — инвентарь и журнал
+        во время набора реплики.
+        """
+        self.assertIn("bool onWindowKeyUp", self.src)
+        up = self.src.split("bool onWindowKeyUp", 1)[1].split("bool railsOff", 1)[0]
+        self.assertIn("inputCaptured()", up, "отпускание должно отсекаться тем же условием")
+        self.assertIn("e.accept()", up)
+
+    def test_key_up_hook_is_installed_in_upstream_script(self):
+        script = (ROOT / "tools" / "dev" / "update-upstream.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("hook keys_up", script)
+        self.assertIn("MainWindow::keyUpEvent", script)
+        self.assertIn("GothicAi::onWindowKeyUp(event)", script)
 
     def test_esc_paths_are_logged(self):
         hook = self.src.split("bool onWindowKey", 1)[1]
