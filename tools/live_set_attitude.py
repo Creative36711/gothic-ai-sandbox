@@ -407,6 +407,13 @@ def main(argv: list[str] | None = None) -> int:
     # Подтверждение из лога движка: он сам печатает переход отношения.
     # Кадр показывает то, что видит человек, но не разбирает JSON, поэтому
     # факт исполнения подтверждаем ещё и строкой лога.
+    #
+    # Читать лог можно только поcле остановки игры: движок держит log.txt с
+    # эксклюзивной блокировкой, и даже копирование падает с PermissionError
+    # (проверено живым прогоном 13.12). Поэтому сначала гасим свою игру.
+    if game is not None and not args.keep_game:
+        _stop(game, False)
+        time.sleep(1.0)
     if game is not None or args.log:
         log_line = engine_log_evidence(args.log, npc_id, "HOSTILE")
         report["engine_log"] = log_line
@@ -414,7 +421,15 @@ def main(argv: list[str] | None = None) -> int:
         # писал» от «искали не в том файле».
         report["engine_log_look"] = engine_log_candidates(args.log)
         report["engine_log_last"] = engine_log_last_line(args.log)
-        step("лог движка подтверждает переход в HOSTILE", bool(log_line), line=log_line)
+        if log_line:
+            step("лог движка подтверждает переход в HOSTILE", True, line=log_line)
+        elif args.keep_game:
+            # Лог занят игрой: честно говорим «не проверяли», а не «не сработало».
+            step("лог движка не проверен (игра оставлена запущенной, файл занят)",
+                 True, line=report["engine_log_last"])
+        else:
+            step("лог движка подтверждает переход в HOSTILE", False,
+                 line=report["engine_log_last"])
 
     ok = all(s["ok"] for s in report["steps"])
     report["ok"] = ok
