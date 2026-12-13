@@ -42,6 +42,7 @@ VK_MENU = 0x12                 # Alt
 VK_F4 = 0x73
 SW_RESTORE = 9
 SW_SHOW = 5
+SW_MINIMIZE = 6                # свернуть, не трогая фокус
 KEYEVENTF_KEYUP = 0x0002
 
 # Значения «одной музыки»: провайдер GothicKit (индекс 1 — так ставит сам
@@ -277,6 +278,35 @@ def set_ini_values(path: pathlib.Path, values: dict[str, dict[str, str]],
     if changed and not dry_run:
         path.write_bytes(("\n".join(out)).encode(enc))
     return changed
+
+
+def hide_own_console(*, user32=None) -> bool:
+    """Свернуть консоль этого процесса. True — свернулось.
+
+    Зачем в лаунчере, если `play.bat` уже сворачивает своё окно: `play.bat`
+    делает это перед стартом, но `python launcher.py play` запускают и руками,
+    и тогда окно остаётся перед игрой. Сворачивание до старта игры — не
+    косметика: окно OpenGothic появляется через несколько секунд, и всё это
+    время человек смотрит на чёрный `cmd`.
+
+    `user32` подменяется в тестах; на не-Windows возвращает False, не падая.
+    """
+    u = user32
+    if u is None:
+        if sys.platform != "win32":                # pragma: no cover
+            return False
+        try:
+            u = ctypes.windll.user32
+        except Exception:                          # pragma: no cover
+            return False
+    try:
+        hwnd = u.GetConsoleWindow()
+        if not hwnd:
+            return False
+        u.ShowWindow(hwnd, SW_MINIMIZE)
+        return True
+    except Exception:
+        return False
 
 
 def read_ini_value(path: str | pathlib.Path, section: str, key: str) -> str | None:

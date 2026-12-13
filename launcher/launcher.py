@@ -1370,6 +1370,18 @@ def cmd_play(args: argparse.Namespace) -> int:
         stop_bridge()
         return 0
     print("запускаю игру:", " ".join(argv))
+    # Консоль уходит с дороги до старта игры, а не после: окно OpenGothic
+    # появляется через несколько секунд, и если ждать его, перед глазами
+    # человека остаётся чёрное окно `cmd`. `play.bat` сворачивает своё окно
+    # сам, но лаунчер запускают и прямо (`python launcher/launcher.py play`).
+    if not getattr(args, "no_focus", False) and not args.window:
+        sys.path.insert(0, str(ROOT))
+        try:
+            from tools.game_window import hide_own_console
+            if hide_own_console():
+                print("консоль свёрнута — развернуть: кнопка на панели задач")
+        except Exception:                          # ok: это удобство, не логика
+            pass
     # Вывод игры не наследуем. Живой случай 2026-12-10: `play` был запущен
     # через relay, и мост ждал закрытия pipe — а pipe держала живая игра.
     # Задача висела в `claimed` два шага подряд, хотя игра работала.

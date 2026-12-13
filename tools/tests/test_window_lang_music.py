@@ -502,3 +502,49 @@ class SyncCommand(unittest.TestCase):
         if parser is not None:
             acts = {a.dest for a in parser._actions}
             self.assertIn("func", acts)
+
+
+class HideOwnConsole(unittest.TestCase):
+    """Консоль сворачивается до старта игры и не падает без Windows."""
+
+    def test_calls_show_window_on_console_handle(self):
+        from tools.game_window import hide_own_console, SW_MINIMIZE
+        calls = []
+
+        class FakeUser32:
+            def GetConsoleWindow(self):
+                return 4242
+
+            def ShowWindow(self, hwnd, cmd):
+                calls.append((hwnd, cmd))
+                return True
+
+        self.assertTrue(hide_own_console(user32=FakeUser32()))
+        self.assertEqual(calls, [(4242, SW_MINIMIZE)])
+
+    def test_no_console_window_is_false(self):
+        from tools.game_window import hide_own_console
+
+        class NoConsole:
+            def GetConsoleWindow(self):
+                return 0
+
+            def ShowWindow(self, *a):        # pragma: no cover
+                raise AssertionError("не должно вызываться")
+
+        self.assertFalse(hide_own_console(user32=NoConsole()))
+
+    def test_broken_user32_does_not_raise(self):
+        from tools.game_window import hide_own_console
+
+        class Broken:
+            def GetConsoleWindow(self):
+                raise OSError("нет доступа")
+
+        self.assertFalse(hide_own_console(user32=Broken()))
+
+    def test_play_bat_restores_console_on_error(self):
+        """При ошибке консоль разворачивается — иначе `pause` ждёт невидимо."""
+        text = (pathlib.Path(__file__).resolve().parents[2] / "play.bat").read_text(encoding="utf-8")
+        self.assertIn("ShowWindow", text)
+        self.assertIn(", 9)", text)

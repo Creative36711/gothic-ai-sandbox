@@ -61,6 +61,11 @@ if /i not "%~1"=="--window" (
 set RC=%errorlevel%
 
 if not %RC%==0 (
+    rem Ошибку надо показать: свёрнутую консоль разворачиваем обратно (9 =
+    rem SW_RESTORE), иначе человек увидит только «мигнуло» и `pause` будет
+    rem ждать в невидимом окне.
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "try { Add-Type -Namespace W -Name R -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int c);'; [void][W.R]::ShowWindow((Get-Process -Id $PID).MainWindowHandle, 9) } catch { }" >nul 2>nul
     echo.
     echo   Запуск завершился с кодом %RC%.
     echo   Что делать — docs\PLAY.md, раздел "Если что-то не так".
