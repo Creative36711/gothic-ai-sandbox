@@ -130,19 +130,35 @@ def engine_log_candidates(path: str = "") -> list[str]:
     return out
 
 
+def engine_log_last_line(path: str = "") -> str:
+    """Последняя строка лога про set_attitude — для отчёта, без разбора."""
+    for cand in engine_log_files(path):
+        try:
+            text = cand.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in reversed(text.splitlines()):
+            if "set_attitude" in line:
+                return f"{cand.name}: {line.strip()[:200]}"
+    return ""
+
+
+def engine_log_files(path: str = "") -> list[Path]:
+    out: list[Path] = [Path(path)] if path else []
+    try:
+        cfg = json.loads(config_path().read_text(encoding="utf-8"))
+        out.append(Path(cfg.get("game", {}).get("opengothic_exe", "")).parent / "log.txt")
+    except (OSError, ValueError, KeyError):
+        pass
+    return out
+
+
 def engine_log_evidence(path: str, npc_id: str, value: str) -> str:
     """Строка лога движка о переходе отношения; empty — не нашли.
 
     Путь по умолчанию — `log.txt` рядом с exe из конфига лаунчера.
     """
-    candidates = [Path(path)] if path else []
-    try:
-        cfg = json.loads(config_path().read_text(encoding="utf-8"))
-        exe = Path(cfg.get("game", {}).get("opengothic_exe", ""))
-        candidates.append(exe.parent / "log.txt")
-    except (OSError, ValueError, KeyError):
-        pass
-    for cand in candidates:
+    for cand in engine_log_files(path):
         try:
             text = cand.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -377,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
         # Если строки нет — в отчёт путь и размер: иначе не отличить «движок не
         # писал» от «искали не в том файле».
         report["engine_log_look"] = engine_log_candidates(args.log)
+        report["engine_log_last"] = engine_log_last_line(args.log)
         step("лог движка подтверждает переход в HOSTILE", bool(log_line), line=log_line)
 
     ok = all(s["ok"] for s in report["steps"])
