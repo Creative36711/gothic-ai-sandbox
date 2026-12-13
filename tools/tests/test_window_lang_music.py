@@ -315,3 +315,76 @@ class DocsMentionCommandsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class AddVdfNames(unittest.TestCase):
+    """`VDF=` пополняется модами, которые пришли с архивом, но в нём не указаны."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.game = pathlib.Path(self.tmp.name)
+        (self.game / "System").mkdir()
+        (self.game / "Data" / "modvdf").mkdir(parents=True)
+        for n in ("G1_Scripts.MOD", "G1_ORCTEMPEL.MOD", "G1_Worlds.mod"):
+            (self.game / "Data" / "modvdf" / n).write_bytes(b"x")
+        self.ini = self.game / "System" / "Port.ini"
+        self.ini.write_text("SETTINGS\nVDF=System\\GOTHIC.dat  G1_Scripts.MOD\n",
+                            encoding="utf-8")
+
+    def test_adds_missing_and_keeps_existing(self):
+        from tools.install_port import add_missing_vdf_names
+        added = add_missing_vdf_names(
+            self.ini, self.game, ["G1_Scripts.MOD", "G1_ORCTEMPEL.MOD", "G1_Worlds.mod"],
+            log=lambda *_: None)
+        self.assertEqual(added, ["G1_ORCTEMPEL.MOD", "G1_Worlds.mod"])
+        text = self.ini.read_text(encoding="utf-8")
+        self.assertIn("G1_Scripts.MOD", text)
+        self.assertEqual(text.count("G1_Scripts.MOD"), 1)   # не задвоилось
+        self.assertIn("G1_ORCTEMPEL.MOD", text)
+        self.assertIn("G1_Worlds.mod", text)
+
+    def test_idempotent(self):
+        from tools.install_port import add_missing_vdf_names
+        names = ["G1_ORCTEMPEL.MOD"]
+        add_missing_vdf_names(self.ini, self.game, names, log=lambda *_: None)
+        self.assertEqual(add_missing_vdf_names(self.ini, self.game, names,
+                                               log=lambda *_: None), [])
+
+    def test_skips_absent_files_and_dry_run(self):
+        from tools.install_port import add_missing_vdf_names
+        before = self.ini.read_text(encoding="utf-8")
+        self.assertEqual(add_missing_vdf_names(
+            self.ini, self.game, ["G1_Nope.mod"], dry_run=True,
+            log=lambda *_: None), [])
+        self.assertEqual(add_missing_vdf_names(
+            self.ini, self.game, ["G1_ORCTEMPEL.MOD"], dry_run=True,
+            log=lambda *_: None), ["G1_ORCTEMPEL.MOD"])
+        self.assertEqual(self.ini.read_text(encoding="utf-8"), before)
+
+    def test_install_merge_fills_vdf(self):
+        """`lang --ru` = install(replace=False): архив без Port.ini, но список пополнился."""
+        import zipfile
+        from tools.install_port import install
+        z = self.game / "rus.zip"
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr("Data/modvdf/G1_ORCTEMPEL.MOD", b"orcs")
+            zf.writestr("Data/modvdf/G1_Scripts.MOD", b"ru")
+        install(z, self.game, replace=False, log=lambda *_: None)
+        text = self.ini.read_text(encoding="utf-8")
+        self.assertIn("G1_ORCTEMPEL.MOD", text)
+        self.assertEqual(text.count("G1_Scripts.MOD"), 1)
+
+
+class BigModsHaveNoLanguage(unittest.TestCase):
+    def test_sounds_is_not_reported_as_unknown(self):
+        import tempfile
+        from tools import port_lang
+        with tempfile.TemporaryDirectory() as d:
+            game = pathlib.Path(d)
+            (game / "modvdf").mkdir()
+            (game / "modvdf" / "G1_Sounds.mod").write_bytes(b"\0" * 16)
+            self.assertEqual(port_lang.dat_lang(game / "modvdf" / "G1_Sounds.mod"), "?")
+            res = port_lang.report(game)
+            self.assertEqual([s["where"] for s in res["sources"]], [])

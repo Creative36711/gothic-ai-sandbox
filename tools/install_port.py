@@ -122,6 +122,15 @@ def install(zip_path: pathlib.Path, game_dir: pathlib.Path, *,
     if info["ini"]:
         report["vdf_fixed"] = fix_vdf_names(game_dir / info["ini"][0], game_dir,
                                             dry_run=dry_run, log=log)
+    # `Port.ini` из архива мог не упомянуть часть архивных модов (в русском
+    # архиве `G1_ORCTEMPEL.MOD` не в `VDF=`) — дописываем, иначе файл лежит
+    # на диске, но движок его не монтирует. В режиме дополнения `Port.ini`
+    # вообще не приходит, и это единственное место, где список пополняется.
+    ini_rel = info["ini"][0] if info["ini"] else NEED_INI
+    report["vdf_added"] = add_missing_vdf_names(
+        game_dir / ini_rel, game_dir,
+        [pathlib.PurePosixPath(_norm(n)).name for n in info["mods"]],
+        dry_run=dry_run, log=log)
     return report
 
 
@@ -205,6 +214,44 @@ def fix_vdf_names(ini_path: pathlib.Path, game_dir: pathlib.Path,
     for c in changes:
         log(f"Port.ini: {c}")
     return changes
+
+
+def add_missing_vdf_names(ini_path: pathlib.Path, game_dir: pathlib.Path,
+                         names: list[str], *, dry_run: bool = False,
+                         log=print) -> list[str]:
+    """Дописать в `VDF=` моды, которых там нет (без этого мод не монтируется).
+
+    Зачем: русский перевод приносит `G1_ORCTEMPEL.MOD` — мир орков. Имя,
+    которого нет в `VDF=`, движок не монтирует вовсе (`detectVdf` фильтрует
+    `.mod` по списку), поэтому храм орков потом «не находится». Дописываем
+    только реально существующие файлы и только `G1_*` — чужие имена в списке
+    ничего не сломают, но и пользы не принесут.
+    """
+    ini_path = pathlib.Path(ini_path)
+    if not ini_path.is_file():
+        return []
+    text = ini_path.read_text(encoding="utf-8", errors="replace")
+    mods_dir = pathlib.Path(game_dir) / "Data" / "modvdf"
+    on_disk = {p.name.lower(): p.name for p in mods_dir.iterdir()
+               if p.suffix.lower() in (".mod", ".vdf")} if mods_dir.is_dir() else {}
+    wanted = [on_disk[n.lower()] for n in names if n.lower() in on_disk]
+    if not wanted:
+        return []
+    added: list[str] = []
+    out: list[str] = []
+    for line in text.splitlines():
+        if line.strip().lower().startswith("vdf="):
+            have = {n.lower() for n in line.split("=", 1)[1].split()}
+            extra = [n for n in wanted if n.lower() not in have]
+            if extra:
+                added.extend(extra)
+                line = line.rstrip() + "  " + "  ".join(extra)
+        out.append(line)
+    if added and not dry_run:
+        ini_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    for n in added:
+        log(f"Port.ini: VDF добавлен {n}")
+    return added
 
 
 def write_config(config_path: pathlib.Path, game_dir: pathlib.Path,

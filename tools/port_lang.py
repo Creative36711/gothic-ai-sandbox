@@ -50,8 +50,12 @@ DAT_ON_DISK = ("_work/Data/Scripts/_compiled/GOTHIC.DAT",
 MAX_MOD_BYTES = 64 * 1024 * 1024
 
 
-def dat_lang(data: bytes) -> str:
+def dat_lang(data: bytes | str) -> str:
     """Язык скомпилированного GOTHIC.DAT по перевесу маркеров."""
+    # Модуль читают и тестом, и лаунчером: пусть принимает и путь — тогда
+    # `dat_lang("GOTHIC.DAT")` не падает с AttributeError на `count`.
+    if not isinstance(data, (bytes, bytearray)):
+        data = pathlib.Path(data).read_bytes()
     score = {lang: sum(data.count(m) for m in marks) for lang, marks in MARKERS.items()}
     best = max(score, key=lambda k: score[k])
     # Ноль везде — это не «немецкий», а «не нашли»: пусть вызывающий скажет
@@ -61,21 +65,22 @@ def dat_lang(data: bytes) -> str:
     return best
 
 
-def dat_lang_of(path: pathlib.Path) -> str:
+def dat_lang_of(path: str | pathlib.Path) -> str:
     """Язык по файлу на диске (маленькие .DAT читаем целиком)."""
     try:
-        return dat_lang(path.read_bytes())
+        return dat_lang(pathlib.Path(path).read_bytes())
     except OSError:
         return "?"
 
 
-def mod_dat_langs(path: pathlib.Path) -> list[tuple[str, str]]:
+def mod_dat_langs(path: str | pathlib.Path) -> list[tuple[str, str]]:
     """[(имя внутри .mod, язык)] для всех GOTHIC.DAT внутри VDF-мода.
 
     Ошибку чтения не пробрасываем: битый или огромный мод — это не повод
     падать проверке языка, он просто не даст ответа.
     """
     out: list[tuple[str, str]] = []
+    path = pathlib.Path(path)
     try:
         # Большие моды (G1_Sounds — 700 МБ) не читаем: в них нет GOTHIC.DAT,
         # а цена ошибки — секунды ожидания при каждом `play`.
