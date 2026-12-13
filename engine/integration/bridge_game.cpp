@@ -1199,6 +1199,8 @@ static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
 // здесь и дальше движку идти не должно.
 static KeyCapture capturedKeys;
 
+void onInputKeyDown(int key) { capturedKeys.press(key); }
+
 bool onWindowKey(Tempest::KeyEvent& e) {
   auto& s = st();
   // Поле открыто либо действует пауза после реплики: все клавиши наши.
@@ -1247,6 +1249,9 @@ bool onWindowKey(Tempest::KeyEvent& e) {
     e.accept();
     return true;
     }
+  // Новый не перехваченный down снимает возможную устаревшую запись, если
+  // отпускание предыдущего нажатия обработал виджет или окно потеряло фокус.
+  capturedKeys.forget(static_cast<int>(e.key));
   // Что видит игрок на каждом Esc — по логу понятно без гаданий.
   if(e.key==Tempest::Event::K_ESCAPE) {
     const bool dlg = dialogueActive();

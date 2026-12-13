@@ -27,6 +27,8 @@ int main() {
   assert(keys.release('L', false));
   assert(keys.release('I', true));   // focused field consumed the down
   assert(!keys.release('I', false));
+  keys.press('J'); keys.forget('J'); // a fresh gameplay press clears stale state
+  assert(!keys.release('J', false));
 }
 '''
         with tempfile.TemporaryDirectory() as temp:
@@ -35,3 +37,8 @@ int main() {
             src.write_text(source)
             subprocess.run([compiler, '-std=c++17', '-I', str(ROOT / 'engine/integration'), str(src), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
+
+class FocusRoutingTest(unittest.TestCase):
+    def test_focused_field_records_its_own_presses(self):
+        text = (ROOT / 'engine/integration/player_input.cpp').read_text()
+        self.assertGreaterEqual(text.count('onInputKeyDown(static_cast<int>(e.key))'), 2)

@@ -8,6 +8,7 @@ namespace GothicAi {
 class KeyCapture {
   public:
     void press(int key) { consumed.insert(key); }
+    void forget(int key) { consumed.erase(key); }
     bool release(int key, bool captured) {
       const bool matched = consumed.erase(key) != 0;
       return matched || captured;
