@@ -79,8 +79,17 @@ function Say([string]$msg, [string]$color = 'Gray') { Write-Host $msg -Foregroun
 function Fail([string]$msg) { Say "СТОП: $msg" 'Red'; exit 1 }
 
 function Invoke-Git([string[]]$argv, [string]$Where) {
-  $out = & git -C $Where @argv 2>&1
-  if($LASTEXITCODE -ne 0) { Fail ("git " + ($argv -join ' ') + "`n" + ($out -join "`n")) }
+  # НЕ `2>&1`. git пишет прогресс и обычные сообщения в stderr, PowerShell 5.1
+  # с `$ErrorActionPreference='Stop'` считает первую же такую строку
+  # ошибкой — и скрипт падал на успешном `checkout -B` («Reset branch» в
+  # stderr, код возврата 0). Из-за этого переклейка хуков не работала вовсе:
+  # ветка сбрасывалась, а сборка не запускалась.
+  $out = & git -C $Where @argv 2>$null
+  $code = $LASTEXITCODE
+  if($code -ne 0) {
+    $err = & git -C $Where @argv 2>&1 | Out-String
+    Fail ("git " + ($argv -join ' ') + "`n" + $err)
+  }
   return $out
 }
 
@@ -132,8 +141,22 @@ if($Check) { Say ''; Say '-Check: больше ничего не делаю'; ex
 # --- 2. ветка и переклейка хуков --------------------------------------------
 if($Apply) {
   Say ''
-  Say "переключаюсь на ветку $Branch от origin/master" 'Cyan'
-  Invoke-Git @('checkout','-B',$Branch,'origin/master') $Upstream | Out-Null
+  # База переклейки — ЗАФИКСИРОВАННЫЙ коммит из engine/upstream_pin.json, а не
+  # origin/master. Живой случай 2026-12-13: ветка ушла на свежий master (ветка
+  # upstream переименована, master отстал на 8 коммитов, история переписана),
+  # и сборка перестала совпадать с тем, что проверено и вшито в пин.
+  $pinFile = Join-Path $Repo 'engine\upstream_pin.json'
+  $base = 'origin/master'
+  if(Test-Path $pinFile) {
+    $pin = Get-Content $pinFile -Raw | ConvertFrom-Json
+    if($pin.commit) {
+      $hasPin = (& git -C $Upstream cat-file -e "$($pin.commit)^{commit}" 2>$null; $LASTEXITCODE -eq 0)
+      if($hasPin) { $base = $pin.commit; Say "база: пин $($pin.commit.Substring(0,8)) из upstream_pin.json" 'Cyan' }
+      else { Say "пина $($pin.commit.Substring(0,8)) нет в клоне — беру origin/master" 'Yellow' }
+    }
+  }
+  Say "переключаюсь на ветку $Branch от $base" 'Cyan'
+  Invoke-Git @('checkout','-B',$Branch,$base) $Upstream | Out-Null
 
   foreach($h in $HOOKS) {
     $path = Join-Path $Upstream $h.File
