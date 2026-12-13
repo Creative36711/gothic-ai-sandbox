@@ -187,6 +187,8 @@ if (Test-Path $log) {
 }
 finally {
   Stop-OwnRuns
-  Write-Output ('после прогона: игра=' + ((Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Measure-Object).Count) +
-                ', порт 8770=' + ((Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue | Measure-Object).Count))
+  # Считаем до подстановки в строку — иначе печать может соврать про «игра=1».
+  $leftGame   = @(Get-Process Gothic2Notr -ErrorAction SilentlyContinue).Count
+  $leftBridge = @(Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue).Count
+  Write-Output ('после прогона: игра=' + $leftGame + ', порт 8770=' + $leftBridge)
 }

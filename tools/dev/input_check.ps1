@@ -229,6 +229,10 @@ Write-Output ('готово: ' + $Phase)
 }
 finally {
   Stop-OwnRuns
-  Write-Output ('после прогона: игра=' + ((Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Measure-Object).Count) +
-                ', порт 8770=' + ((Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue | Measure-Object).Count))
+  # Считаем ДО подстановки в строку: выражение с `|` внутри `'…' + (…)`
+  # разбирается PowerShell не так, как читается, и печать врёт про «игра=1»,
+  # хотя процесс уже закрыт.
+  $leftGame   = @(Get-Process Gothic2Notr -ErrorAction SilentlyContinue).Count
+  $leftBridge = @(Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue).Count
+  Write-Output ('после прогона: игра=' + $leftGame + ', порт 8770=' + $leftBridge)
 }
