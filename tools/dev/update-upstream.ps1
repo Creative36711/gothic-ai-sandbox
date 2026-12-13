@@ -61,6 +61,14 @@ $HOOKS = @(
      Anchor='void MainWindow::keyDownEvent(KeyEvent &event) {';
      Marker='// gothic-ai: hook keys';
      Code='  if(GothicAi::onWindowKey(event)) { return; }' },
+  # Отпускание клавиши — ВТОРОЙ путь движка. Меню (Esc) и инвентарь в
+  # `MainWindow::keyUpEvent` открываются именно здесь, при отпускании. Без
+  # этого хука нажатие мы съедали, а отпускание открывало меню — отсюда и
+  # «Esc не закрывает диалог», и «во время набора открываются окна».
+  @{ Id='keys_up'; File='common\mainwindow.cpp';
+     Anchor='void MainWindow::keyUpEvent(KeyEvent &event) {';
+     Marker='// gothic-ai: hook keys_up';
+     Code='  if(GothicAi::onWindowKeyUp(event)) { return; }' },
   @{ Id='main'; File='game\main.cpp';
      Anchor='  Gothic               gothic;';
      Marker='// gothic-ai: hook main';
