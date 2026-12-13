@@ -13,7 +13,14 @@ LLM и ключ. Здесь — минимальный сервер моста, 
   * `set_attitude FEAR` → `rejected: unknown_attitude` (такого состояния в
     порте G1 нет — лучше честный отказ, чем «приняли и не сделали»).
 
-Запуск на ПК (мост поднимает `launcher/launcher.py serve` или `ai_director`):
+Запуск на ПК одной командой (сам поднимает игру, сам снимает кадры):
+
+    python tools/live_set_attitude.py --play --port 8772
+
+Если игра уже идёт и подключена к чужому мосту (например, мост поднял
+`launcher.py play`), этот скрипт занять порт не сможет: мост и пробник — две
+разные стороны одного сокета. Тогда либо `--play`, либо `launcher.py play
+--no-bridge` плюс этот пробник.
 
     python tools/live_set_attitude.py --port 8770 \\
         --say-shot C:/tmp/say.png --hostile-shot C:/tmp/hostile.png
@@ -34,7 +41,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -49,6 +58,80 @@ def log(msg: str) -> None:
     print(f"[live] {msg}", flush=True)
 
 
+def config_path() -> Path:
+    """Конфиг лаунчера: оттуда берём exe, каталог игры и мод."""
+    return REPO / "launcher" / "config.json"
+
+
+def start_game(port: int) -> subprocess.Popen | None:
+    """Запустить игру так же, как `launcher.py play`, но без моста.
+
+    Мост здесь — мы сами: пробник слушает порт, движок подключается к нему.
+    Если бы игру поднимал лаунчер, он поднял бы свой мост (`launcher.py play`
+    всегда это делает), и порт оказался бы занят чужой сессией. Поэтому
+    аргументы собираем сами, а не зовём `play`: нам нужна только игра.
+    """
+    try:
+        cfg = json.loads(config_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log(f"нет конфига {config_path()}: {exc}")
+        return None
+    game = cfg.get("game", {})
+    exe = Path(game.get("opengothic_exe")
+               or (str(Path(game.get("opengothic_path", "")) / "Gothic2Notr.exe")))
+    if not exe.exists():
+        log(f"нет exe: {exe}")
+        return None
+    ready = REPO / ".cache" / "dev" / "ready.json"
+    ready.parent.mkdir(parents=True, exist_ok=True)
+    ready.unlink(missing_ok=True)
+    argv = [str(exe), "-g", str(game.get("gothic2_path", ""))]
+    mod_ini = str(game.get("mod_ini") or "")
+    if mod_ini:
+        argv.append("-game:" + mod_ini)
+    argv += ["-bridge", f"127.0.0.1:{port}", "-devready", str(ready),
+             "-bridge-ai-dialog", "-nomenu"]
+    log("запускаю игру: " + " ".join(argv))
+    # Вывод не наследуем: живая игра держит pipe открытым (см. launcher.py play).
+    return subprocess.Popen(argv, cwd=str(exe.parent), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def grab_shot(path: str, pid: int | None = None) -> str:
+    """Кадр окна игры через tools/win_grab.py; причина отказа — в отчёте."""
+    if not path:
+        return ""
+    argv = [sys.executable, str(REPO / "tools" / "win_grab.py"), "--out", str(path)]
+    if pid:
+        # Пид запущенной нами игры: по имени процесса искать нельзя, если на
+        # машине открыта ещё одна копия — снимешь чужое окно.
+        argv += ["--pid", str(pid)]
+    try:
+        run = subprocess.run(argv, capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"кадр не снят: {exc}"
+    out = (run.stdout or "").strip() or (run.stderr or "").strip()
+    log(out)
+    return out
+
+
+def _stop(game: "subprocess.Popen | None", keep: bool) -> None:
+    """Погасить запущенную нами игру: за собой не оставляем процессов.
+
+    Останавливаем именно свой Popen (не по имени процесса): по имени легко
+    убить чужую копию игры, которую открыл человек.
+    """
+    if game is None or keep:
+        return
+    if game.poll() is None:
+        log("гашу игру")
+        game.terminate()
+        try:
+            game.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            game.kill()
+
+
 def find_nearby(snapshot: dict) -> tuple[str, str] | None:
     """Первый живой NPC из снимка: (npc_id, display_name)."""
     for n in snapshot.get("npcs_nearby") or []:
@@ -56,14 +139,6 @@ def find_nearby(snapshot: dict) -> tuple[str, str] | None:
             continue
         return str(n["npc_id"]), str(n.get("display_name") or "")
     return None
-
-
-def result_of(text: str) -> dict | None:
-    try:
-        frame = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    return frame if frame.get("type") == "command_result" else None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -76,6 +151,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hostile-shot", default="", help="путь к кадру после HOSTILE")
     ap.add_argument("--no-say", action="store_true", help="не здороваться, сразу отношение")
     ap.add_argument("--json", default="", help="куда записать итог (JSON)")
+    ap.add_argument("--play", action="store_true",
+                    help="сам запустить игру (без лаунчера: мост — этот скрипт)")
+    ap.add_argument("--keep-game", action="store_true",
+                    help="не закрывать игру после прогона")
     args = ap.parse_args(argv)
 
     srv = socket.socket()
@@ -83,12 +162,16 @@ def main(argv: list[str] | None = None) -> int:
     srv.bind((args.host, args.port))
     srv.listen(1)
     srv.settimeout(args.timeout)
+    game = start_game(args.port) if args.play else None
     log(f"жду игру на ws://{args.host}:{args.port}/ws (до {int(args.timeout)} с)")
 
     try:
         conn, addr = srv.accept()
     except socket.timeout:
         log("игра не подключилась: мост поднят, но движок с -bridge не стартовал?")
+        log("  если игра уже была запущена лаунчером, её мост держит этот порт; "
+            "прогоняй с --play или гаси прошлую сессию")
+        _stop(game, args.keep_game)
         return 2
     log(f"подключились: {addr}")
     conn.settimeout(45)
@@ -156,19 +239,44 @@ def main(argv: list[str] | None = None) -> int:
     report["target"] = {"npc_id": npc_id, "display_name": npc_name}
     log(f"цель: {npc_id} ({npc_name})")
 
+    def snapshot_after(want: tuple[str, ...], limit: float = 20.0) -> dict | None:
+        """Ждать снимок, где у цели нужное отношение.
+
+        Движок шлёт снимки по таймеру, поэтому первый после команды может быть
+        ещё «старым»: `attitude` меняется в тике, а снимок собирается в
+        соседнем. Читаем до `limit`, а не первый попавшийся, — иначе проверка
+        ловит гонку и врёт про результат команды.
+        """
+        deadline = time.time() + limit
+        last = None
+        while time.time() < deadline:
+            frame = wait_for(lambda f: f if f.get("type") == "world_snapshot" else None,
+                             max(1.0, deadline - time.time()))
+            if frame is None:
+                break
+            last = next((n for n in frame.get("npcs_nearby") or []
+                         if n.get("npc_id") == npc_id), None)
+            if last and last.get("attitude") in want:
+                return last
+        return last
+
     def command(tool: str, arguments: dict, shot: str = "") -> dict | None:
         nonlocal seq
         seq += 1
         cmd_id = f"live-{seq}"
         send({"type": "commands", "cmd_batch_id": f"b-{seq}",
               "commands": [{"cmd_id": cmd_id, "tool": tool, "args": arguments}]})
-        res = wait_for(lambda f: result_of(json.dumps(f))
-                       if f.get("type") == "command_result" and f.get("cmd_id") == cmd_id
-                       else None, 30)
+        # Ждём результат ИМЕННО этой команды: если в кадре окажется ответ на
+        # прошлую (задержались по сети), проверка засчитает чужой результат
+        # и провалит корректную команду.
+        res = wait_for(lambda f: f if (f.get("type") == "command_result"
+                                       and f.get("cmd_id") == cmd_id) else None, 30)
         if res and shot:
             # Дать кадру дойти до экрана: команда и отрисовка — разные тики.
             time.sleep(3.0)
-            log(f"кадр {'после' if 'hostile' in shot else 'до'} — снять сейчас: {shot}")
+            pid = game.pid if game is not None else None
+            report.setdefault("shots", []).append(
+                {"file": shot, "grab": grab_shot(shot, pid)})
         return res
 
     if not args.no_say:
@@ -193,13 +301,11 @@ def main(argv: list[str] | None = None) -> int:
     step("set_attitude HOSTILE исполнен", bool(res) and res.get("status") == "ok", result=res)
 
     # Что видит мир после команды: следующий снимок должен нести новое отношение.
-    snap2 = wait_for(lambda f: f if f.get("type") == "world_snapshot" else None, 20)
-    if snap2:
-        row = next((n for n in snap2.get("npcs_nearby") or []
-                    if n.get("npc_id") == npc_id), None)
-        report["snapshot_after"] = row
-        step("снимок после команды отдаёт HOSTILE/бой",
-             bool(row) and row.get("attitude") in ("HOSTILE", "ANGRY"), row=row)
+    row = snapshot_after(("HOSTILE", "ANGRY"), 20)
+    report["snapshot_after"] = row
+    step("снимок после команды отдаёт HOSTILE/бой",
+         bool(row) and row.get("attitude") in ("HOSTILE", "ANGRY"),
+         row=row if row is not None else "снимков с этим NPC не было")
 
     ok = all(s["ok"] for s in report["steps"])
     report["ok"] = ok
@@ -209,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     conn.close()
     srv.close()
+    _stop(game, args.keep_game)
     return 0 if ok else 1
 
 
