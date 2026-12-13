@@ -186,15 +186,26 @@ if($Apply) {
       # Маркер есть, но код под ним мог устареть: хук мы уже правили
       # (inputCaptured -> onWindowKey). Сверяем строку после маркера с
       # ожидаемым кодом и переписываем её, если различается.
+      # Комментарий-метка стоит отдельной строкой, а вызов — следующей. Ищем
+      # маркер вместе с завершающим переводом строки: иначе «строка после
+      # маркера» — это остаток комментария, сравнение с кодом всегда даёт
+      # «устарело», и вызов вставляется ещё раз в ТУ ЖЕ строку. Проверено на
+      # ПК: в gamescript.cpp получилось два вызова подряд, а сборка с
+      # -Werror=misleading-indentation встала.
       $mi     = $text.IndexOf($h.Marker)
-      $after  = $text.Substring($mi + $h.Marker.Length)
-      $nl     = $after.IndexOf("`n")
-      $cur    = if($nl -ge 0) { $after.Substring(0, $nl) } else { $after }
-      if($cur.Contains($h.Code.Trim())) { Say "  $($h.Id): уже на месте"; continue }
+      $lineStart = $text.LastIndexOf("`n", $mi)
+      $lineStart = if($lineStart -lt 0) { 0 } else { $lineStart + 1 }
+      $lineEnd   = $text.IndexOf("`n", $mi)
+      $lineEnd   = if($lineEnd -lt 0) { $text.Length } else { $lineEnd }
+      $nextStart = if($lineEnd -lt $text.Length) { $lineEnd + 1 } else { $lineEnd }
+      $nextEnd   = $text.IndexOf("`n", $nextStart)
+      $nextEnd   = if($nextEnd -lt 0) { $text.Length } else { $nextEnd }
+      $next      = $text.Substring($nextStart, $nextEnd - $nextStart)
+      if($next.Trim() -eq $h.Code.Trim()) { Say "  $($h.Id): уже на месте"; continue }
       Say "  $($h.Id): код хука устарел — переписываю" 'Yellow'
-      $head   = $text.Substring(0, $mi + $h.Marker.Length)
-      $tail   = if($nl -ge 0) { $text.Substring($mi + $h.Marker.Length + $nl + 1) } else { '' }
-      $text   = $head + "`r`n  " + $h.Code + $tail
+      $head = $text.Substring(0, $nextStart)
+      $tail = if($nextEnd -lt $text.Length) { $text.Substring($nextEnd) } else { '' }
+      $text = $head + "  " + $h.Code + $tail
       [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
       continue
       }
