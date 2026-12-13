@@ -1178,6 +1178,9 @@ static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
   s.pendingLineText.clear();
   s.talkDueMs  = 0;
   s.talkFree   = false;
+  // Закрываем и видимый журнал: иначе после Esc NPC-реплика остаётся поверх
+  // меню/мира, хотя разговор уже помечен закрытым.
+  s.lineBoard.hide();
   s.aiDialogUntilMs = nowMs() + 1500;
   // Второй Esc вскоре после выхода из разговора меню не открывает. Окно
   // такое же, как пауза «не заговаривать снова»: человек, который жмёт Esc
@@ -1194,17 +1197,21 @@ static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
 // tools/dev/update-upstream.ps1, хук `keys`). true — событие разобрано
 // здесь и дальше движку идти не должно.
 bool onWindowKey(Tempest::KeyEvent& e) {
+  auto& s = st();
   // Поле открыто либо действует пауза после реплики: все клавиши наши.
   // Набор при этом обрабатывает сам InputLine (dispatch идёт по цепочке
   // фокуса раньше, чем доходит до окна) — здесь просто страховка.
   if(inputCaptured()) {
+    if(e.key==Tempest::Event::K_ESCAPE)
+      Tempest::Log::i("[bridge] Esc: клавиатура захвачена; поле=",
+                      s.playerInput.isOpen() ? "открыто" : "закрыто",
+                      ", журнал=", s.lineBoard.visible() ? "виден" : "скрыт");
     e.accept();
     return true;
     }
   // Поле закрыто, но разговор жив: Esc закрывает разговор и не открывает
   // меню. Второй Esc подряд в окне noTalk меню уже откроет — это нормально.
   if(e.key==Tempest::Event::K_ESCAPE && dialogueActive()) {
-    auto& s = st();
     const std::string who = s.pendingAskNpc.empty() ? s.dialogNpc : s.pendingAskNpc;
     endDialogueByPlayer(who, s.ws.connected());
     e.accept();

@@ -126,6 +126,9 @@ Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 800
 
 $playArgs = @('launcher/launcher.py', 'play', '--detach', '--fresh', '--hold-input', '--fake')
+# В Esc-фазе держим рядом настоящую строку журнала: этот путь раньше не
+# покрывался, хотя именно «строка + поле» видны на проблемном скриншоте.
+if ($Phase -eq 'esc') { $playArgs += '--test-line' }
 if ($Window) { $playArgs += '--window' }
 $env:PYTHONUTF8 = '1'
 $out = & $Python @playArgs 2>&1

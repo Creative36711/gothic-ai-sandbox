@@ -21,6 +21,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -717,6 +718,86 @@ def has_bridge_layer(exe: pathlib.Path) -> bool:
         return False
 
 
+def focus_game_window(pid: int, timeout: float = 0.0) -> bool:
+    """Вывести окно процесса игры на передний план, если оно уже создано.
+
+    Вызывается из обычного foreground-процесса лаунчера после `Popen`. На
+    Windows приложение, запущенное foreground-приложением, может получить
+    фокус; короткое Alt-событие дополнительно снимает запрет Windows на
+    переключение. Ничего не делает на других ОС и не пытается искать игру по
+    имени: активируется только PID, который только что запустил этот `play`.
+    """
+    if os.name != "nt" or pid <= 0:
+        return False
+
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+    except OSError:
+        return False
+
+    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = (enum_proc, wintypes.LPARAM)
+    user32.EnumWindows.restype = wintypes.BOOL
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
+    user32.GetWindow.restype = wintypes.HWND
+    user32.IsIconic.argtypes = (wintypes.HWND,)
+    user32.IsIconic.restype = wintypes.BOOL
+    user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.ShowWindow.restype = wintypes.BOOL
+    user32.BringWindowToTop.argtypes = (wintypes.HWND,)
+    user32.BringWindowToTop.restype = wintypes.BOOL
+    user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    user32.SetForegroundWindow.restype = wintypes.BOOL
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.keybd_event.argtypes = (wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t)
+
+    def handle_value(handle: object) -> int:
+        value = getattr(handle, "value", handle)
+        return int(value or 0)
+
+    end = time.monotonic() + max(0.0, float(timeout))
+    while True:
+        matches: list[tuple[bool, int]] = []
+
+        @enum_proc
+        def collect(hwnd: int, _param: int) -> bool:
+            owner_pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_pid))
+            if owner_pid.value == pid and user32.IsWindowVisible(hwnd):
+                # Prefer the main top-level window over owned popups.
+                owner = user32.GetWindow(hwnd, 4)  # GW_OWNER
+                matches.append((bool(handle_value(owner)), handle_value(hwnd)))
+            return True
+
+        user32.EnumWindows(collect, 0)
+        hwnd_value = next((h for owned, h in matches if not owned),
+                          matches[0][1] if matches else 0)
+        if hwnd_value:
+            hwnd = wintypes.HWND(hwnd_value)
+            user32.ShowWindow(hwnd, 9 if user32.IsIconic(hwnd) else 5)  # SW_RESTORE / SW_SHOW
+            # Same foreground-lock workaround already used by the Windows dev
+            # tools; the Alt tap is released immediately and does not type text.
+            user32.keybd_event(0x12, 0, 0, 0)  # VK_MENU down
+            user32.keybd_event(0x12, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            # Do not keep injecting Alt if Windows/user focus rules refused the
+            # first attempt. Poll only until the target window exists.
+            return handle_value(user32.GetForegroundWindow()) == hwnd_value
+
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(0.1, remaining))
+
+
 GAME_DIR_NAMES = ("g2-g1mod-ru", "g2-g1mod", "Gothic II", "Gothic2")
 EXE_DIR_NAMES = ("OpenGothic-build2/opengothic", "OpenGothic/opengothic", "OpenGothic")
 
@@ -1126,10 +1207,16 @@ def cmd_play(args: argparse.Namespace) -> int:
                              stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
+    # `play.bat` остаётся живым и ждёт маркер мира; без явного переключения
+    # Windows оставляет поверх полноэкранной игры консоль лаунчера. Перебирать
+    # чужие окна нельзя: фокусируем только окно PID, созданного этим запуском.
+    if focus_game_window(gproc.pid, timeout=10.0):
+        print("окно игры на переднем плане")
+    else:
+        print("не удалось вывести окно игры на передний план")
 
     # 3. Ждём именно мир, а не таймаут: маркер пишет сам движок после загрузки.
     print(f"жду загрузку мира (маркер {ready})…")
-    import time
     deadline = time.time() + args.timeout
     loaded = False
     while time.time() < deadline:
