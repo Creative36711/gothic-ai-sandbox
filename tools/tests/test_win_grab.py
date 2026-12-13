@@ -85,3 +85,25 @@ class CommandLineTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EngineLogEvidenceTest(unittest.TestCase):
+    """Подтверждение из лога движка: ищем последний переход нужного NPC."""
+
+    def test_finds_last_transition_line(self):
+        from tools.live_set_attitude import engine_log_evidence
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log.txt"
+            log.write_text(
+                "[bridge] set_attitude NPC:13 (Торус): NEUTRAL -> HOSTILE\n"
+                "[bridge] snapshot #41, npcs=1\n"
+                "[bridge] set_attitude NPC:13 (Торус): HOSTILE -> FRIEND\n",
+                encoding="utf-8")
+            self.assertIn("HOSTILE -> FRIEND", engine_log_evidence(str(log), "NPC:13", "FRIEND"))
+            # Ищем значение после стрелки: строка «HOSTILE -> FRIEND» не
+            # должна подтверждать запрос на HOSTILE (его уже отменили).
+            self.assertEqual(engine_log_evidence(str(log), "NPC:13", "NEUTRAL"), "")
+
+    def test_missing_file_is_empty_not_exception(self):
+        from tools.live_set_attitude import engine_log_evidence
+        self.assertEqual(engine_log_evidence("/nonexistent/log.txt", "NPC:13", "HOSTILE"), "")

@@ -28,6 +28,7 @@ import argparse
 import ctypes
 import struct
 import sys
+import time
 import zlib
 from ctypes import wintypes
 
@@ -41,6 +42,8 @@ else:                                        # pragma: no cover - не наш с
     user32 = gdi32 = shcore = None
 
 SRCCOPY = 0x00CC0020
+VK_MENU = 0x12                     # Alt
+KEYEVENTF_KEYUP = 0x0002
 DIB_RGB_COLORS = 0
 BI_RGB = 0
 PROCESS_PER_MONITOR_DPI_AWARE = 2
@@ -81,6 +84,20 @@ def dpi_aware() -> str:
     except (AttributeError, OSError):
         pass
     return "unchanged"
+
+
+def focus_window(hwnd: int) -> bool:
+    """Поднять окно игры наверх.
+
+    `BitBlt` с экранного DC копирует то, что реально видно: если игру
+    перекрыла консоль или другое окно, кадр будет из чужого окна. Windows не
+    даёт фоновому процессу менять активное окно, поэтому сначала «нажимаем»
+    Alt — это снимает запрет (приём из docs/ENVIRONMENT.md).
+    """
+    user32.keybd_event(VK_MENU, 0, 0, None)
+    user32.BringWindowToTop(hwnd)
+    ok = user32.SetForegroundWindow(hwnd)
+    return bool(ok)
 
 
 def find_window(pid: int | None, title_part: str) -> tuple[int, int]:
@@ -184,6 +201,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pid", type=int, default=None, help="процесс игры; по умолчанию ищем по имени")
     ap.add_argument("--title", default="", help="подстрока заголовка окна")
     ap.add_argument("--process", default="Gothic2Notr", help="имя процесса для поиска pid")
+    ap.add_argument("--wait", type=int, default=800,
+                    help="пауза после подъёма окна, мс")
+    ap.add_argument("--no-focus", action="store_true",
+                    help="не поднимать окно (тогда кадр может поймать чужое окно)")
     args = ap.parse_args(argv)
 
     if sys.platform != "win32":
@@ -205,9 +226,25 @@ def main(argv: list[str] | None = None) -> int:
     if not hwnd:
         print("окно игры не найдено", file=sys.stderr)
         return 1
+    if not args.no_focus:
+        print("фокус:", "ок" if focus_window(hwnd) else "не дали (кадр может быть чужим)")
+        time.sleep(args.wait / 1000.0)
     w, h, rgb = grab(hwnd)
     size = write_png(args.out, w, h, rgb)
-    print(f"кадр={args.out} hwnd={hwnd} pid={owner} {w}x{h} байт={size}")
+    # Доля «живых» пикселей: если кадр почти чёрный, окно перекрыто или игра
+    # ещё не отрисовала мир. Такой кадр нельзя предъявлять как доказательство.
+    step = 3 * 7                      # смотрим каждый седьмой пиксель
+    total = alive = 0
+    for i in range(0, len(rgb) - 2, step):
+        total += 1
+        if rgb[i] + rgb[i + 1] + rgb[i + 2] > 72:
+            alive += 1
+    live_pct = 100.0 * alive / max(1, total)
+    print(f"кадр={args.out} hwnd={hwnd} pid={owner} {w}x{h} байт={size} "
+          f"живых={live_pct:.0f}%")
+    if live_pct < 5:
+        print("! кадр почти чёрный: окно перекрыто или мир не отрисован", file=sys.stderr)
+        return 3
     return 0
 
 

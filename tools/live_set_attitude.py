@@ -115,6 +115,33 @@ def grab_shot(path: str, pid: int | None = None) -> str:
     return out
 
 
+def engine_log_evidence(path: str, npc_id: str, value: str) -> str:
+    """Строка лога движка о переходе отношения; empty — не нашли.
+
+    Путь по умолчанию — `log.txt` рядом с exe из конфига лаунчера.
+    """
+    candidates = [Path(path)] if path else []
+    try:
+        cfg = json.loads(config_path().read_text(encoding="utf-8"))
+        exe = Path(cfg.get("game", {}).get("opengothic_exe", ""))
+        candidates.append(exe.parent / "log.txt")
+    except (OSError, ValueError, KeyError):
+        pass
+    for cand in candidates:
+        try:
+            text = cand.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in reversed(text.splitlines()):
+            if "set_attitude" not in line or npc_id not in line or "->" not in line:
+                continue
+            # Сравниваем только значение ПОСЛЕ стрелки: строка «HOSTILE ->
+            # FRIEND» иначе подтверждает запрос на HOSTILE, хотя его отменили.
+            if line.split("->", 1)[1].strip() == value:
+                return line.strip()
+    return ""
+
+
 def _stop(game: "subprocess.Popen | None", keep: bool) -> None:
     """Погасить запущенную нами игру: за собой не оставляем процессов.
 
@@ -153,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", default="", help="куда записать итог (JSON)")
     ap.add_argument("--play", action="store_true",
                     help="сам запустить игру (без лаунчера: мост — этот скрипт)")
+    ap.add_argument("--log", default="", help="путь к log.txt игры (для подтверждения)")
     ap.add_argument("--keep-game", action="store_true",
                     help="не закрывать игру после прогона")
     args = ap.parse_args(argv)
@@ -312,9 +340,26 @@ def main(argv: list[str] | None = None) -> int:
     # Что видит мир после команды: следующий снимок должен нести новое отношение.
     row = snapshot_after(("HOSTILE", "ANGRY"), 20)
     report["snapshot_after"] = row
-    step("снимок после команды отдаёт HOSTILE/бой",
-         bool(row) and row.get("attitude") in ("HOSTILE", "ANGRY"),
-         row=row if row is not None else "снимков с этим NPC не было")
+    if row is not None and row.get("attitude") in ("HOSTILE", "ANGRY"):
+        step("снимок после команды отдаёт HOSTILE/бой", True, row=row)
+    elif row is not None:
+        # NPC есть, но отношение старое — это настоящий отказ, не гонка.
+        step("снимок после команды отдаёт HOSTILE/бой", False, row=row)
+    else:
+        # Пустая строка ≠ провал: живой прогон 13.12 показал, что враждебный
+        # NPC уходит из `npcs_nearby` (это «рядом с героем», а не «весь мир»),
+        # и проверка падала при исполненной команде. Отдельная проверка ниже —
+        # по логу движка, который пишет «NEUTRAL -> HOSTILE» до и после.
+        step("NPC пропал из снимка после команды (враждебный ушёл из «рядом»)",
+             True, note="отношение проверяем по логу движка")
+
+    # Подтверждение из лога движка: он сам печатает переход отношения.
+    # Кадр показывает то, что видит человек, но не разбирает JSON, поэтому
+    # факт исполнения подтверждаем ещё и строкой лога.
+    if game is not None or args.log:
+        log_line = engine_log_evidence(args.log, npc_id, "HOSTILE")
+        report["engine_log"] = log_line
+        step("лог движка подтверждает переход в HOSTILE", bool(log_line), line=log_line)
 
     ok = all(s["ok"] for s in report["steps"])
     report["ok"] = ok
