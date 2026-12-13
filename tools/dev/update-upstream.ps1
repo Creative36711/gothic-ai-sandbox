@@ -177,7 +177,7 @@ if($Apply) {
   Say "переключаюсь на ветку $Branch от $base" 'Cyan'
   # Никогда не стираем локальную работу движка. -Force разрешает повторную
   # сборку, но НЕ означает согласия на потерю изменений.
-  $dirty = @(Invoke-Git @('status','--porcelain','--untracked-files=no') $Upstream)
+  $dirty = @(Invoke-Git @('status','--porcelain','--untracked-files=normal') $Upstream)
   if($dirty.Count -gt 0) { Fail 'клон движка содержит изменения; сохраните их перед переклейкой. Ничего не сброшено.' }
   Invoke-Git @('checkout','-B',$Branch,$base) $Upstream | Out-Null
 

@@ -66,7 +66,7 @@ class ScriptShape(unittest.TestCase):
         self.assertNotIn('$text.Insert($firstInc, $inc.TrimStart', self.src)
 
     def test_dirty_clone_is_not_destroyed(self) -> None:
-        self.assertIn("'status','--porcelain','--untracked-files=no'", self.src)
+        self.assertIn("'status','--porcelain','--untracked-files=normal'", self.src)
         self.assertNotIn("'reset','--hard'", self.src)
         self.assertNotIn("'checkout','-f'", self.src)
 
