@@ -1,4 +1,19 @@
 {
+ "_markers": {
+  "bridge/bridge.ps1": [
+   "function Stop-TaskChildren {",
+   "$stepArgs = @($Step.args)",
+   "if (-not $Local) { $n = Stop-TaskChildren"
+  ],
+  "docs/usage.md": [
+   "`repo` — путь к git-репозиторию",
+   "Что происходит с процессами, которые остались от шагов"
+  ],
+  "tests/smoke.json": [
+   "\"repo\": \".\""
+  ]
+ },
+ "_note": "файлы применяются по операциям; _markers — чтобы понять, что правки уже на месте",
  "bridge/bridge.ps1": [
   {
    "op": "insert",

@@ -55,6 +55,18 @@ def run(repo: pathlib.Path, *argv: str) -> tuple[int, str]:
     return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
 
 
+def already_applied(repo: pathlib.Path, rel: str, markers: list[str]) -> bool:
+    """Правки уже в файле? Проверяем по маркерам, а не по номерам строк.
+
+    Номера строк для этого не годятся: после первой вставки все следующие
+    сдвигаются, и повторная проверка «строка at совпадает» даёт ложное «нет».
+    Живой случай: прогон упал на `check.py` (на ПК нет tree_sitter), файлы
+    остались изменёнными, и повторный запуск не понял, что работа сделана.
+    """
+    text = (repo / rel).read_bytes().decode("utf-8-sig")
+    return all(marker in text for marker in markers)
+
+
 def apply_ops(repo: pathlib.Path, rel: str, ops: list[dict]) -> int:
     """Переписать файл по операциям. Возвращает число применённых."""
     path = repo / rel
@@ -78,7 +90,10 @@ def main(argv: list[str]) -> int:
     if not MANIFEST.is_file():
         print(ascii_(f"нет манифеста: {MANIFEST}"))
         return 1
-    manifest: dict[str, list[dict]] = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    raw_manifest: dict = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    markers: dict[str, list[str]] = raw_manifest.pop("_markers", {})
+    raw_manifest.pop("_note", None)
+    manifest: dict[str, list[dict]] = raw_manifest
     check_only = "--check" in argv
 
     if "--undo" in argv:
@@ -92,10 +107,16 @@ def main(argv: list[str]) -> int:
         print(ascii_(out))
         return 1
     if out and not check_only:
-        print("в рабочей копии уже есть правки — не трогаю, чтобы не смешать:")
-        print(ascii_(out[:500]))
-        print("разобраться: --undo (вернуть origin/main) или закоммитить вручную")
-        return 1
+        # Грязное дерево — это может быть наш же предыдущий прогон, который
+        # остановился на проверках. Если правки уже на месте — продолжаем.
+        ours = all(already_applied(repo, rel, markers.get(rel, []))
+                   for rel in manifest)
+        if not ours:
+            print("в рабочей копии посторонние правки — не трогаю, чтобы не смешать:")
+            print(ascii_(out[:500]))
+            print("разобраться: --undo (вернуть origin/main) или закоммитить вручную")
+            return 1
+        print("== правки уже применены (прошлый прогон) — продолжаю с проверок")
 
     for rel, ops in manifest.items():
         target = repo / rel
@@ -116,6 +137,9 @@ def main(argv: list[str]) -> int:
         return 1
 
     for rel, ops in manifest.items():
+        if already_applied(repo, rel, markers.get(rel, [])):
+            print(ascii_(f"== {rel}: уже применено — пропускаю"))
+            continue
         count = apply_ops(repo, rel, ops)
         print(ascii_(f"== {rel}: применено {count}"))
 
@@ -129,6 +153,14 @@ def main(argv: list[str]) -> int:
         return 1
 
     code, out = run(repo, sys.executable, "tools/check.py")
+    if code != 0 and "tree_sitter" in out:
+        # tree_sitter — необязательный pip-пакет для проверки синтаксиса .ps1.
+        # На рабочем ПК его нет, и без него падают все .ps1 скопом: это про
+        # окружение, а не про правки. Остальные проверки (BOM, CRLF, бюджет
+        # ядра, доменные слова) работают и так.
+        print("== tree_sitter не установлен: повторяю check.py --no-syntax")
+        print("   (позже можно поставить: pip install tree_sitter tree_sitter_powershell)")
+        code, out = run(repo, sys.executable, "tools/check.py", "--no-syntax")
     print("== check.py: " + ("ok" if code == 0 else "ОШИБКА"))
     for line in out.splitlines()[-4:]:
         print("   " + ascii_(line))
