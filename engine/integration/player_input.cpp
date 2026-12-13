@@ -1,4 +1,5 @@
 #include "player_input.h"
+#include "gothic_ai_dev.h"
 
 #include <algorithm>
 #include <chrono>
@@ -86,6 +87,8 @@ class InputLine : public Tempest::LineEdit {
         e.ignore();
         return;
         }
+      if(!repeat)
+        onInputKeyDown(static_cast<int>(e.key));
       // Esc = отказ от реплики и выход из диалога. Базовый LineEdit эту
       // клавишу не обрабатывает, поэтому ловим её сами.
       if(e.key==Tempest::Event::K_ESCAPE) {
@@ -240,6 +243,7 @@ void PlayerInputOverlay::keyDownEvent(Tempest::KeyEvent& e) {
     e.ignore();
     return;
     }
+  onInputKeyDown(static_cast<int>(e.key));
   // Esc — отказ от реплики. Всё остальное уходит в поле ввода и считается
   // обработанным: иначе событие провалится в окно игры.
   if(e.key==Tempest::Event::K_ESCAPE) {
@@ -438,8 +442,14 @@ void PlayerInput::close() {
   opened = false;
   // Скрытое поле не хранит прошлую реплику: следующий open() начнёт с пустой
   // строки даже если по какой-то причине не доедет до setText.
-  if(line!=nullptr)
+  if(line!=nullptr) {
+    line->setFocus(false);
     line->setText(std::string_view());
+    }
+  // Tempest dispatches paint to overlay roots even when they are hidden;
+  // its child traversal checks each child's visibility instead.
+  if(panel!=nullptr)
+    panel->setVisible(false);
   if(overlay!=nullptr)
     overlay->setVisible(false);
   }

@@ -29,8 +29,9 @@ param(
   [string]$Name      = 'input',
   [ValidateSet('type','esc')][string]$Phase = 'type',
   [int]   $ReadyWait = 150,
-  [int]   $FieldWait = 9,      # holdinput открывает поле через 6 с после мира
-  [switch]$Window
+  [int]   $FieldWait = 20,     # дать автополe открыться даже на медленной загрузке
+  [switch]$Window,
+  [switch]$Keep
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,10 +62,11 @@ public class LiveWin {
 }
 
 function Get-GameProc {
-  $all = @(Get-Process Gothic2Notr -ErrorAction SilentlyContinue)
-  if ($all.Count -eq 0) { return $null }
-  $all[0].Refresh()
-  return $all[0]
+  if (-not $script:OwnGame) { return $null }
+  $p = Get-Process -Id $script:OwnGame.Id -ErrorAction SilentlyContinue
+  if (-not $p -or $p.ProcessName -ne 'Gothic2Notr' -or $p.StartTime -ne $script:OwnGame.StartTime) { return $null }
+  $p.Refresh()
+  return $p
 }
 
 function Save-Screen([string]$file) {
@@ -121,8 +123,33 @@ function Dump-BridgeLog {
   }
 }
 
+$script:OwnGame = $null
+$script:OwnBridge = $null
+function Stop-OwnRuns {
+  if ($Keep) { Write-Output '(-Keep: игру и мост не закрываю)'; return }
+  if ($script:OwnGame) {
+    $p = Get-Process -Id $script:OwnGame.Id -ErrorAction SilentlyContinue
+    if ($p -and $p.StartTime -eq $script:OwnGame.StartTime -and $p.ProcessName -eq 'Gothic2Notr') {
+      Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      Write-Output 'игра закрыта'
+    }
+  }
+  if ($script:OwnBridge) {
+    $p = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $script:OwnBridge.ProcessId)
+    if ($p -and $p.CreationDate -eq $script:OwnBridge.CreationDate -and $p.CommandLine -match 'ai_director serve' -and $p.CommandLine -match '--fake') {
+      Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
+try {
 # --- запуск -----------------------------------------------------------------
-Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
+if (Get-Process Gothic2Notr -ErrorAction SilentlyContinue) {
+  throw 'Gothic2Notr is already running; refusing to stop an existing session.'
+}
+if (Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue) {
+  throw 'Port 8770 is already in use; refusing to disturb an existing bridge.'
+}
 Start-Sleep -Milliseconds 800
 
 $playArgs = @('launcher/launcher.py', 'play', '--detach', '--fresh', '--hold-input', '--fake')
@@ -134,6 +161,9 @@ $env:PYTHONUTF8 = '1'
 $out = & $Python @playArgs 2>&1
 $out | ForEach-Object { $_.ToString() }
 Write-Output ('launcher RC=' + $LASTEXITCODE)
+$script:OwnGame = Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
+$conn = Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($conn) { $script:OwnBridge = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $conn.OwningProcess) }
 
 # Мир: маркер пишет движок после загрузки (как в live_check).
 $ready = Join-Path $Repo '.cache/dev/ready.json'
@@ -192,3 +222,8 @@ if ($Phase -eq 'esc') {
 
 Dump-BridgeLog
 Write-Output ('готово: ' + $Phase)
+
+}
+finally {
+  Stop-OwnRuns
+}

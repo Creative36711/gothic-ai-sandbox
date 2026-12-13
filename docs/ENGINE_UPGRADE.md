@@ -113,8 +113,10 @@ grep -rn "gothic-ai: hook" <upstream>/common <upstream>/game
 
 1. `git -C OpenGothic-upstream fetch && git log --oneline HEAD..origin/master` —
    печатает, что приходит.
-2. `git checkout -B gothic-ai-work origin/master` — отдельная ветка, `master`
-   остаётся чистым.
+2. Проверяет, что рабочая копия движка чистая (включая untracked-файлы),
+   и переключает рабочую ветку на коммит из `engine/upstream_pin.json`. Если
+   есть локальные изменения, остановится без сброса — сначала сохраните их.
+   `-Force` разрешает повторную сборку, но не удаляет эти изменения.
 3. Проверка меток: `grep "gothic-ai: hook"` → если 0, значит обновились так,
    что наши вставки потеряны — скрипт **вставляет их заново** по якорям
    (`void Gothic::tick(uint64_t dt) {`, `Gothic gothic;` в `main()`).

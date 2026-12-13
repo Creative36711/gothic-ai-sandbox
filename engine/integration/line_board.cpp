@@ -326,6 +326,8 @@ void LineBoard::ensureBuilt() {
   panel   = new LinePanel();
   overlay->addWidget(panel);
   Tempest::SystemApi::addOverlay(overlay);
+  // Tempest paints overlay roots regardless of root visibility.
+  panel->setVisible(false);
   overlay->setVisible(false);
   }
 
@@ -359,6 +361,7 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
     lines.pop_front();
   untilMs = wallMs() + int64_t(std::max(seconds, 1)) * 1000;
   trace("show:until");
+  panel->setVisible(true);
   overlay->setVisible(true);
   trace("show:visible");
   layout();
@@ -377,6 +380,8 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
 void LineBoard::hide() {
   untilMs = 0;
   lines.clear();
+  if(panel != nullptr)
+    panel->setVisible(false);
   if(overlay != nullptr)
     overlay->setVisible(false);
   }

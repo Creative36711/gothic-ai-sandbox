@@ -154,6 +154,51 @@ def save_config(cfg: dict) -> None:
 
 # --- команды ---------------------------------------------------------------
 
+def focus_game_window(gproc, *, timeout: float = 25.0) -> bool:
+    """Вывести окно игры вперёд, как только оно появится. True — вышло.
+
+    Ждём в отдельном потоке: окно Vulkan создаётся через несколько секунд
+    после `Popen`, а `play` в это время уже должен ждать маркер мира. Если
+    вынести ожидание в основной поток, игра запустится, а лаунчер будет
+    «висеть» на фокусе и не покажет ни загрузку, ни предупреждения.
+    """
+    import threading
+
+    from tools.game_window import activate_game_window
+
+    def worker() -> None:
+        try:
+            if activate_game_window(gproc.pid, timeout=timeout):
+                return
+        except Exception as exc:                  # ok: фокус — не повод падать
+            print(f"! окно игры не вывел наверх: {exc}")
+
+    t = threading.Thread(target=worker, name="game-focus", daemon=True)
+    t.start()
+    print("окно игры вывожу наверх (консоль можно свернуть)")
+    return True
+
+
+def describe_engine(exe: pathlib.Path) -> str:
+    """Одна строка про сборку движка: компилятор, размер, первые символы sha256.
+
+    2026-12-13: на двух ПК совпали все данные игры (музыка, скрипты, `_work` —
+    до sha256), но `Gothic2Notr.exe` были **разные**: MinGW `-O3` 25,2 МБ на
+    рабочем против MSVC 20,0 МБ на личном. Разницу «звучит по-другому» иначе
+    не увидеть: оба отчёта выглядят одинаково. Печатаем в `doctor` и в `play`,
+    чтобы при сравнении двух машин было что сравнивать.
+    """
+    sys.path.insert(0, str(ROOT))
+    from tools import port_lang
+    fp = port_lang.engine_fingerprint(exe)
+    if fp.get("error"):
+        return f"движок: {exe} — {fp['error']}"
+    cc = fp.get("compiler") or "компилятор неизвестен"
+    bt = f" {fp['build_type']}" if fp.get("build_type") else ""
+    mb = fp["size"] / (1024 * 1024)
+    return (f"движок: {cc}{bt}, {mb:.1f} МБ, sha256 {fp['sha256'][:12]}")
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = load_config()
     game = cfg.get("game", {})
@@ -167,6 +212,19 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if pathlib.Path(game.get("gothic2_path", "")).is_dir():
         vdf = pathlib.Path(game["gothic2_path"]) / "Data" / "Worlds.vdf"
         print(f"  {'ok  ' if vdf.exists() else 'НЕТ '}Worlds.vdf: {vdf}")
+    exe = pathlib.Path(game.get("opengothic_exe", ""))
+    if exe.is_file():
+        print("  " + describe_engine(exe))
+    if game.get("gothic2_path"):
+        try:
+            sys.path.insert(0, str(ROOT))
+            from tools import port_lang
+            res = port_lang.report(game["gothic2_path"])
+            print(f"  язык порта: {port_lang.human(res)}")
+            for src in res.get("sources", []):
+                print(f"    {src['where']}: {src['lang']}")
+        except Exception as err:                      # noqa: BLE001
+            print(f"  язык порта: не проверить ({err})")
     print("== инструменты ==")
     for exe in ("python", "git", "cmake", "ninja"):
         found = subprocess.run(["where" if os.name == "nt" else "which", exe],
@@ -639,6 +697,29 @@ def play_warnings(cfg: dict, fake: bool = False) -> list[str]:
                    "загрузится ванильный Хоринис. Поставить порт: "
                    "`install-port --zip \"D:/Gothic/G1 in G2.zip\"` "
                    "(см. docs/STAGE2_PORT.md).")
+        return out
+
+    # Язык порта — не настройка, а файлы перевода, поэтому проверяем данные.
+    # Живой случай: на рабочем ПК тексты польские, на личном русские, и оба
+    # «один и тот же порт». Догадка по имени архива тут не работает.
+    game_dir = pathlib.Path(cfg.get("game", {}).get("gothic2_path", ""))
+    try:
+        from tools import port_lang
+        res = port_lang.report(game_dir)
+        if res.get("port") and res.get("lang") not in ("ru", "?"):
+            out.append("порт не на русском (" + port_lang.LANG_NAMES.get(res["lang"], "?")
+                       + "): тексты игры будут чужими. Русский ставится одной "
+                       "командой: `launcher.py lang --ru \"D:/Gothic/G1-G2-rus.zip\"`")
+        dup = [p.name for p in (game_dir / "Data").rglob("*")
+               if p.is_file() and p.suffix.lower() in (".mod", ".vdf")
+               and p.name.lower().startswith("g1_scripts")]
+        if len(dup) > 1:
+            out.append("в Data лежит несколько G1_Scripts (" + ", ".join(dup) + "): "
+                       "движок смонтирует их все, и строки/музыка будут "
+                       "вперемешку. Оставь один — остальные убери из Data "
+                       "(`install-port` делает это сам).")
+    except Exception as exc:                     # проверка данных не должна ломать запуск
+        out.append(f"не проверил язык порта: {exc}")
     return out
 
 
@@ -716,86 +797,6 @@ def has_bridge_layer(exe: pathlib.Path) -> bool:
                 tail = chunk[-32:]
     except OSError:
         return False
-
-
-def focus_game_window(pid: int, timeout: float = 0.0) -> bool:
-    """Вывести окно процесса игры на передний план, если оно уже создано.
-
-    Вызывается из обычного foreground-процесса лаунчера после `Popen`. На
-    Windows приложение, запущенное foreground-приложением, может получить
-    фокус; короткое Alt-событие дополнительно снимает запрет Windows на
-    переключение. Ничего не делает на других ОС и не пытается искать игру по
-    имени: активируется только PID, который только что запустил этот `play`.
-    """
-    if os.name != "nt" or pid <= 0:
-        return False
-
-    import ctypes
-    from ctypes import wintypes
-
-    try:
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
-    except OSError:
-        return False
-
-    enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    user32.EnumWindows.argtypes = (enum_proc, wintypes.LPARAM)
-    user32.EnumWindows.restype = wintypes.BOOL
-    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
-    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-    user32.IsWindowVisible.argtypes = (wintypes.HWND,)
-    user32.IsWindowVisible.restype = wintypes.BOOL
-    user32.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
-    user32.GetWindow.restype = wintypes.HWND
-    user32.IsIconic.argtypes = (wintypes.HWND,)
-    user32.IsIconic.restype = wintypes.BOOL
-    user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
-    user32.ShowWindow.restype = wintypes.BOOL
-    user32.BringWindowToTop.argtypes = (wintypes.HWND,)
-    user32.BringWindowToTop.restype = wintypes.BOOL
-    user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
-    user32.SetForegroundWindow.restype = wintypes.BOOL
-    user32.GetForegroundWindow.restype = wintypes.HWND
-    user32.keybd_event.argtypes = (wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t)
-
-    def handle_value(handle: object) -> int:
-        value = getattr(handle, "value", handle)
-        return int(value or 0)
-
-    end = time.monotonic() + max(0.0, float(timeout))
-    while True:
-        matches: list[tuple[bool, int]] = []
-
-        @enum_proc
-        def collect(hwnd: int, _param: int) -> bool:
-            owner_pid = wintypes.DWORD()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner_pid))
-            if owner_pid.value == pid and user32.IsWindowVisible(hwnd):
-                # Prefer the main top-level window over owned popups.
-                owner = user32.GetWindow(hwnd, 4)  # GW_OWNER
-                matches.append((bool(handle_value(owner)), handle_value(hwnd)))
-            return True
-
-        user32.EnumWindows(collect, 0)
-        hwnd_value = next((h for owned, h in matches if not owned),
-                          matches[0][1] if matches else 0)
-        if hwnd_value:
-            hwnd = wintypes.HWND(hwnd_value)
-            user32.ShowWindow(hwnd, 9 if user32.IsIconic(hwnd) else 5)  # SW_RESTORE / SW_SHOW
-            # Same foreground-lock workaround already used by the Windows dev
-            # tools; the Alt tap is released immediately and does not type text.
-            user32.keybd_event(0x12, 0, 0, 0)  # VK_MENU down
-            user32.keybd_event(0x12, 0, 0x0002, 0)  # KEYEVENTF_KEYUP
-            user32.BringWindowToTop(hwnd)
-            user32.SetForegroundWindow(hwnd)
-            # Do not keep injecting Alt if Windows/user focus rules refused the
-            # first attempt. Poll only until the target window exists.
-            return handle_value(user32.GetForegroundWindow()) == hwnd_value
-
-        remaining = end - time.monotonic()
-        if remaining <= 0:
-            return False
-        time.sleep(min(0.1, remaining))
 
 
 GAME_DIR_NAMES = ("g2-g1mod-ru", "g2-g1mod", "Gothic II", "Gothic2")
@@ -912,6 +913,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print(f"  {'ok  ' if good else 'НЕТ '}{key}: {val or '(не найден)'}")
     exe = pathlib.Path(game.get("opengothic_exe", ""))
     if exe.is_file():
+        print("  " + describe_engine(exe))
         if has_bridge_layer(exe):
             print("  ok  наш слой в сборке есть — NPC смогут говорить")
         else:
@@ -969,20 +971,167 @@ def cmd_install_port(args: argparse.Namespace) -> int:
     sys.path.insert(0, str(ROOT))
     from tools.install_port import PortError, install, write_config
     try:
-        rep = install(pathlib.Path(args.zip), pathlib.Path(game_dir))
+        rep = install(pathlib.Path(args.zip), pathlib.Path(game_dir),
+                      replace=not getattr(args, "merge", False))
     except PortError as e:
         print(f"ошибка: {e}", file=sys.stderr)
         return 1
     print(f"порт разложен: модов {rep['mods']}, файлов _work {rep['work']}")
+    for name in rep.get("retired", []):
+        print(f"  убран лишний мод: {name} → Data/modvdf/_old")
     cfg_path = pathlib.Path(ROOT) / "launcher" / "config.json"
     if cfg_path.exists():
         write_config(cfg_path, pathlib.Path(game_dir))
     else:
         print("config.json нет — создай через `setup` либо пропиши "
               "game.mod_ini=Port.ini сам", file=sys.stderr)
+    print_lang_report(pathlib.Path(game_dir))
     print("дальше: python launcher\\launcher.py play")
     print("признак: .cache/dev/ready.json → \"world\":\"World.zen\" (Колония)")
     return 0
+
+
+def print_lang_report(game_dir: pathlib.Path) -> None:
+    """Сказать, какой язык у порта, без догадок по названию архива."""
+    from tools import port_lang
+    res = port_lang.report(game_dir)
+    print(f"язык порта: {port_lang.human(res)}")
+    for src in res.get("sources", []):
+        if src.get("lang") != "?":
+            print(f"  {src['where']}: {port_lang.LANG_NAMES.get(src['lang'], src['lang'])}")
+
+
+def cmd_window(args: argparse.Namespace) -> int:
+    """Запущенную игру — наверх, звук — в одно значение.
+
+    Отдельная команда нужна, когда `play.bat` уже запущен и окно «потерялось»
+    за консолью: перезапускать игру не нужно, достаточно вернуть фокус. Второй
+    сценарий — починить звук на уже стоящей копии, не начиная новую игру.
+    """
+    cfg = load_config()
+    if not args.focus_only:
+        from tools.game_window import repair_music
+        rep = repair_music(cfg.get("game", {}).get("gothic2_path", ""),
+                           cfg.get("game", {}).get("opengothic_exe", ""))
+        print(f"Gothic.INI: правок {len(rep['changed'])}")
+        for w in rep["warnings"]:
+            print("! " + w)
+        if not rep["changed"] and not rep["warnings"]:
+            print("  звук уже в одном значении (провайдер музыки GothicKit)")
+    from tools.game_window import activate_game_window, game_pid_by_exe
+    pid = game_pid_by_exe("Gothic2Notr.exe")
+    if not pid:
+        print("игра не запущена: нет процесса Gothic2Notr.exe")
+        return 1
+    ok = activate_game_window(pid, timeout=args.timeout)
+    print(f"pid {pid}: " + ("окно игры наверху" if ok else
+                            "не вышло вывести окно — Windows не отдала фокус"))
+    return 0 if ok else 1
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    """Что за машина, что в установке, что с веткой — и можно ли тянуть.
+
+    Зачем команда при схеме «разработка на рабочем ПК, игра на личном»:
+    `pull` в GitHub Desktop двигает файлы репозитория, а расходится у двух
+    машин не он, а установка игры (`Gothic.INI`, моды, сборка exe). Один
+    `sync` печатает и то, и другое, поэтому перед тестом видно, «та ли это
+    машина», без чтения логов и без `git` руками.
+    """
+    sys.path.insert(0, str(ROOT))
+    from tools import machine_sync
+
+    cfg = load_config()
+    game = args.game or cfg.get("game", {}).get("gothic2_path", "")
+    exe = args.exe or cfg.get("game", {}).get("opengothic_exe", "")
+    inst = machine_sync.fingerprint(game, exe) if game else {
+        "game_dir": "(не задан)", "mods": {}, "missing": [], "ini": {}, "files": {}}
+    state = machine_sync.git_state(ROOT)
+    machine_sync.print_report(inst, state)
+    warns = machine_sync.pull_plan(state, inst if game else None)
+    if warns:
+        print("== перед pull ==")
+        for w in warns:
+            print(f"  ! {w}")
+    else:
+        print("можно тянуть: ветка чистая, установка на месте")
+    if args.json:
+        import json as _json
+        pathlib.Path(args.json).write_text(
+            _json.dumps({"install": inst, "git": state}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8")
+        print(f"отпечаток для сравнения с другим ПК: {args.json}")
+    return 0
+
+
+def cmd_lang(args: argparse.Namespace) -> int:
+    """Язык порта: показать (без --ru) или поставить русский (--ru).
+
+    Зачем команда: язык порта — это не настройка, а файлы другого перевода в
+    `Data/modvdf` (`G1_Scripts` с `GOTHIC.DAT`, `G1_Textures` со шрифтами и
+    репликами). Поэтому «поставить русский» = доложить моды перевода поверх
+    установленного порта и проверить по содержимому `GOTHIC.DAT`, что язык
+    действительно русский. Догадка по имени архива не годится: под одним и тем
+    же `G1 in G2.zip` встречаются разные переводы.
+    """
+    cfg = load_config()
+    game_dir = pathlib.Path(args.game or cfg.get("game", {}).get("gothic2_path", ""))
+    if not str(game_dir) or not game_dir.is_dir():
+        print(f"нет папки игры: {game_dir or '(не задана)'}", file=sys.stderr)
+        return 2
+    sys.path.insert(0, str(ROOT))
+    from tools import port_lang
+
+    before = port_lang.report(game_dir)
+    if args.ru is None:
+        print_lang_report(game_dir)
+        for src in before.get("sources", []):
+            if src.get("lang") == "?" and "modvdf" not in src.get("where", ""):
+                print(f"  {src['where']}: язык не определён")
+        if before.get("lang") != "ru":
+            found = port_lang.ru_archives()
+            if found:
+                print("кандидаты на русский перевод: "
+                      + ", ".join(str(p) for p in found))
+                print(f"поставить: launcher.py lang --ru \"{found[0]}\"")
+        return 0
+
+    from tools.install_port import PortError, install
+    if args.ru:
+        archive = pathlib.Path(args.ru)
+    else:
+        found = port_lang.ru_archives()
+        if not found:
+            print("не нашёл русский архив порта (искал *.zip с 'rus' в "
+                  "D:/Gothic, C:/Games, C:/Temp)", file=sys.stderr)
+            print("укажи вручную: launcher.py lang --ru \"D:/Gothic/G1-G2-rus.zip\"",
+                  file=sys.stderr)
+            return 2
+        archive = found[0]
+        print(f"нашёл архив: {archive}")
+    try:
+        # replace=False: в русском архиве нет Port.ini и части модов (миры,
+        # анимации) — их нельзя затирать, иначе мир перестанет грузиться.
+        rep = install(archive, game_dir, replace=False, dry_run=args.dry_run)
+    except PortError as e:
+        print(f"ошибка: {e}", file=sys.stderr)
+        return 1
+    print(f"перевод разложен: файлов {rep['copied']}, _work {rep['work']}")
+    if args.dry_run:
+        return 0
+    from tools.install_port import fix_vdf_names
+    ini = game_dir / "System" / "Port.ini"
+    if ini.is_file():
+        fix_vdf_names(ini, game_dir)
+    after = port_lang.report(game_dir)
+    print(f"язык до: {port_lang.LANG_NAMES.get(before.get('lang'), '?')}, "
+          f"после: {port_lang.LANG_NAMES.get(after.get('lang'), '?')}")
+    if after.get("lang") == "ru":
+        print("готово: порт русский")
+        return 0
+    print("! после установки язык не определился как русский — проверь, что "
+          "архив содержит G1_Scripts с русским GOTHIC.DAT", file=sys.stderr)
+    return 1
 
 
 def cmd_play(args: argparse.Namespace) -> int:
@@ -1009,6 +1158,26 @@ def cmd_play(args: argparse.Namespace) -> int:
                   "на запасной бесплатный")
     except Exception as exc:                     # конфиг битый — скажем об этом
         print(f"! не разобрал пресет/провайдера: {exc}")
+
+    # Настройки звука — до запуска. Жалоба 2026-12-13 (рабочий ПК): «загрузка
+    # как будто музыка Г1 и Г2 смешались», на личном ПК то же самое не звучало.
+    # Код движка у обоих ПК один и тот же (сборка без изменений), значит
+    # причина — `Gothic.INI`: выбор синтезатора и громкость. Приводим к одному
+    # значению сами и говорим, что поправили, — иначе человек правит меню игры
+    # и не понимает, почему «настройка не держится» (два Gothic.INI: в System и
+    # рядом с exe).
+    if not args.fake:
+        try:
+            from tools.game_window import repair_music
+            rep = repair_music(game.get("gothic2_path", ""),
+                               game.get("opengothic_exe", ""))
+            if rep["changed"]:
+                print(f"звук: поправил {len(rep['changed'])} настроек в Gothic.INI "
+                      f"(один провайдер музыки, громкость)")
+            for w in rep["warnings"]:
+                print("! " + w)
+        except Exception as exc:                 # настройки не должны мешать играть
+            print(f"! звук: не смог проверить Gothic.INI: {exc}")
 
     # Порт мог остаться за процессом, который мы не сможем опознать (у него
     # пустая командная строка). Решаем это ДО подъёма своего моста: иначе
@@ -1104,6 +1273,9 @@ def cmd_play(args: argparse.Namespace) -> int:
         print("укажи его в launcher/config.json → game.opengothic_exe")
         stop_bridge()
         return 1
+
+    if not getattr(args, "quiet", False):
+        print(describe_engine(exe))
 
     ready = pathlib.Path(args.ready or (ROOT / ".cache" / "dev" / "ready.json"))
     ready.parent.mkdir(parents=True, exist_ok=True)
@@ -1207,13 +1379,33 @@ def cmd_play(args: argparse.Namespace) -> int:
                              stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
-    # `play.bat` остаётся живым и ждёт маркер мира; без явного переключения
-    # Windows оставляет поверх полноэкранной игры консоль лаунчера. Перебирать
-    # чужие окна нельзя: фокусируем только окно PID, созданного этим запуском.
-    if focus_game_window(gproc.pid, timeout=10.0):
-        print("окно игры на переднем плане")
-    else:
-        print("не удалось вывести окно игры на передний план")
+    # 2.5. Окно игры — наверх, консоль — с дороги.
+    #
+    # Жалоба 2026-12-13 (рабочий ПК): «play.bat не переключает на игру, консоль
+    # мешает». На личном ПК эффекта не было, потому что там игру запускали
+    # вручную из Explorer: у нового окна фокус появляется сам. Здесь игру
+    # стартует `launcher.py`, а он живёт в окне `cmd`, которое остаётся
+    # активным; полноэкранное окно OpenGothic при этом не забирает фокус.
+    # Без явного переключения Windows оставляет поверх игры консоль лаунчера.
+    #
+    # Фокус ждёт окно в отдельном потоке: окно Vulkan создаётся через
+    # несколько секунд после `Popen`, а `play` уже должен ждать маркер мира.
+    # Перебирать чужие окна нельзя: активируется только PID этого запуска.
+    if not args.window and not args.no_focus:
+        focus_game_window(gproc)
+        # Консоль — за окно игры, сразу после того как отдали приказ о фокусе.
+        # Ждать сам фокус нельзя: окна ещё нет несколько секунд, и всё это
+        # время перед глазами оставалось бы чёрное окно `cmd`. `play.bat`
+        # сворачивает своё окно сам, но лаунчер запускают и прямо
+        # (`python launcher/launcher.py play`).
+        try:
+            from tools.game_window import hide_own_console
+            if hide_own_console():
+                print("консоль свёрнута — развернуть: кнопка на панели задач")
+        except Exception:                          # ok: это удобство, не логика
+            pass
+    elif args.no_focus:
+        print("(--no-focus: окно игры не вывожу наверх)")
 
     # 3. Ждём именно мир, а не таймаут: маркер пишет сам движок после загрузки.
     print(f"жду загрузку мира (маркер {ready})…")
@@ -1296,7 +1488,30 @@ def main(argv: list[str] | None = None) -> int:
     ip.add_argument("--zip", required=True,
                     help="архив порта, напр. 'D:/Gothic/G1 in G2.zip'")
     ip.add_argument("--game", default="", help="копия игры G2 (по умолчанию из конфига)")
+    ip.add_argument("--merge", action="store_true",
+                    help="дополнить установку (архив без Port.ini: перевод, "
+                         "часть модов) — нужно для русской версии поверх польской")
     ip.set_defaults(func=cmd_install_port)
+
+    gw = sub.add_parser("window", help="вывести запущенную игру наверх и починить звук")
+    gw.add_argument("--focus-only", action="store_true",
+                    help="только окно: не трогать Gothic.INI")
+    gw.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
+    gw.add_argument("--timeout", type=float, default=10.0)
+    gw.set_defaults(func=cmd_window)
+
+    sy = sub.add_parser("sync", help="что за машина: установка и состояние ветки")
+    sy.add_argument("--game", default="", help="папка игры (по умолчанию из конфига)")
+    sy.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
+    sy.add_argument("--json", default="", help="записать отпечаток для сравнения с другим ПК")
+    sy.set_defaults(func=cmd_sync)
+
+    lg = sub.add_parser("lang", help="какой язык у порта и как поставить русский")
+    lg.add_argument("--ru", nargs="?", const="", default=None, metavar="АРХИВ",
+                    help="поставить русский перевод: архив RU-порта (без значения — найти сам)")
+    lg.add_argument("--game", default="", help="папка игры (по умолчанию из конфига)")
+    lg.add_argument("--dry-run", action="store_true")
+    lg.set_defaults(func=cmd_lang)
 
     k = sub.add_parser("key")
     ksub = k.add_subparsers(dest="sub", required=True)
@@ -1357,6 +1572,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="вернуть скриптовые диалоги Готики (меню с готовыми вариантами)")
     pl.add_argument("--window", action="store_true",
                     help="окно вместо полного экрана (для снимков; в окне курсор и камера мышью не работают)")
+    pl.add_argument("--no-focus", action="store_true",
+                    help="не выводить окно игры наверх (по умолчанию выводим: "
+                         "иначе консоль остаётся перед игрой)")
     pl.set_defaults(func=cmd_play)
 
     args = ap.parse_args(argv)

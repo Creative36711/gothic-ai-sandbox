@@ -26,7 +26,10 @@ param(
   [int]   $HintWait  = 7,      # подсказка печатается через 4 с после мира
   [string]$PlayArgs = '',        # доп. аргументы лаунчеру, например '--save-after 50'
   [switch]$SkipKeys,
-  [switch]$Window               # оконный режим (для сравнения «курсор виден»)
+  [switch]$Window,              # оконный режим (для сравнения «курсор виден»)
+  # Оставить игру и мост открытыми: только когда человек сам смотрит результат.
+  # По умолчанию прогон убирает за собой (AGENTS.md).
+  [switch]$Keep
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,10 +60,11 @@ public class LiveWin {
 }
 
 function Get-GameProc {
-  $all = @(Get-Process Gothic2Notr -ErrorAction SilentlyContinue)
-  if ($all.Count -eq 0) { return $null }
-  $all[0].Refresh()
-  return $all[0]
+  if (-not $script:OwnGame) { return $null }
+  $p = Get-Process -Id $script:OwnGame.Id -ErrorAction SilentlyContinue
+  if (-not $p -or $p.ProcessName -ne 'Gothic2Notr' -or $p.StartTime -ne $script:OwnGame.StartTime) { return $null }
+  $p.Refresh()
+  return $p
 }
 
 function Save-Screen([string]$file) {
@@ -93,8 +97,33 @@ function Get-GothicPath {
   return $cfg.game.opengothic_path
 }
 
-# 1. Игра могла остаться от прошлого прогона: тогда окно чужое, а мост занят.
-Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
+# За собой убираем всегда (AGENTS.md): и при успехе, и при ошибке, и при Ctrl+C.
+# До этой правки прогон оставлял игру открытой и мост на порту 8770 — человек
+# получал закрытый чат, а следующий прогон падал на «порт занят».
+$script:OwnGame = $null
+$script:OwnBridge = $null
+function Stop-OwnRuns {
+  if ($Keep) { Write-Output '(-Keep: игру и мост не закрываю)'; return }
+  if ($script:OwnGame) {
+    $p = Get-Process -Id $script:OwnGame.Id -ErrorAction SilentlyContinue
+    if ($p -and $p.StartTime -eq $script:OwnGame.StartTime -and $p.ProcessName -eq 'Gothic2Notr') {
+      Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      Write-Output 'игра закрыта'
+    }
+  }
+  if ($script:OwnBridge) {
+    $p = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $script:OwnBridge.ProcessId)
+    if ($p -and $p.CreationDate -eq $script:OwnBridge.CreationDate -and $p.CommandLine -match 'ai_director serve') {
+      Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+trap { Stop-OwnRuns; break }
+try {
+
+# Не вмешиваемся в уже работающую игру или чужой мост.
+if (Get-Process Gothic2Notr -ErrorAction SilentlyContinue) { throw 'Game already running' }
+if (Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue) { throw 'Port 8770 already in use' }
 Start-Sleep -Milliseconds 800
 
 # 2. Запуск через лаунчер: маркер мира и мост — его работа, не наша.
@@ -105,6 +134,9 @@ $env:PYTHONUTF8 = '1'
 $out = & $Python @args 2>&1
 $out | ForEach-Object { $_.ToString() }
 Write-Output ('launcher RC=' + $LASTEXITCODE)
+$script:OwnGame = Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
+$conn = Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($conn) { $script:OwnBridge = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $conn.OwningProcess) }
 
 Start-Sleep -Seconds $MenuWait
 
@@ -154,4 +186,12 @@ if (Test-Path $log) {
   } catch {
     Write-Output ('log read failed: ' + $_.Exception.Message)
   }
+}
+}
+finally {
+  Stop-OwnRuns
+  # Считаем до подстановки в строку — иначе печать может соврать про «игра=1».
+  $leftGame   = @(Get-Process Gothic2Notr -ErrorAction SilentlyContinue).Count
+  $leftBridge = @(Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue).Count
+  Write-Output ('после прогона: игра=' + $leftGame + ', порт 8770=' + $leftBridge)
 }

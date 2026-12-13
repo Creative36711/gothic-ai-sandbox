@@ -18,6 +18,7 @@
 #include "game_shot.h"
 #include "gothic_ai_dev.h"
 #include "line_board.h"
+#include "key_capture.h"
 #include "player_input.h"
 #include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
 
@@ -1196,6 +1197,10 @@ static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
 // Клавиша дошла до окна игры — хук в `MainWindow::keyDownEvent` (см.
 // tools/dev/update-upstream.ps1, хук `keys`). true — событие разобрано
 // здесь и дальше движку идти не должно.
+static KeyCapture capturedKeys;
+
+void onInputKeyDown(int key) { capturedKeys.press(key); }
+
 bool onWindowKey(Tempest::KeyEvent& e) {
   auto& s = st();
   // Поле открыто либо действует пауза после реплики: все клавиши наши.
@@ -1206,6 +1211,7 @@ bool onWindowKey(Tempest::KeyEvent& e) {
       Tempest::Log::i("[bridge] Esc: клавиатура захвачена; поле=",
                       s.playerInput.isOpen() ? "открыто" : "закрыто",
                       ", журнал=", s.lineBoard.visible() ? "виден" : "скрыт");
+    capturedKeys.press(static_cast<int>(e.key));
     e.accept();
     return true;
     }
@@ -1214,30 +1220,38 @@ bool onWindowKey(Tempest::KeyEvent& e) {
   if(e.key==Tempest::Event::K_ESCAPE && dialogueActive()) {
     const std::string who = s.pendingAskNpc.empty() ? s.dialogNpc : s.pendingAskNpc;
     endDialogueByPlayer(who, s.ws.connected());
+    capturedKeys.press(static_cast<int>(e.key));
     e.accept();
     return true;
     }
   // Журнал ещё висит на экране, но окно «в диалоге» уже истекло: игрок видит
   // реплики и потому ждёт, что Esc закроет разговор, а не откроет меню.
   // Гасим журнал и съедаем клавишу — видимое и поведение совпадают.
+  //
+  // Здесь же ставим паузу на повторный Esc. Раньше она ставилась только в
+  // `endDialogueByPlayer`, то есть при живом разговоре. А самый частый случай
+  // другой: игрок ответил (Enter), реплики ещё на экране, он жмёт Esc — этот
+  // Esc гасил журнал и НЕ ставил окно, поэтому второй Esc через полсекунды
+  // открывал главное меню. Со стороны это выглядит так: «нажал Esc один раз,
+  // а меню открылось» — то самое «нет выхода из диалога».
   if(e.key==Tempest::Event::K_ESCAPE && st().lineBoard.visible()) {
     st().lineBoard.hide();
+    st().quietAfterEscMs = nowMs() + 8000;
+    Tempest::Log::i("[bridge] Esc: закрыл журнал и жду, второй Esc меню не откроет");
+    capturedKeys.press(static_cast<int>(e.key));
     e.accept();
     return true;
     }
-  // Только что закрыли разговор по Esc: реплики ещё в памяти, на экране
-  // ничего, и человек жмёт Esc второй раз «чтобы закрылось окончательно», а
-  // получает меню (живой прогон 2026-12-13). Даём окно на второй Esc.
-  // Заодно это защита от дребезга клавиши.
-  {
-  auto& st0 = st();
-  if(e.key==Tempest::Event::K_ESCAPE && nowMs() < st0.quietAfterEscMs) {
+  if(e.key==Tempest::Event::K_ESCAPE && nowMs() < s.quietAfterEscMs) {
     Tempest::Log::i("[bridge] Esc после выхода из разговора: меню не открываю",
-                    " (ещё ", st0.quietAfterEscMs - nowMs(), " мс)");
+                    " (ещё ", s.quietAfterEscMs - nowMs(), " мс)");
+    capturedKeys.press(static_cast<int>(e.key));
     e.accept();
     return true;
     }
-  }
+  // Новый не перехваченный down снимает возможную устаревшую запись, если
+  // отпускание предыдущего нажатия обработал виджет или окно потеряло фокус.
+  capturedKeys.forget(static_cast<int>(e.key));
   // Что видит игрок на каждом Esc — по логу понятно без гаданий.
   if(e.key==Tempest::Event::K_ESCAPE) {
     const bool dlg = dialogueActive();
@@ -1248,6 +1262,31 @@ bool onWindowKey(Tempest::KeyEvent& e) {
                     " — отдаю движку (откроется меню)");
     }
   return false;
+  }
+
+// Отпускание клавиши — второй, отдельный путь движка.
+//
+// Разбор живого кода upstream (`MainWindow::keyUpEvent`): меню, инвентарь и
+// журнал открываются ИМЕННО ЗДЕСЬ, при отпускании клавиши, а не при нажатии.
+// Наш прежний хук стоял только в `keyDownEvent`, поэтому:
+//   * Esc «не закрывал диалог»: нажатие мы съедали, а отпускание доходило до
+//     движка и открывало главное меню (в логе после этого не было ни одного
+//     снимка мира — игра стояла в меню);
+//   * во время набора буквы `i`/`j`/`l` открывали инвентарь и журнал, потому
+//     что `player.onKeyPressed` живёт в keyDown, а меню/инвентарь — в keyUp.
+// Теперь оба события проходят через нас.
+bool onWindowKeyUp(Tempest::KeyEvent& e) {
+  auto& s = st();
+  const bool captured = inputCaptured();
+  if(!capturedKeys.release(static_cast<int>(e.key), captured))
+    return false;
+  // Меню и инвентарь реагируют на отпускание: пропустить его значит открыть
+  // окно поверх диалога прямо во время набора реплики.
+  if(e.key==Tempest::Event::K_ESCAPE)
+    Tempest::Log::i("[bridge] Esc: отпускание съедено (",
+                    s.playerInput.isOpen() ? "идёт набор" : "пауза после реплики", ")");
+  e.accept();
+  return true;
   }
 
 bool railsOff() {

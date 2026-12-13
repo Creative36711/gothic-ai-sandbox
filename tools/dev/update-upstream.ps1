@@ -61,6 +61,14 @@ $HOOKS = @(
      Anchor='void MainWindow::keyDownEvent(KeyEvent &event) {';
      Marker='// gothic-ai: hook keys';
      Code='  if(GothicAi::onWindowKey(event)) { return; }' },
+  # Отпускание клавиши — ВТОРОЙ путь движка. Меню (Esc) и инвентарь в
+  # `MainWindow::keyUpEvent` открываются именно здесь, при отпускании. Без
+  # этого хука нажатие мы съедали, а отпускание открывало меню — отсюда и
+  # «Esc не закрывает диалог», и «во время набора открываются окна».
+  @{ Id='keys_up'; File='common\mainwindow.cpp';
+     Anchor='void MainWindow::keyUpEvent(KeyEvent &event) {';
+     Marker='// gothic-ai: hook keys_up';
+     Code='  if(GothicAi::onWindowKeyUp(event)) { return; }' },
   @{ Id='main'; File='game\main.cpp';
      Anchor='  Gothic               gothic;';
      Marker='// gothic-ai: hook main';
@@ -71,8 +79,33 @@ function Say([string]$msg, [string]$color = 'Gray') { Write-Host $msg -Foregroun
 function Fail([string]$msg) { Say "СТОП: $msg" 'Red'; exit 1 }
 
 function Invoke-Git([string[]]$argv, [string]$Where) {
-  $out = & git -C $Where @argv 2>&1
-  if($LASTEXITCODE -ne 0) { Fail ("git " + ($argv -join ' ') + "`n" + ($out -join "`n")) }
+  # НЕ `2>&1`. git пишет прогресс и обычные сообщения в stderr, PowerShell 5.1
+  # с `$ErrorActionPreference='Stop'` считает первую же такую строку
+  # ошибкой — и скрипт падал на успешном `checkout -B` («Reset branch» в
+  # stderr, код возврата 0). Из-за этого переклейка хуков не работала вовсе:
+  # ветка сбрасывалась, а сборка не запускалась.
+  # Без `2>&1` вообще. PowerShell 5.1 с `$ErrorActionPreference='Stop'` делает
+  # ошибку из первой строки stderr, даже когда код возврата 0 и это обычное
+  # сообщение git («Reset branch ...»). Проверено трижды на ПК: `2>&1` в любом
+  # виде роняет скрипт на успешном checkout, а фильтр по типу записи не успевает
+  # сработать. Поэтому stderr отбрасывается, а при реальном коде возврата
+  # текст ошибки берётся отдельным вызовом.
+  # $ErrorActionPreference='Stop' (стоит в начале скрипта ради падений на
+  # файлах) делает исключение из ЛЮБОЙ строки stderr — в том числе когда git
+  # пишет туда «Reset branch 'gothic-ai-work'» при успешном checkout и код
+  # возврата 0. Из-за этого переклейка хуков не работала вообще: скрипт
+  # умирал на переключении ветки. Здесь ожидаемо «шумный» git, поэтому
+  # строгий режим снимается только на время вызова, а ошибка определяется по
+  # коду возврата, как и положено.
+  $prevEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $out  = & git -C $Where @argv 2>&1
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prevEap
+  }
+  if($code -ne 0) { Fail ("git " + ($argv -join ' ') + "`n" + ($out -join "`n")) }
   return $out
 }
 
@@ -86,7 +119,9 @@ Say "upstream: $curBranch @ $curSha"
 
 # --- Rollback ----------------------------------------------------------------
 if($Rollback) {
-  $prev = (Invoke-Git @('rev-parse','--short','gothic-ai-work@{1}') $Upstream) -join ''
+  # `-c core.quotepath=false`: иначе git экранирует кириллицу в путях, и
+  # PowerShell 5.1 превращает это в мусор в сообщении об ошибке.
+  $prev = (Invoke-Git @('-c','core.quotepath=false','rev-parse','--short','gothic-ai-work@{1}') $Upstream) -join ''
   if(-not $prev) { Fail 'нет предыдущего состояния ветки gothic-ai-work' }
   Say "откат на $prev" 'Yellow'
   Invoke-Git @('checkout','-B',$Branch,$prev) $Upstream | Out-Null
@@ -122,8 +157,29 @@ if($Check) { Say ''; Say '-Check: больше ничего не делаю'; ex
 # --- 2. ветка и переклейка хуков --------------------------------------------
 if($Apply) {
   Say ''
-  Say "переключаюсь на ветку $Branch от origin/master" 'Cyan'
-  Invoke-Git @('checkout','-B',$Branch,'origin/master') $Upstream | Out-Null
+  # База переклейки — ЗАФИКСИРОВАННЫЙ коммит из engine/upstream_pin.json, а не
+  # origin/master. Живой случай 2026-12-13: ветка ушла на свежий master (ветка
+  # upstream переименована, master отстал на 8 коммитов, история переписана),
+  # и сборка перестала совпадать с тем, что проверено и вшито в пин.
+  $pinFile = Join-Path $Repo 'engine\upstream_pin.json'
+  $base = 'origin/master'
+  if(Test-Path $pinFile) {
+    $pin = Get-Content $pinFile -Raw | ConvertFrom-Json
+    if($pin.commit) {
+      # Проверка без редиректа в подвыражении: PowerShell 5.1 его не разбирает
+      # («неверный токен '2>'»). Вывод гасим присваиванием, код читаем сразу.
+      $probe  = & git -C $Upstream rev-parse --verify --quiet "$($pin.commit)^{commit}"
+      $hasPin = ($LASTEXITCODE -eq 0) -and ($probe -ne $null)
+      if($hasPin) { $base = $pin.commit; Say "база: пин $($pin.commit.Substring(0,8)) из upstream_pin.json" 'Cyan' }
+      else { Fail "пина $($pin.commit.Substring(0,8)) нет в клоне; не переключаюсь на другую версию" }
+    }
+  }
+  Say "переключаюсь на ветку $Branch от $base" 'Cyan'
+  # Никогда не стираем локальную работу движка. -Force разрешает повторную
+  # сборку, но НЕ означает согласия на потерю изменений.
+  $dirty = @(Invoke-Git @('status','--porcelain','--untracked-files=normal') $Upstream)
+  if($dirty.Count -gt 0) { Fail 'клон движка содержит изменения; сохраните их перед переклейкой. Ничего не сброшено.' }
+  Invoke-Git @('checkout','-B',$Branch,$base) $Upstream | Out-Null
 
   foreach($h in $HOOKS) {
     $path = Join-Path $Upstream $h.File
@@ -134,15 +190,26 @@ if($Apply) {
       # Маркер есть, но код под ним мог устареть: хук мы уже правили
       # (inputCaptured -> onWindowKey). Сверяем строку после маркера с
       # ожидаемым кодом и переписываем её, если различается.
+      # Комментарий-метка стоит отдельной строкой, а вызов — следующей. Ищем
+      # маркер вместе с завершающим переводом строки: иначе «строка после
+      # маркера» — это остаток комментария, сравнение с кодом всегда даёт
+      # «устарело», и вызов вставляется ещё раз в ТУ ЖЕ строку. Проверено на
+      # ПК: в gamescript.cpp получилось два вызова подряд, а сборка с
+      # -Werror=misleading-indentation встала.
       $mi     = $text.IndexOf($h.Marker)
-      $after  = $text.Substring($mi + $h.Marker.Length)
-      $nl     = $after.IndexOf("`n")
-      $cur    = if($nl -ge 0) { $after.Substring(0, $nl) } else { $after }
-      if($cur.Contains($h.Code.Trim())) { Say "  $($h.Id): уже на месте"; continue }
+      $lineStart = $text.LastIndexOf("`n", $mi)
+      $lineStart = if($lineStart -lt 0) { 0 } else { $lineStart + 1 }
+      $lineEnd   = $text.IndexOf("`n", $mi)
+      $lineEnd   = if($lineEnd -lt 0) { $text.Length } else { $lineEnd }
+      $nextStart = if($lineEnd -lt $text.Length) { $lineEnd + 1 } else { $lineEnd }
+      $nextEnd   = $text.IndexOf("`n", $nextStart)
+      $nextEnd   = if($nextEnd -lt 0) { $text.Length } else { $nextEnd }
+      $next      = $text.Substring($nextStart, $nextEnd - $nextStart)
+      if($next.Trim() -eq $h.Code.Trim()) { Say "  $($h.Id): уже на месте"; continue }
       Say "  $($h.Id): код хука устарел — переписываю" 'Yellow'
-      $head   = $text.Substring(0, $mi + $h.Marker.Length)
-      $tail   = if($nl -ge 0) { $text.Substring($mi + $h.Marker.Length + $nl + 1) } else { '' }
-      $text   = $head + "`r`n  " + $h.Code + $tail
+      $head = $text.Substring(0, $nextStart)
+      $tail = if($nextEnd -lt $text.Length) { $text.Substring($nextEnd) } else { '' }
+      $text = $head + "  " + $h.Code + $tail
       [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
       continue
       }
@@ -169,15 +236,53 @@ if($Apply) {
     $insertAt = $idx + $h.Anchor.Length
     $patch = "`r`n  " + $h.Marker + "`r`n" + $h.Code
     $text = $text.Insert($insertAt, $patch)
-    # include — один раз на файл
+    # include — один раз на файл, и ОТДЕЛЬНОЙ строкой перед первым #include.
+    # Раньше он вставлялся в середину слова: `IndexOf('#include')` попадает в
+    # первый символ директивы, и получалось `#include "ai/..."#include ...` —
+    # компилятор ругался на «extra tokens at end of #include directive».
     if($text -notmatch [regex]::Escape('ai/gothic_ai_dev.h')) {
-      $inc = "`r`n#include `"ai/gothic_ai_dev.h`""
       $firstInc = $text.IndexOf('#include')
       if($firstInc -lt 0) { Fail "нет ни одного #include в $($h.File)" }
-      $text = $text.Insert($firstInc, $inc.TrimStart("`r","`n"))
+      $lineStartInc = $text.LastIndexOf("`n", $firstInc)
+      $lineStartInc = if($lineStartInc -lt 0) { 0 } else { $lineStartInc + 1 }
+      $inc = "#include `"ai/gothic_ai_dev.h`"`r`n"
+      $text = $text.Insert($lineStartInc, $inc)
     }
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
     Say "  $($h.Id): вставлен" 'Green'
+  }
+
+  # Проверка после переклейки: битая директива не должна дойти до компилятора.
+  # Ошибка «extra tokens at end of '#include' directive» стоит минуты сборки,
+  # а ловится одной строкой здесь.
+  foreach($h in $HOOKS) {
+    $path = Join-Path $Upstream $h.File
+    $line = (Get-Content $path -Encoding UTF8 | Where-Object { $_ -match 'gothic_ai_dev\.h.*#include' })
+    if($line) { Fail "после переклейки в $($h.File) склеенная директива: $line" }
+    if(-not ((Get-Content $path -Encoding UTF8) -match [regex]::Escape('#include "ai/gothic_ai_dev.h"'))) {
+      Fail "в $($h.File) нет include нашего заголовка — переклейка не сработала"
+    }
+  }
+  Say '  проверка вставок: директива include отдельной строкой' 'Green'
+
+  # --- 2b. линковка ws2_32 (bridge_net) ------------------------------------
+  # Наш `bridge_net.cpp` работает с сокетами. Под MSVC ссылку даёт
+  # `#pragma comment(lib,"ws2_32.lib")` в самом файле, а MinGW прагму
+  # игнорирует — и линковка требует ws2_32 явно, иначе
+  # `undefined reference to __imp_send/__imp_recv/__imp_select`. Проверено на
+  # ПК 2026-12-13: скрипт собирал объектники, а падал на линковке, потому что
+  # этот шаг потерялся при переписывании скрипта (был в `7eb0abf`).
+  $cmPath = Join-Path $Upstream 'CMakeLists.txt'
+  $cmText = [System.IO.File]::ReadAllText($cmPath)
+  $cmOld  = 'target_link_libraries(${PROJECT_NAME} shlwapi DbgHelp)'
+  $cmNew  = 'target_link_libraries(${PROJECT_NAME} shlwapi DbgHelp ws2_32)'
+  if($cmText.Contains($cmNew)) {
+    Say '  CMakeLists: ws2_32 уже есть'
+  } elseif($cmText.Contains($cmOld)) {
+    [System.IO.File]::WriteAllText($cmPath, $cmText.Replace($cmOld, $cmNew), (New-Object System.Text.UTF8Encoding($false)))
+    Say '  CMakeLists: + ws2_32 (bridge_net)' 'Green'
+  } else {
+    Fail 'не нашёл WIN32 target_link_libraries(shlwapi DbgHelp) в корневом CMakeLists — обнови скрипт'
   }
 
   # --- 3. наш слой в common/ai ---------------------------------------------
@@ -185,7 +290,7 @@ if($Apply) {
   New-Item -ItemType Directory -Path $dst -Force | Out-Null
   $src = Join-Path $Repo 'engine\integration'
   foreach($f in 'gothic_ai_dev.h','gothic_ai_dev.cpp','bridge_net.h','bridge_net.cpp','bridge_game.h','bridge_game.cpp','player_input.h','player_input.cpp',
-            'game_shot.h','game_shot.cpp','line_board.h','line_board.cpp') {
+            'game_shot.h','game_shot.cpp','line_board.h','line_board.cpp','key_capture.h') {
     Copy-Item (Join-Path $src $f) $dst -Force
   }
   Say "  наш слой скопирован в common\ai" 'Green'
@@ -193,19 +298,35 @@ if($Apply) {
   # --- 4. сборка -----------------------------------------------------------
   Say ''
   Say 'повторная конфигурация (CMake GLOB не видит новые файлы без неё)' 'Cyan'
-  & cmake -S $Upstream -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | Select-Object -Last 3 | ForEach-Object { Say "  $_" }
+  # cmake/ninja пишут предупреждения в stderr, и при $ErrorActionPreference=Stop
+  # это ошибка ещё до проверки кода возврата: «CMake Warning (deprecated)» ронял
+  # скрипт на успешной конфигурации. Тот же приём, что в Invoke-Git: строгий
+  # режим снимается вокруг внешней команды, успех определяется кодом возврата.
+  $prevEap2 = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & cmake -S $Upstream -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | Select-Object -Last 3 | ForEach-Object { Say "  $_" }
+  } finally { $ErrorActionPreference = $prevEap2 }
   if($LASTEXITCODE -ne 0) { Fail 'cmake не прошёл' }
 
   Say 'сборка…' 'Cyan'
   $t0 = Get-Date
-  & cmake --build $BuildDir 2>&1 | Select-Object -Last 15 | ForEach-Object { Say "  $_" }
+  $prevEap3 = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & cmake --build $BuildDir 2>&1 | Select-Object -Last 15 | ForEach-Object { Say "  $_" }
+  } finally { $ErrorActionPreference = $prevEap3 }
   if($LASTEXITCODE -ne 0) { Fail 'сборка не прошла: смотри ошибки выше (это штатный сигнал — upstream сменил API)' }
   Say ("  собрано за {0:N0} с" -f ((Get-Date) - $t0).TotalSeconds) 'Green'
 
   # --- 5. smoke ------------------------------------------------------------
   Say ''
   Say 'smoke: игра + мост' 'Cyan'
-  & (Join-Path $Repo 'tools\dev\update-upstream-smoke.ps1') -Root $Root -BuildDir $BuildDir -Sec $SmokeSec
+  $prevEap4 = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & (Join-Path $Repo 'tools\dev\update-upstream-smoke.ps1') -Root $Root -BuildDir $BuildDir -Sec $SmokeSec
+  } finally { $ErrorActionPreference = $prevEap4 }
   if($LASTEXITCODE -ne 0) { Fail 'smoke не прошёл — смотри вывод выше. Откат: -Rollback' }
 
   Say ''
