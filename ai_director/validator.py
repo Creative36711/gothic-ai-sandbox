@@ -45,7 +45,11 @@ NEEDS_ALIVE = {
     "move_to_pos", "change_routine", "play_anim", "ask_player",
 }
 
-ATTITUDES = {"FRIEND", "NEUTRAL", "HOSTILE", "FEAR"}
+# Ровно то, что есть в движке (Attitude: HOSTILE/ANGRY/NEUTRAL/FRIENDLY).
+# `FEAR` не существует в порте G1: раньше значение принималось валидатором,
+# уходило в движок и отклонялось там — модель теряла ход на «ненастоящий»
+# инструмент. Отсекаем здесь, до отправки.
+ATTITUDES = {"FRIEND", "NEUTRAL", "ANGRY", "HOSTILE"}
 EMOTIONS = {"NEUTRAL", "FRIENDLY", "ANGRY", "SUSPICIOUS", "AFRAID", "MOCKING", "TIRED", "THREAT"}
 SLOTS = {"melee", "ranged", "armor", "torch", "unequip"}
 WEATHERS = {"SUNNY", "RAIN", "STORM", "FOG", "NIGHT_FOG"}

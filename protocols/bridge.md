@@ -85,6 +85,13 @@ Director обязан фильтровать вызовы LLM по этому с
 Ограничение: `npcs_nearby` — только радиус восприятия игрока (обычно ≤ 30 NPC).
 Полный список живёт в БД движка и в `ai_director` не передаётся.
 
+`attitude` — отношение **к игроку**, из `Npc::attitude()` (это `permAttitude`,
+его же читает `GameScript::personAttitude`). Значения — ровно те, что есть в
+движке: `HOSTILE`, `ANGRY`, `NEUTRAL`, `FRIEND`; `ATT_NULL` (личного отношения
+нет, работает таблица гильдий) отдаётся как `NEUTRAL`. `is_in_combat` — это
+состояние `ZS_Attack`, а не намерение. До 2026-12-13 оба поля были константами
+в снимке (`NEUTRAL` / `false`): режиссёр не видел ни вражды, ни драки.
+
 ### 2.3 `event` (то, на что реагирует режиссёр)
 
 ```json
@@ -176,11 +183,13 @@ Director обязан фильтровать вызовы LLM по этому с
 
 ## 4. Примитивы (tools.json, OpenAI function calling)
 
-Черновик 30 функций. Полная JSON-схема — `scripts_tools/tools.json`.
+Черновик 32 функций. Полная JSON-схема — `scripts_tools/tools.json`
+(`python scripts_tools/gen_tools.py`; правится только генератор).
 
 | группа | tool | ключевые аргументы |
 |---|---|---|
-| коммуникация | `npc_say` | `npc_id`, `text`, `emotion_anim` |
+| коммуникация | `npc_say` — **исполняется движком** | `npc_id`, `text`, `emotion_anim` |
+| | `ask_player` — **исполняется движком** | `npc_id`, `hint` |
 | | `npc_whisper_or_shout` | `npc_id`, `text`, `radius` |
 | | `npc_emote` | `npc_id`, `emotion_anim` |
 | | `dialog_choice` | `npc_id`, `options[]` |
@@ -188,7 +197,7 @@ Director обязан фильтровать вызовы LLM по этому с
 | | `open_trade_window` | `npc_id`, `multiplier` |
 | | `equip_item` | `npc_id`, `item_code`, `slot` |
 | | `spawn_item` | `world_name`, `waypoint_name`, `item_code`, `count` |
-| отношения | `set_attitude` | `npc_id`, `target_id`, `value` |
+| отношения | `set_attitude` — **исполняется движком** | `npc_id`, `target_id`, `value` |
 | | `set_guild_relation` | `guild_a`, `guild_b`, `value` |
 | | `start_combat` | `npc_id`, `target_id`, `lethal` |
 | | `stop_combat` | `npc_id` |

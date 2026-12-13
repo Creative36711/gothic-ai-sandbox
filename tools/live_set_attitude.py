@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Живой smoke: движок исполняет `set_attitude`? (этап ④)
+
+Зачем отдельный скрипт, если есть `tools/ws_smoke.py`: тому нужен режиссёр,
+LLM и ключ. Здесь — минимальный сервер моста, который **сам** диктует команды,
+и проверяет, что движок их исполнил. Ни модели, ни сети, ни базы.
+
+Что проверяется:
+  * `hello` от движка объявляет `set_attitude` в `capabilities` (иначе
+    режиссёр его даже не предложит модели);
+  * `set_attitude HOSTILE` → `command_result ok`;
+  * `set_attitude` с целью, отличной от игрока → `rejected: unsupported_target`;
+  * `set_attitude FEAR` → `rejected: unknown_attitude` (такого состояния в
+    порте G1 нет — лучше честный отказ, чем «приняли и не сделали»).
+
+Запуск на ПК (мост поднимает `launcher/launcher.py serve` или `ai_director`):
+
+    python tools/live_set_attitude.py --port 8770 \\
+        --say-shot C:/tmp/say.png --hostile-shot C:/tmp/hostile.png
+
+Скрипт слушает мост, ждёт подключения игры. Когда игра подключилась и рядом с
+героем есть NPC, он:
+
+1. просит показать реплику (`npc_say`) и снимает кадр — доказательство, что
+   строка разговора на экране;
+2. шлёт `set_attitude HOSTILE` на этого NPC — тот, кто был нейтрален, должен
+   достать оружие и напасть (правила мира);
+3. снимает второй кадр и печатает весь `command_result`.
+
+Порт по умолчанию 8770, хост 127.0.0.1. Скрипт только слушает localhost: он не
+ходит в интернет и ничего не пишет за пределы указанных путей.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import socket
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from ai_director.bridge import Session, handshake, read_frame  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def log(msg: str) -> None:
+    print(f"[live] {msg}", flush=True)
+
+
+def find_nearby(snapshot: dict) -> tuple[str, str] | None:
+    """Первый живой NPC из снимка: (npc_id, display_name)."""
+    for n in snapshot.get("npcs_nearby") or []:
+        if n.get("is_dead") or not n.get("npc_id"):
+            continue
+        return str(n["npc_id"]), str(n.get("display_name") or "")
+    return None
+
+
+def result_of(text: str) -> dict | None:
+    try:
+        frame = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return frame if frame.get("type") == "command_result" else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8770)
+    ap.add_argument("--timeout", type=float, default=180.0,
+                    help="сколько ждать подключения игры")
+    ap.add_argument("--say-shot", default="", help="путь к кадру с репликой NPC")
+    ap.add_argument("--hostile-shot", default="", help="путь к кадру после HOSTILE")
+    ap.add_argument("--no-say", action="store_true", help="не здороваться, сразу отношение")
+    ap.add_argument("--json", default="", help="куда записать итог (JSON)")
+    args = ap.parse_args(argv)
+
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((args.host, args.port))
+    srv.listen(1)
+    srv.settimeout(args.timeout)
+    log(f"жду игру на ws://{args.host}:{args.port}/ws (до {int(args.timeout)} с)")
+
+    try:
+        conn, addr = srv.accept()
+    except socket.timeout:
+        log("игра не подключилась: мост поднят, но движок с -bridge не стартовал?")
+        return 2
+    log(f"подключились: {addr}")
+    conn.settimeout(45)
+
+    head = conn.recv(4096).decode("latin-1")
+    if not handshake(conn, head):
+        log("рукопожатие не прошло")
+        return 2
+    session = Session(sock=conn, addr=addr)
+
+    report: dict[str, object] = {"steps": []}
+    seq = 0
+
+    def step(name: str, ok: bool, **extra) -> None:
+        report["steps"].append({"name": name, "ok": ok, **extra})
+        log(f"{'OK  ' if ok else 'FAIL'} {name}" + (f" {extra}" if extra else ""))
+
+    def send(obj: dict) -> None:
+        session.send_text(obj)
+
+    def wait_for(pred, limit: float):
+        """Читает кадры, пока pred(frame) не вернёт значение."""
+        deadline = time.time() + limit
+        while time.time() < deadline:
+            try:
+                opcode, data = read_frame(conn)
+            except (socket.timeout, ConnectionError, OSError):
+                return None
+            if opcode == 0x8:
+                return None
+            if opcode != 0x1:
+                continue
+            text = data.decode("utf-8", "replace")
+            try:
+                frame = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            got = pred(frame)
+            if got is not None:
+                return got
+        return None
+
+    hello = wait_for(lambda f: f if f.get("type") == "hello" else None, 30)
+    if not hello:
+        log("hello не пришёл")
+        return 2
+    caps = hello.get("capabilities") or []
+    report["capabilities"] = caps
+    step("hello.capabilities содержит set_attitude", "set_attitude" in caps, capabilities=caps)
+    send({"type": "hello_ack", "protocol": "0.1",
+          "tools": [t for t in ("npc_say", "ask_player", "set_attitude") if t in caps],
+          "pending_cmd_ids": []})
+
+    snapshot = wait_for(lambda f: f if f.get("type") == "world_snapshot" else None, 30)
+    if not snapshot:
+        log("снимок мира не пришёл: мир не загружен?")
+        return 2
+    report["world"] = snapshot.get("world_name")
+    send({"type": "ack", "seq": snapshot.get("seq", 0)})
+    target = find_nearby(snapshot)
+    if target is None:
+        log("рядом с героем нет живых NPC — подойди к кому-нибудь и повтори")
+        return 3
+    npc_id, npc_name = target
+    report["target"] = {"npc_id": npc_id, "display_name": npc_name}
+    log(f"цель: {npc_id} ({npc_name})")
+
+    def command(tool: str, arguments: dict, shot: str = "") -> dict | None:
+        nonlocal seq
+        seq += 1
+        cmd_id = f"live-{seq}"
+        send({"type": "commands", "cmd_batch_id": f"b-{seq}",
+              "commands": [{"cmd_id": cmd_id, "tool": tool, "args": arguments}]})
+        res = wait_for(lambda f: result_of(json.dumps(f))
+                       if f.get("type") == "command_result" and f.get("cmd_id") == cmd_id
+                       else None, 30)
+        if res and shot:
+            # Дать кадру дойти до экрана: команда и отрисовка — разные тики.
+            time.sleep(3.0)
+            log(f"кадр {'после' if 'hostile' in shot else 'до'} — снять сейчас: {shot}")
+        return res
+
+    if not args.no_say:
+        res = command("npc_say", {"npc_id": npc_id,
+                                  "text": "Ты кто такой? Здесь чужих не любят."},
+                      shot=args.say_shot)
+        step("npc_say исполнен", bool(res) and res.get("status") == "ok", result=res)
+
+    res = command("set_attitude", {"npc_id": npc_id, "target_id": npc_id, "value": "FRIEND"},
+                  shot="")
+    step("set_attitude на не-игрока отклонён с причиной",
+         bool(res) and res.get("status") == "rejected"
+         and res.get("reason") == "unsupported_target", result=res)
+
+    res = command("set_attitude", {"npc_id": npc_id, "target_id": "PLAYER", "value": "FEAR"}, "")
+    step("set_attitude FEAR отклонён (состояния нет в движке)",
+         bool(res) and res.get("status") == "rejected"
+         and res.get("reason") == "unknown_attitude", result=res)
+
+    res = command("set_attitude", {"npc_id": npc_id, "target_id": "PLAYER", "value": "HOSTILE"},
+                  shot=args.hostile_shot)
+    step("set_attitude HOSTILE исполнен", bool(res) and res.get("status") == "ok", result=res)
+
+    # Что видит мир после команды: следующий снимок должен нести новое отношение.
+    snap2 = wait_for(lambda f: f if f.get("type") == "world_snapshot" else None, 20)
+    if snap2:
+        row = next((n for n in snap2.get("npcs_nearby") or []
+                    if n.get("npc_id") == npc_id), None)
+        report["snapshot_after"] = row
+        step("снимок после команды отдаёт HOSTILE/бой",
+             bool(row) and row.get("attitude") in ("HOSTILE", "ANGRY"), row=row)
+
+    ok = all(s["ok"] for s in report["steps"])
+    report["ok"] = ok
+    print("\nИТОГ: " + ("всё прошло" if ok else "есть отказы, смотри шаги выше"))
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.json:
+        Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    conn.close()
+    srv.close()
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

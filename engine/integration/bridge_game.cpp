@@ -265,6 +265,29 @@ auto fileExists(const std::string& path) -> bool {
   return bool(f);
   }
 
+// Отношение NPC к игроку в терминах протокола.
+//
+// До 2026-12-13 в каждом снимке стояло `NEUTRAL`: строка была константой в
+// `engine_json.cpp`, и режиссёр не видел, что стражник уже настроен враждебно.
+// Берём настоящее значение из движка: `Npc::attitude()` — это
+// `permAttitude`, ровно то, что проверяет `GameScript::personAttitude`, когда
+// цель — игрок. `ATT_NULL` (-1) означает «личного отношения нет, работает
+// таблица гильдий» — в протокол уходит `NEUTRAL`, потому что вычислить
+// гильдейное отношение для нашего слоя нельзя без правки чужого кода.
+//
+// `FEAR` в порте G1 нет: в движке четыре состояния (HOSTILE/ANGRY/NEUTRAL/
+// FRIENDLY). Поэтому `set_attitude` с `FEAR` честно отклоняется, а не
+// превращается в «нейтрально» — врать модели про исполненное нельзя.
+auto attitudeName(Attitude att) -> const char* {
+  switch(att) {
+    case ATT_HOSTILE:  return "HOSTILE";
+    case ATT_ANGRY:    return "ANGRY";
+    case ATT_NEUTRAL:  return "NEUTRAL";
+    case ATT_FRIENDLY: return "FRIEND";
+    default:           return "NEUTRAL";
+    }
+  }
+
 // Имя говорящего по id из последнего снимка (пусто, если не нашли).
 auto speakerName(std::string_view id) -> std::string {
   for(const auto& it : st().nearby) {
@@ -286,8 +309,13 @@ auto npcRow(World& w, const Npc& n) -> NpcRow {
   row.scriptName  = row.npcId;
   row.displayName = toUtf8(n.displayName());
   row.guild       = std::to_string(int(n.guild()));
+  // Отношение — к игроку: режиссёр ведёт разговор с героем, а не с миром.
+  row.attitude    = attitudeName(n.attitude());
   row.hp          = n.attribute(ATR_HITPOINTS);
   row.dead        = n.isDead();
+  // Бой — состояние, а не намерение: `isAttack()` — это `ZS_Attack`.
+  // В снимке поле было константой `false`, и модель никогда не видела драку.
+  row.inCombat    = n.isAttack();
   const auto p    = n.position();
   row.pos         = Vec3d{double(p.x) * kUnitsToMeters,
                           double(p.y) * kUnitsToMeters,
@@ -492,6 +520,92 @@ void executeSay(const Command& cmd) {
 
 void beginAskPlayer(const Command& cmd);
 
+// Номер NPC из "NPC:13". `false` — это не адрес из снимка (игрок, опечатка),
+// и такой запрос должен стать явным отказом, а не «поменяли не тому».
+auto npcIdNumber(std::string_view id, uint32_t& out) -> bool {
+  if(id.rfind("NPC:", 0) != 0)
+    return false;
+  const auto digits = id.substr(4);
+  if(digits.empty())
+    return false;
+  for(const char c : digits)
+    if(c < '0' || c > '9')
+      return false;
+  out = uint32_t(std::strtoul(std::string(digits).c_str(), nullptr, 10));
+  return true;
+  }
+
+// `set_attitude` — второй инструмент, который исполняет движок (этап ④).
+//
+// Что реально меняется: `Npc::setAttitude` пишет `permAttitude`, а его читает
+// `GameScript::personAttitude`, когда одной из сторон разговора является
+// игрок (`npc.isEnemy(player)` → `personAttitude(...)==ATT_HOSTILE`). То есть
+// после `HOSTILE` NPC считает героя врагом и вступает в бой по обычным
+// правилам мира. Это и есть проверяемый на экране эффект.
+//
+// Чего инструмент НЕ делает и почему честно отказывает:
+//   * `FEAR` — такого состояния в движке нет (есть HOSTILE/ANGRY/NEUTRAL/
+//     FRIENDLY) — `unknown_attitude`;
+//   * цель, отличная от игрока, — личное отношение в порте G1 работает только
+//     через пару с игроком, отношение NPC↔NPC считается по таблице гильдий;
+//     менять её на ходу значит править чужой код — `unsupported_target`;
+//   * NPC нет в мире/снимке — `unknown_npc`;
+//   * NPC уже мёртв — `npc_dead`.
+void executeSetAttitude(const Command& cmd) {
+  const auto who    = argString(cmd.argsJson, "npc_id");
+  const auto target = argString(cmd.argsJson, "target_id");
+  const auto value  = argString(cmd.argsJson, "value");
+
+  if(target != "PLAYER") {
+    // Пустой `target_id` тоже сюда: валидатор такое пропускает редко, но
+    // движок обязан объяснить отказ, а не молча ничего не сделать.
+    Tempest::Log::i("[bridge] set_attitude: цель не игрок, отклоняю: ", target);
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unsupported_target",
+                                   target.empty() ? "target_id пуст" : target));
+    return;
+    }
+
+  Attitude att = ATT_NULL;
+  if(value == "HOSTILE")
+    att = ATT_HOSTILE;
+  else if(value == "ANGRY")
+    att = ATT_ANGRY;
+  else if(value == "NEUTRAL")
+    att = ATT_NEUTRAL;
+  else if(value == "FRIEND")
+    att = ATT_FRIENDLY;
+  else {
+    // `FEAR` — самый частый случай: он есть в схеме инструмента, но не в
+    // движке. Отказ с причиной лучше, чем «приняли и ничего не изменили».
+    Tempest::Log::i("[bridge] set_attitude: такого отношения нет в движке: ", value);
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_attitude", value));
+    return;
+    }
+
+  auto* w = Gothic::inst().world();
+  uint32_t id = 0;
+  if(w == nullptr || !npcIdNumber(who, id)) {
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_npc",
+                                   who.empty() ? "npc_id пуст" : who));
+    return;
+    }
+  Npc* npc = w->npcById(id);
+  if(npc == nullptr) {
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_npc", who));
+    return;
+    }
+  if(npc->isDead()) {
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "npc_dead", who));
+    return;
+    }
+
+  const auto before = std::string(attitudeName(npc->attitude()));
+  npc->setAttitude(att);
+  Tempest::Log::i("[bridge] set_attitude ", who, " (", toUtf8(npc->displayName()),
+                  "): ", before, " -> ", value);
+  st().ws.sendText(commandResult(cmd.cmdId, "ok"));
+  }
+
 void executeCommand(const Command& cmd) {
   if(cmd.tool == "npc_say") {
     executeSay(cmd);
@@ -499,6 +613,10 @@ void executeCommand(const Command& cmd) {
     }
   if(cmd.tool == "ask_player") {
     beginAskPlayer(cmd);
+    return;
+    }
+  if(cmd.tool == "set_attitude") {
+    executeSetAttitude(cmd);
     return;
     }
   Tempest::Log::i("[bridge] rejected tool ", cmd.tool);
@@ -573,7 +691,12 @@ void handleFrame(const std::string& frame) {
     // `ask_player` тоже наш: `executeCommand` его умеет, а в списке известных
     // его не было — каждая команда панели уходила в отказ `unknown_tool`, и
     // поле ввода открывал только хук диалога.
-    const auto parsed = parseCommands(frame, {"npc_say", "ask_player"});
+    //
+    // `set_attitude` — этап ④, первый инструмент сверх реплики: режиссёр уже
+    // умеет его слать, валидатор проверяет, а движок до 2026-12-13 отклонял
+    // как `unknown_tool`. Список обязан совпадать с `sendHello()`; расхождение
+    // видно как «модель вызвала инструмент, движок его отверг».
+    const auto parsed = parseCommands(frame, {"npc_say", "ask_player", "set_attitude"});
     for(const auto& rej : parsed.rejected) {
       const auto pos = rej.find(':');
       st().ws.sendText(commandResult(std::string_view(rej).substr(0, pos), "rejected",
@@ -607,8 +730,11 @@ void tryConnect(int64_t now) {
 void sendHello() {
   auto& s = st();
   const auto world = s.worldName.empty() ? std::string("WORLD.ZEN") : s.worldName;
+  // Список — это `capabilities` в `hello`: режиссёр фильтрует по нему и
+  // инструменты для модели, и то, что вообще разрешено слать. Добавили
+  // инструмент в `executeCommand` — добавьте его и здесь, и в `parseCommands`.
   const auto hello = buildHello("gothic-ai-dev", "g1on2-engine", {world},
-                               {"npc_say", "ask_player"});
+                               {"npc_say", "ask_player", "set_attitude"});
   s.ws.sendText(hello);
   s.helloDone = true;
   }
