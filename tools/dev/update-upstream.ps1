@@ -84,7 +84,7 @@ function Invoke-Git([string[]]$argv, [string]$Where) {
   # ошибкой — и скрипт падал на успешном `checkout -B` («Reset branch» в
   # stderr, код возврата 0). Из-за этого переклейка хуков не работала вовсе:
   # ветка сбрасывалась, а сборка не запускалась.
-  $out = & git -C $Where @argv 2>$null
+  $out = & git -C $Where @argv 2>&1 | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }
   $code = $LASTEXITCODE
   if($code -ne 0) {
     $err = & git -C $Where @argv 2>&1 | Out-String
@@ -150,7 +150,10 @@ if($Apply) {
   if(Test-Path $pinFile) {
     $pin = Get-Content $pinFile -Raw | ConvertFrom-Json
     if($pin.commit) {
-      $hasPin = (& git -C $Upstream cat-file -e "$($pin.commit)^{commit}" 2>$null; $LASTEXITCODE -eq 0)
+      # Проверка без редиректа в подвыражении: PowerShell 5.1 его не разбирает
+      # («неверный токен '2>'»). Вывод гасим присваиванием, код читаем сразу.
+      $probe  = & git -C $Upstream rev-parse --verify --quiet "$($pin.commit)^{commit}"
+      $hasPin = ($LASTEXITCODE -eq 0) -and ($probe -ne $null)
       if($hasPin) { $base = $pin.commit; Say "база: пин $($pin.commit.Substring(0,8)) из upstream_pin.json" 'Cyan' }
       else { Say "пина $($pin.commit.Substring(0,8)) нет в клоне — беру origin/master" 'Yellow' }
     }
