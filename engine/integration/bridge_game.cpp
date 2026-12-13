@@ -1196,13 +1196,29 @@ bool onWindowKey(Tempest::KeyEvent& e) {
     return true;
     }
   // Поле закрыто, но разговор жив: Esc закрывает разговор и не открывает
-  // меню. Повторный Esc в окне noTalk меню уже откроет — это нормально.
+  // меню. Второй Esc подряд в окне noTalk меню уже откроет — это нормально.
   if(e.key==Tempest::Event::K_ESCAPE && dialogueActive()) {
     auto& s = st();
     const std::string who = s.pendingAskNpc.empty() ? s.dialogNpc : s.pendingAskNpc;
     endDialogueByPlayer(who, s.ws.connected());
     e.accept();
     return true;
+    }
+  // Журнал ещё висит на экране, но окно «в диалоге» уже истекло: игрок видит
+  // реплики и потому ждёт, что Esc закроет разговор, а не откроет меню.
+  // Гасим журнал и съедаем клавишу — видимое и поведение совпадают.
+  if(e.key==Tempest::Event::K_ESCAPE && st().lineBoard.visible()) {
+    st().lineBoard.hide();
+    e.accept();
+    return true;
+    }
+  // Что видит игрок на каждом Esc — по логу понятно без гаданий.
+  if(e.key==Tempest::Event::K_ESCAPE) {
+    const bool dlg = dialogueActive();
+    const bool vis = st().lineBoard.visible();
+    Tempest::Log::i("[bridge] Esc: диалог=", dlg ? "да" : "нет",
+                    ", журнал=", vis ? "да" : "нет",
+                    " — отдаю движку (откроется меню)");
     }
   return false;
   }
@@ -1544,9 +1560,13 @@ void bridgeOnTick() {
       endDialogueByPlayer(npc, haveNet);
       return;
       }
-    // Разговор закончился (Enter или Esc): отпускаем состояние «в диалоге»
-    // через несколько секунд, иначе управление не вернётся никогда.
-    s.aiDialogUntilMs = nowMs() + 4000;
+    // Разговор закончился (Enter или Esc): отпускаем состояние «в диалоге».
+    // Раньше здесь стояло «+4000» — и всё это время Esc уходил мимо нас в
+    // главное меню: игрок отвечал, через секунду жал Esc и получал меню
+    // вместо выхода из разговора (живой прогон 2026-12-13, скриншот игрока).
+    // Держим окно ровно под паузу после реплики: она нужна, чтобы нажатый
+    // Enter не сработал ещё и как игровая команда.
+    s.aiDialogUntilMs = nowMs() + 1500;
     // И сразу отпускаем клавиатуру: короткая пауза, чтобы нажатый Enter не
     // успел сработать ещё и как игровая команда.
     s.inputGuardUntilMs = nowMs() + 1200;

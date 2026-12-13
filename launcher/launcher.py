@@ -628,7 +628,40 @@ def play_warnings(cfg: dict, fake: bool = False) -> list[str]:
     if not tts_key:
         out.append("нет ключа озвучки: субтитры будут, голоса не будет. "
                    "(Для прототипа это нормально.)")
+
+    # Порт проверяем по факту, а не по надежде: 2026-12-13 человек запустил
+    # play.bat и получил Хоринис (newworld.zen) с диалогом Ксардаса — порт не
+    # стоял, `-game:` подавать было нечего. Молчать об этом нельзя.
+    mod_ini, why = port_status(cfg)
+    if not mod_ini:
+        out.append("порт G1 не подключён: " + why + ". Вместо Колонии "
+                   "загрузится ванильный Хоринис. Поставить порт: "
+                   "`install-port --zip \"D:/Gothic/G1 in G2.zip\"` "
+                   "(см. docs/STAGE2_PORT.md).")
     return out
+
+
+def port_status(cfg: dict) -> tuple[str, str]:
+    """Есть ли чем включить порт: (`имя ini` или "", причина).
+
+    Причина нужна человеческая, потому что от неё зависит следующий шаг:
+    «нет Port.ini в копии» лечится установкой, «путь к игре не найден» —
+    `setup`. Возвращаем первое, что нашлось, — так же, как это сделает play.
+    """
+    game = cfg.get("game", {}) or {}
+    mod_ini = str(game.get("mod_ini") or "")
+    if mod_ini:
+        return mod_ini, ""
+    game_dir = str(game.get("gothic2_path") or "")
+    if not game_dir:
+        return "", "в конфиге нет game.gothic2_path — сначала `setup`"
+    root = pathlib.Path(game_dir)
+    if not root.is_dir():
+        return "", f"папки игры нет по пути {game_dir}"
+    for cand in root.glob("System/*.ini"):
+        if cand.name.lower() == "port.ini":
+            return cand.name, ""
+    return "", f"в {game_dir}\System нет Port.ini"
 
 
 def wait_first_hello(port: int, timeout: float = 30.0) -> bool:
@@ -840,6 +873,37 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_install_port(args: argparse.Namespace) -> int:
+    """Порт G1 в копию G2 — одной командой.
+
+    Без порта `play` грузит ванильный Хоринис (`newworld.zen`) вместо Колонии:
+    в копии нет `System/Port.ini`, в конфиге пусто `mod_ini`, лаунчеру нечего
+    подавать как `-game:`. Подробности — `docs/STAGE2_PORT.md`.
+    """
+    cfg = load_config()
+    game_dir = args.game or str(cfg.get("game", {}).get("gothic2_path", ""))
+    if not game_dir:
+        print("не нашёл game.gothic2_path — укажи --game", file=sys.stderr)
+        return 2
+    sys.path.insert(0, str(ROOT))
+    from tools.install_port import PortError, install, write_config
+    try:
+        rep = install(pathlib.Path(args.zip), pathlib.Path(game_dir))
+    except PortError as e:
+        print(f"ошибка: {e}", file=sys.stderr)
+        return 1
+    print(f"порт разложен: модов {rep['mods']}, файлов _work {rep['work']}")
+    cfg_path = pathlib.Path(ROOT) / "launcher" / "config.json"
+    if cfg_path.exists():
+        write_config(cfg_path, pathlib.Path(game_dir))
+    else:
+        print("config.json нет — создай через `setup` либо пропиши "
+              "game.mod_ini=Port.ini сам", file=sys.stderr)
+    print("дальше: python launcher\\launcher.py play")
+    print("признак: .cache/dev/ready.json → \"world\":\"World.zen\" (Колония)")
+    return 0
+
+
 def cmd_play(args: argparse.Namespace) -> int:
     cfg = load_config()
     port = args.port or _bridge_port(cfg)
@@ -972,12 +1036,7 @@ def cmd_play(args: argparse.Namespace) -> int:
     # G2 (newworld.zen, интро с Ксардасом), а не порт G1, хотя Port.ini с
     # `VDF=G1_*.MOD` и `World=World.zen` лежал рядом. Имя резолвится как
     # `<gpath>/system/<имя>`, поэтому передаём именно имя файла.
-    mod_ini = str(game.get("mod_ini") or "")
-    if not mod_ini:
-        for cand in pathlib.Path(game.get("gothic2_path", "") or ".").glob("System/*.ini"):
-            if cand.name.lower() in ("port.ini",):
-                mod_ini = cand.name
-                break
+    mod_ini, _ = port_status(cfg)
     argv = [str(exe), "-g", str(game.get("gothic2_path", ""))]
     if mod_ini:
         argv.append("-game:" + mod_ini)
@@ -1143,6 +1202,14 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--exe", default="", help="путь к Gothic2Notr.exe с нашим слоем")
     st.add_argument("--preset", default="anonym", help="пресет моделей (по умолчанию бесплатный)")
     st.set_defaults(func=cmd_setup)
+
+    ip = sub.add_parser(
+        "install-port",
+        help="поставить порт G1-in-G2 (Port.ini + G1_*.MOD), чтобы грузилась колония")
+    ip.add_argument("--zip", required=True,
+                    help="архив порта, напр. 'D:/Gothic/G1 in G2.zip'")
+    ip.add_argument("--game", default="", help="копия игры G2 (по умолчанию из конфига)")
+    ip.set_defaults(func=cmd_install_port)
 
     k = sub.add_parser("key")
     ksub = k.add_subparsers(dest="sub", required=True)
