@@ -29,7 +29,7 @@ param(
   [string]$Name      = 'input',
   [ValidateSet('type','esc')][string]$Phase = 'type',
   [int]   $ReadyWait = 150,
-  [int]   $FieldWait = 9,      # holdinput открывает поле через 6 с после мира
+  [int]   $FieldWait = 20,     # дать автополe открыться даже на медленной загрузке
   [switch]$Window
 )
 
@@ -122,7 +122,12 @@ function Dump-BridgeLog {
 }
 
 # --- запуск -----------------------------------------------------------------
-Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
+if (Get-Process Gothic2Notr -ErrorAction SilentlyContinue) {
+  throw 'Gothic2Notr is already running; refusing to stop an existing session.'
+}
+if (Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue) {
+  throw 'Port 8770 is already in use; refusing to disturb an existing bridge.'
+}
 Start-Sleep -Milliseconds 800
 
 $playArgs = @('launcher/launcher.py', 'play', '--detach', '--fresh', '--hold-input', '--fake')
