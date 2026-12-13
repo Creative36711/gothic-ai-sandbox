@@ -13,6 +13,7 @@
 `ai_director.simulator` | режиссёр падает на сценарном прогоне (включая отказы валидатора)
 `ai_director ingest` | картотеки миров перестали читаться
 `serve --fake` + `tools/ws_smoke.py` | **протокол моста**: hello → snapshot → event → commands/dialog_line
+`tools/win_grab.py` (unittest) | PNG-кодировщик кадра и отказ на не-Windows: кадр — часть проверки шагов, а не «на глаз»
 `compileall` | синтаксис в файлах, которые тесты не импортируют
 
 ## Job `engine` (windows, ~10 минут)

@@ -16,6 +16,7 @@
 
 #include "bridge_net.h"
 #include "game_shot.h"
+#include "gothic_ai_dev.h"
 #include "line_board.h"
 #include "player_input.h"
 #include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
@@ -117,6 +118,7 @@ struct State {
   bool        hardRails = false;   // -bridge-hard-rails: забирать трубу диалога
   uint32_t    scriptDialogNpc = ~0u;  // с кем шёл перехваченный диалог
   int64_t     aiDialogUntilMs = 0;    // до какого момента считаемся «в диалоге»
+  int64_t     quietAfterEscMs = 0;    // до какого момента Esc не открывает меню
   bool        dlgTaken   = false;     // труба диалога у нас, ответ ещё не дан
   int         dlgAnswers = 0;         // сколько вариантов мы уже выбрали
   int64_t     dlgNextMs  = 0;         // когда отвечать (даём скрипту договорить)
@@ -265,6 +267,29 @@ auto fileExists(const std::string& path) -> bool {
   return bool(f);
   }
 
+// Отношение NPC к игроку в терминах протокола.
+//
+// До 2026-12-13 в каждом снимке стояло `NEUTRAL`: строка была константой в
+// `engine_json.cpp`, и режиссёр не видел, что стражник уже настроен враждебно.
+// Берём настоящее значение из движка: `Npc::attitude()` — это
+// `permAttitude`, ровно то, что проверяет `GameScript::personAttitude`, когда
+// цель — игрок. `ATT_NULL` (-1) означает «личного отношения нет, работает
+// таблица гильдий» — в протокол уходит `NEUTRAL`, потому что вычислить
+// гильдейное отношение для нашего слоя нельзя без правки чужого кода.
+//
+// `FEAR` в порте G1 нет: в движке четыре состояния (HOSTILE/ANGRY/NEUTRAL/
+// FRIENDLY). Поэтому `set_attitude` с `FEAR` честно отклоняется, а не
+// превращается в «нейтрально» — врать модели про исполненное нельзя.
+auto attitudeName(Attitude att) -> const char* {
+  switch(att) {
+    case ATT_HOSTILE:  return "HOSTILE";
+    case ATT_ANGRY:    return "ANGRY";
+    case ATT_NEUTRAL:  return "NEUTRAL";
+    case ATT_FRIENDLY: return "FRIEND";
+    default:           return "NEUTRAL";
+    }
+  }
+
 // Имя говорящего по id из последнего снимка (пусто, если не нашли).
 auto speakerName(std::string_view id) -> std::string {
   for(const auto& it : st().nearby) {
@@ -286,8 +311,13 @@ auto npcRow(World& w, const Npc& n) -> NpcRow {
   row.scriptName  = row.npcId;
   row.displayName = toUtf8(n.displayName());
   row.guild       = std::to_string(int(n.guild()));
+  // Отношение — к игроку: режиссёр ведёт разговор с героем, а не с миром.
+  row.attitude    = attitudeName(n.attitude());
   row.hp          = n.attribute(ATR_HITPOINTS);
   row.dead        = n.isDead();
+  // Бой — состояние, а не намерение: `isAttack()` — это `ZS_Attack`.
+  // В снимке поле было константой `false`, и модель никогда не видела драку.
+  row.inCombat    = n.isAttack();
   const auto p    = n.position();
   row.pos         = Vec3d{double(p.x) * kUnitsToMeters,
                           double(p.y) * kUnitsToMeters,
@@ -492,6 +522,92 @@ void executeSay(const Command& cmd) {
 
 void beginAskPlayer(const Command& cmd);
 
+// Номер NPC из "NPC:13". `false` — это не адрес из снимка (игрок, опечатка),
+// и такой запрос должен стать явным отказом, а не «поменяли не тому».
+auto npcIdNumber(std::string_view id, uint32_t& out) -> bool {
+  if(id.rfind("NPC:", 0) != 0)
+    return false;
+  const auto digits = id.substr(4);
+  if(digits.empty())
+    return false;
+  for(const char c : digits)
+    if(c < '0' || c > '9')
+      return false;
+  out = uint32_t(std::strtoul(std::string(digits).c_str(), nullptr, 10));
+  return true;
+  }
+
+// `set_attitude` — второй инструмент, который исполняет движок (этап ④).
+//
+// Что реально меняется: `Npc::setAttitude` пишет `permAttitude`, а его читает
+// `GameScript::personAttitude`, когда одной из сторон разговора является
+// игрок (`npc.isEnemy(player)` → `personAttitude(...)==ATT_HOSTILE`). То есть
+// после `HOSTILE` NPC считает героя врагом и вступает в бой по обычным
+// правилам мира. Это и есть проверяемый на экране эффект.
+//
+// Чего инструмент НЕ делает и почему честно отказывает:
+//   * `FEAR` — такого состояния в движке нет (есть HOSTILE/ANGRY/NEUTRAL/
+//     FRIENDLY) — `unknown_attitude`;
+//   * цель, отличная от игрока, — личное отношение в порте G1 работает только
+//     через пару с игроком, отношение NPC↔NPC считается по таблице гильдий;
+//     менять её на ходу значит править чужой код — `unsupported_target`;
+//   * NPC нет в мире/снимке — `unknown_npc`;
+//   * NPC уже мёртв — `npc_dead`.
+void executeSetAttitude(const Command& cmd) {
+  const auto who    = argString(cmd.argsJson, "npc_id");
+  const auto target = argString(cmd.argsJson, "target_id");
+  const auto value  = argString(cmd.argsJson, "value");
+
+  if(target != "PLAYER") {
+    // Пустой `target_id` тоже сюда: валидатор такое пропускает редко, но
+    // движок обязан объяснить отказ, а не молча ничего не сделать.
+    Tempest::Log::i("[bridge] set_attitude: цель не игрок, отклоняю: ", target);
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unsupported_target",
+                                   target.empty() ? "target_id пуст" : target));
+    return;
+    }
+
+  Attitude att = ATT_NULL;
+  if(value == "HOSTILE")
+    att = ATT_HOSTILE;
+  else if(value == "ANGRY")
+    att = ATT_ANGRY;
+  else if(value == "NEUTRAL")
+    att = ATT_NEUTRAL;
+  else if(value == "FRIEND")
+    att = ATT_FRIENDLY;
+  else {
+    // `FEAR` — самый частый случай: он есть в схеме инструмента, но не в
+    // движке. Отказ с причиной лучше, чем «приняли и ничего не изменили».
+    Tempest::Log::i("[bridge] set_attitude: такого отношения нет в движке: ", value);
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_attitude", value));
+    return;
+    }
+
+  auto* w = Gothic::inst().world();
+  uint32_t id = 0;
+  if(w == nullptr || !npcIdNumber(who, id)) {
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_npc",
+                                   who.empty() ? "npc_id пуст" : who));
+    return;
+    }
+  Npc* npc = w->npcById(id);
+  if(npc == nullptr) {
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "unknown_npc", who));
+    return;
+    }
+  if(npc->isDead()) {
+    st().ws.sendText(commandResult(cmd.cmdId, "rejected", "npc_dead", who));
+    return;
+    }
+
+  const auto before = std::string(attitudeName(npc->attitude()));
+  npc->setAttitude(att);
+  Tempest::Log::i("[bridge] set_attitude ", who, " (", toUtf8(npc->displayName()),
+                  "): ", before, " -> ", value);
+  st().ws.sendText(commandResult(cmd.cmdId, "ok"));
+  }
+
 void executeCommand(const Command& cmd) {
   if(cmd.tool == "npc_say") {
     executeSay(cmd);
@@ -499,6 +615,10 @@ void executeCommand(const Command& cmd) {
     }
   if(cmd.tool == "ask_player") {
     beginAskPlayer(cmd);
+    return;
+    }
+  if(cmd.tool == "set_attitude") {
+    executeSetAttitude(cmd);
     return;
     }
   Tempest::Log::i("[bridge] rejected tool ", cmd.tool);
@@ -573,7 +693,12 @@ void handleFrame(const std::string& frame) {
     // `ask_player` тоже наш: `executeCommand` его умеет, а в списке известных
     // его не было — каждая команда панели уходила в отказ `unknown_tool`, и
     // поле ввода открывал только хук диалога.
-    const auto parsed = parseCommands(frame, {"npc_say", "ask_player"});
+    //
+    // `set_attitude` — этап ④, первый инструмент сверх реплики: режиссёр уже
+    // умеет его слать, валидатор проверяет, а движок до 2026-12-13 отклонял
+    // как `unknown_tool`. Список обязан совпадать с `sendHello()`; расхождение
+    // видно как «модель вызвала инструмент, движок его отверг».
+    const auto parsed = parseCommands(frame, {"npc_say", "ask_player", "set_attitude"});
     for(const auto& rej : parsed.rejected) {
       const auto pos = rej.find(':');
       st().ws.sendText(commandResult(std::string_view(rej).substr(0, pos), "rejected",
@@ -607,8 +732,11 @@ void tryConnect(int64_t now) {
 void sendHello() {
   auto& s = st();
   const auto world = s.worldName.empty() ? std::string("WORLD.ZEN") : s.worldName;
+  // Список — это `capabilities` в `hello`: режиссёр фильтрует по нему и
+  // инструменты для модели, и то, что вообще разрешено слать. Добавили
+  // инструмент в `executeCommand` — добавьте его и здесь, и в `parseCommands`.
   const auto hello = buildHello("gothic-ai-dev", "g1on2-engine", {world},
-                               {"npc_say", "ask_player"});
+                               {"npc_say", "ask_player", "set_attitude"});
   s.ws.sendText(hello);
   s.helloDone = true;
   }
@@ -1024,6 +1152,97 @@ bool inputCaptured() {
   return s.playerInput.isOpen() || railsOff();
   }
 
+// Разговор с игроком жив, хотя поле ввода закрыто: реплика NPC на экране,
+// очередь на открытие поля, пауза между ответами. В этом окне Esc — выход
+// из диалога, а не главное меню игры (жалоба живого прогона: между
+// репликами поле закрыто, и Esc уходил в игру).
+bool dialogueActive() {
+  auto& s = st();
+  if(s.playerInput.isOpen())
+    return true;
+  if(s.talkDueMs > 0)
+    return true;
+  return nowMs() < s.aiDialogUntilMs;
+  }
+
+// Общий шаг «игрок сказал, что разговор окончен»: его делают и cancel()
+// поля (Enter/Esc при открытом поле), и Esc в паузе между репликами.
+// Раньше тело жило только в ветке cancelled — вторая копия дрейфовала бы.
+static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
+  auto& s = st();
+  if(!s.pendingAsk.empty()) {
+    if(haveNet)
+      s.ws.sendText(commandResult(s.pendingAsk, "cancelled", "player_cancelled"));
+    s.pendingAsk.clear();
+    }
+  s.pendingLineText.clear();
+  s.talkDueMs  = 0;
+  s.talkFree   = false;
+  s.aiDialogUntilMs = nowMs() + 1500;
+  // Второй Esc вскоре после выхода из разговора меню не открывает. Окно
+  // такое же, как пауза «не заговаривать снова»: человек, который жмёт Esc
+  // несколько раз подряд, не должен попадать в меню раньше, чем кончится
+  // разговор в его голове.
+  s.quietAfterEscMs = nowMs() + 8000;
+  s.noTalkUntilMs   = nowMs() + 8000;
+  s.talkMutedNpc    = npc.empty() ? s.dialogNpc : std::string(npc);
+  s.inputGuardUntilMs = nowMs() + 1200;
+  Tempest::Log::i("[bridge] разговор закрыт по Esc");
+  }
+
+// Клавиша дошла до окна игры — хук в `MainWindow::keyDownEvent` (см.
+// tools/dev/update-upstream.ps1, хук `keys`). true — событие разобрано
+// здесь и дальше движку идти не должно.
+bool onWindowKey(Tempest::KeyEvent& e) {
+  // Поле открыто либо действует пауза после реплики: все клавиши наши.
+  // Набор при этом обрабатывает сам InputLine (dispatch идёт по цепочке
+  // фокуса раньше, чем доходит до окна) — здесь просто страховка.
+  if(inputCaptured()) {
+    e.accept();
+    return true;
+    }
+  // Поле закрыто, но разговор жив: Esc закрывает разговор и не открывает
+  // меню. Второй Esc подряд в окне noTalk меню уже откроет — это нормально.
+  if(e.key==Tempest::Event::K_ESCAPE && dialogueActive()) {
+    auto& s = st();
+    const std::string who = s.pendingAskNpc.empty() ? s.dialogNpc : s.pendingAskNpc;
+    endDialogueByPlayer(who, s.ws.connected());
+    e.accept();
+    return true;
+    }
+  // Журнал ещё висит на экране, но окно «в диалоге» уже истекло: игрок видит
+  // реплики и потому ждёт, что Esc закроет разговор, а не откроет меню.
+  // Гасим журнал и съедаем клавишу — видимое и поведение совпадают.
+  if(e.key==Tempest::Event::K_ESCAPE && st().lineBoard.visible()) {
+    st().lineBoard.hide();
+    e.accept();
+    return true;
+    }
+  // Только что закрыли разговор по Esc: реплики ещё в памяти, на экране
+  // ничего, и человек жмёт Esc второй раз «чтобы закрылось окончательно», а
+  // получает меню (живой прогон 2026-12-13). Даём окно на второй Esc.
+  // Заодно это защита от дребезга клавиши.
+  {
+  auto& st0 = st();
+  if(e.key==Tempest::Event::K_ESCAPE && nowMs() < st0.quietAfterEscMs) {
+    Tempest::Log::i("[bridge] Esc после выхода из разговора: меню не открываю",
+                    " (ещё ", st0.quietAfterEscMs - nowMs(), " мс)");
+    e.accept();
+    return true;
+    }
+  }
+  // Что видит игрок на каждом Esc — по логу понятно без гаданий.
+  if(e.key==Tempest::Event::K_ESCAPE) {
+    const bool dlg = dialogueActive();
+    const bool vis = st().lineBoard.visible();
+    Tempest::Log::i("[bridge] Esc: диалог=", dlg ? "да" : "нет",
+                    ", журнал=", vis ? "да" : "нет",
+                    ", окно после Esc=", st().quietAfterEscMs - nowMs(), " мс",
+                    " — отдаю движку (откроется меню)");
+    }
+  return false;
+  }
+
 bool railsOff() {
   auto& s = st();
   return s.aiDialogs && !s.scriptedDialogs;
@@ -1358,24 +1577,16 @@ void bridgeOnTick() {
     // выглядело как «Esc не закрывает диалог». Отмену обрабатываем отдельно:
     // снимаем и висящий ask_player, и отложенную реплику, и очередь на ввод.
     if(cancelled) {
-      if(!s.pendingAsk.empty()) {
-        if(haveNet)
-          s.ws.sendText(commandResult(s.pendingAsk, "cancelled", "player_cancelled"));
-        s.pendingAsk.clear();
-        }
-      s.pendingLineText.clear();
-      s.talkDueMs  = 0;
-      s.talkFree   = false;
-      s.aiDialogUntilMs = nowMs() + 1500;
-      s.noTalkUntilMs   = nowMs() + 8000;
-      s.talkMutedNpc    = npc.empty() ? s.dialogNpc : npc;
-      s.inputGuardUntilMs = nowMs() + 1200;
-      Tempest::Log::i("[bridge] разговор закрыт по Esc");
+      endDialogueByPlayer(npc, haveNet);
       return;
       }
-    // Разговор закончился (Enter или Esc): отпускаем состояние «в диалоге»
-    // через несколько секунд, иначе управление не вернётся никогда.
-    s.aiDialogUntilMs = nowMs() + 4000;
+    // Разговор закончился (Enter или Esc): отпускаем состояние «в диалоге».
+    // Раньше здесь стояло «+4000» — и всё это время Esc уходил мимо нас в
+    // главное меню: игрок отвечал, через секунду жал Esc и получал меню
+    // вместо выхода из разговора (живой прогон 2026-12-13, скриншот игрока).
+    // Держим окно ровно под паузу после реплики: она нужна, чтобы нажатый
+    // Enter не сработал ещё и как игровая команда.
+    s.aiDialogUntilMs = nowMs() + 1500;
     // И сразу отпускаем клавиатуру: короткая пауза, чтобы нажатый Enter не
     // успел сработать ещё и как игровая команда.
     s.inputGuardUntilMs = nowMs() + 1200;

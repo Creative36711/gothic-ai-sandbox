@@ -65,7 +65,8 @@
           },
           "required": [
             "npc_id"
-          ]
+          ],
+          "additionalProperties": false
         }
       }
     },
@@ -350,7 +351,7 @@
       "x-writes-world": true,
       "function": {
         "name": "set_attitude",
-        "description": "Изменить отношение NPC к цели: FRIEND / NEUTRAL / HOSTILE / FEAR.",
+        "description": "Изменить отношение NPC к игроку: FRIEND / NEUTRAL / ANGRY / HOSTILE.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -360,15 +361,15 @@
             },
             "target_id": {
               "type": "string",
-              "description": "npc_id из world_snapshot (например NPC:2211) или PLAYER"
+              "description": "Пока только PLAYER: личное отношение в этом порте задаётся парой с игроком"
             },
             "value": {
               "type": "string",
               "enum": [
                 "FRIEND",
                 "NEUTRAL",
-                "HOSTILE",
-                "FEAR"
+                "ANGRY",
+                "HOSTILE"
               ]
             }
           },

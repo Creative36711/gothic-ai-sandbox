@@ -10,7 +10,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$Root     = 'C:\Users\Creative\gothic-ai-dev',
+  [string]$Root     = "$env:USERPROFILE\gothic-ai-dev",
   [string]$BuildDir = '',
   [string]$Game     = '',
   [int]   $Sec      = 60,
@@ -24,7 +24,7 @@ $exeDir = Join-Path $BuildDir 'opengothic'
 $exe    = Join-Path $exeDir 'Gothic2Notr.exe'
 $log    = Join-Path $exeDir 'log.txt'
 $ready  = Join-Path $Root 'dev\ready-upgrade.json'
-$repo   = Join-Path $Root 'gothic-ai-sandbox'
+$repo   = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
 if(-not (Test-Path $exe)) { Write-Host "нет $exe" -ForegroundColor Red; exit 1 }
 New-Item -ItemType Directory -Path (Split-Path $ready -Parent) -Force | Out-Null

@@ -25,6 +25,7 @@
 
 class Npc;
 class AiOuputPipe;
+namespace Tempest { class KeyEvent; }
 
 namespace GothicAi {
 
@@ -48,6 +49,12 @@ bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out);
 // должен двигать героя — иначе набор русской реплики (!) открывает инвентарь,
 // журнал и паузу. Хук в `MainWindow::keyDownEvent`.
 bool inputCaptured();
+
+// Клавиша дошла до окна игры (хук `keys` в MainWindow::keyDownEvent, см.
+// tools/dev/update-upstream.ps1). true — событие разобрано здесь и дальше
+// движку идти не должно: либо клавиша наша (поле/пауза), либо Esc закрыл
+// живой разговор, хотя поле ввода в этот момент закрыто.
+bool onWindowKey(Tempest::KeyEvent& event);
 
 // Скрипт просит NPC начать разговор (`AI_ProcessInfos`). В режиме «рельсы
 // вырезаны» скриптовый info-диалог не запускается: событие уходит режиссёру, а

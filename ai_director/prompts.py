@@ -78,7 +78,7 @@ TOOL_GUIDE = """\
   оба ключа. Для «иди за мной» — follow_target.
 * Распорядок: change_routine с именем Daedalus-функции Rtn_Start_*. Так мир
   меняет поведение без скриптовых квестов.
-* Отношения: set_attitude (FRIEND/NEUTRAL/HOSTILE/FEAR), start_combat(lethal),
+* Отношения: set_attitude (FRIEND/NEUTRAL/ANGRY/HOSTILE, цель — игрок), start_combat(lethal),
   flee_from. Драка без смерти — lethal=false.
 * Интрига: set_world_flag для того, что должно остаться в мире надолго
   (например ORC_ATTACK_READY). Флаг — это память мира, а не реплика.

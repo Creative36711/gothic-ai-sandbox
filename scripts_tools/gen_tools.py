@@ -51,6 +51,18 @@ TOOLS = [
          {"npc_id": NPC, "text": {"type": "string", "description": "Реплика, 1-2 предложения, без ремарок"},
           "emotion_anim": EMO}, ["npc_id", "text"], "communication"),
 
+    # `ask_player` был добавлен в `tools.json` руками (шаг ③), а в генератор не
+    # попал: `gen_tools.py` его не знал и стирал из файла при каждом прогоне.
+    # CI это ловит («tools.json соответствует генератору»), но проверка гоняла
+    # генератор на чистом дереве и диффа не видела — дефект жил тихо.
+    # Держим источником правды здесь, рядом с остальными примитивами.
+    tool("ask_player", "Открыть игроку поле ввода реплики. Игра ставится на паузу, "
+                       "пока человек печатает; его ответ придёт событием player_say. "
+                       "Зови после реплики NPC, когда ход за игроком.",
+         {"npc_id": {"type": "string", "description": "С кем говорит игрок: npc_id из world_snapshot"},
+          "hint": {"type": "string", "description": "Короткая подсказка над полем ввода (необязательно)"}},
+         ["npc_id"], "communication", writes=False),
+
     tool("npc_whisper_or_shout", "Реплика с управляемой слышимостью: шёпот не слышат соседние NPC, крик слышат все в радиусе.",
          {"npc_id": NPC, "text": S, "radius": {"type": "number", "description": "Метры; <3 — шёпот, >15 — крик"},
           "emotion_anim": EMO}, ["npc_id", "text", "radius"], "communication"),
@@ -83,9 +95,15 @@ TOOLS = [
          ["world_name", "waypoint_name", "item_code", "count"], "inventory"),
 
     # --- отношения и бой ----------------------------------------------------
-    tool("set_attitude", "Изменить отношение NPC к цели: FRIEND / NEUTRAL / HOSTILE / FEAR.",
-         {"npc_id": NPC, "target_id": NPC,
-          "value": {"type": "string", "enum": ["FRIEND", "NEUTRAL", "HOSTILE", "FEAR"]}},
+    # Значения — ровно те, что есть в движке (Attitude: HOSTILE/ANGRY/NEUTRAL/
+    # FRIENDLY). `FEAR` убран намеренно: модели нельзя предлагать то, что
+    # движок не умеет, — она вызовет, получит `unknown_attitude` и потратит
+    # ход. `target_id` пока может быть только PLAYER: личное отношение в порте
+    # G1 работает парой с игроком, NPC↔NPC считается по таблице гильдий.
+    tool("set_attitude", "Изменить отношение NPC к игроку: FRIEND / NEUTRAL / ANGRY / HOSTILE.",
+         {"npc_id": NPC,
+          "target_id": {"type": "string", "description": "Пока только PLAYER: личное отношение в этом порте задаётся парой с игроком"},
+          "value": {"type": "string", "enum": ["FRIEND", "NEUTRAL", "ANGRY", "HOSTILE"]}},
          ["npc_id", "target_id", "value"], "relations"),
 
     tool("set_guild_relation", "Изменить отношение между фракциями (лагеря, гильдии).",

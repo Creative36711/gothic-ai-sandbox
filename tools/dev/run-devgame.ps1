@@ -10,7 +10,7 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$Root      = 'C:\Users\Creative\gothic-ai-dev',
+  [string]$Root      = "$env:USERPROFILE\gothic-ai-dev",
   [string]$Game      = '',
   [string]$World     = 'WORLD.ZEN',
   [string]$Teleport  = '',
