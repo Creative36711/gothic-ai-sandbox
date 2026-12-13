@@ -94,7 +94,9 @@ Say "upstream: $curBranch @ $curSha"
 
 # --- Rollback ----------------------------------------------------------------
 if($Rollback) {
-  $prev = (Invoke-Git @('rev-parse','--short','gothic-ai-work@{1}') $Upstream) -join ''
+  # `-c core.quotepath=false`: иначе git экранирует кириллицу в путях, и
+  # PowerShell 5.1 превращает это в мусор в сообщении об ошибке.
+  $prev = (Invoke-Git @('-c','core.quotepath=false','rev-parse','--short','gothic-ai-work@{1}') $Upstream) -join ''
   if(-not $prev) { Fail 'нет предыдущего состояния ветки gothic-ai-work' }
   Say "откат на $prev" 'Yellow'
   Invoke-Git @('checkout','-B',$Branch,$prev) $Upstream | Out-Null
