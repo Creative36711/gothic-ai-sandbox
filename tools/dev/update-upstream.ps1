@@ -232,12 +232,17 @@ if($Apply) {
     $insertAt = $idx + $h.Anchor.Length
     $patch = "`r`n  " + $h.Marker + "`r`n" + $h.Code
     $text = $text.Insert($insertAt, $patch)
-    # include — один раз на файл
+    # include — один раз на файл, и ОТДЕЛЬНОЙ строкой перед первым #include.
+    # Раньше он вставлялся в середину слова: `IndexOf('#include')` попадает в
+    # первый символ директивы, и получалось `#include "ai/..."#include ...` —
+    # компилятор ругался на «extra tokens at end of #include directive».
     if($text -notmatch [regex]::Escape('ai/gothic_ai_dev.h')) {
-      $inc = "`r`n#include `"ai/gothic_ai_dev.h`""
       $firstInc = $text.IndexOf('#include')
       if($firstInc -lt 0) { Fail "нет ни одного #include в $($h.File)" }
-      $text = $text.Insert($firstInc, $inc.TrimStart("`r","`n"))
+      $lineStartInc = $text.LastIndexOf("`n", $firstInc)
+      $lineStartInc = if($lineStartInc -lt 0) { 0 } else { $lineStartInc + 1 }
+      $inc = "#include `"ai/gothic_ai_dev.h`"`r`n"
+      $text = $text.Insert($lineStartInc, $inc)
     }
     [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
     Say "  $($h.Id): вставлен" 'Green'
