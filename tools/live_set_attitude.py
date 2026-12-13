@@ -367,6 +367,16 @@ def main(argv: list[str] | None = None) -> int:
                 {"file": shot, "grab": grab_shot(shot, pid)})
         return res
 
+    if args.no_say and args.say_shot:
+        # Без реплики диалоговая плашка не открывается, и мир тикает. Значит
+        # это честный кадр «до»: по нему видно, что NPC спокоен, а после
+        # HOSTILE — что он уже нет. С открытой плашкой мир под ней стоит, и
+        # разница между кадрами почти нулевая (проверено 13.12).
+        time.sleep(2.0)
+        pid = game.pid if game is not None else None
+        report.setdefault("shots", []).append(
+            {"file": args.say_shot, "grab": grab_shot(args.say_shot, pid)})
+
     if not args.no_say:
         res = command("npc_say", {"npc_id": npc_id,
                                   "text": "Ты кто такой? Здесь чужих не любят."},
