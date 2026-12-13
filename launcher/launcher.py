@@ -661,7 +661,7 @@ def port_status(cfg: dict) -> tuple[str, str]:
     for cand in root.glob("System/*.ini"):
         if cand.name.lower() == "port.ini":
             return cand.name, ""
-    return "", f"в {game_dir}\System нет Port.ini"
+    return "", f"в {game_dir}" + r"\System нет Port.ini"
 
 
 def wait_first_hello(port: int, timeout: float = 30.0) -> bool:
