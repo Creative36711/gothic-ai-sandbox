@@ -1,7 +1,7 @@
 ﻿# Windows live check: intentionally use held physical-style virtual keys,
 # rather than SendKeys' instantaneous key sequences. Screenshots require review.
 [CmdletBinding()]
-param([string]$Name = 'physical-check', [int]$FieldWait = 25)
+param([string]$Name = 'physical-check', [int]$FieldWait = 25, [switch]$Npc)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Set-Location $repo
@@ -29,7 +29,9 @@ $game = $null; $bridge = $null; $launched = $false
 try {
   $env:PYTHONUTF8 = '1'
   $launched = $true
-  & python launcher/launcher.py play --detach --fresh --hold-input --fake --window
+  $argsForPlay = @('launcher/launcher.py', 'play', '--detach', '--fresh', '--fake', '--window')
+  if (-not $Npc) { $argsForPlay += '--hold-input' }
+  & python @argsForPlay
   if ($LASTEXITCODE -ne 0) { throw "launcher returned $LASTEXITCODE" }
   $game = Get-Process Gothic2Notr -ErrorAction Stop | Select-Object -First 1
   $listener = Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction Stop | Select-Object -First 1
@@ -56,6 +58,11 @@ try {
     [PhysicalCheck]::Key($vk,$false); Start-Sleep -Milliseconds 250
     [PhysicalCheck]::Key($vk,$true); Start-Sleep -Milliseconds 450
     Write-Output "TAP $vk"
+  }
+  if ($Npc) {
+    # The player starts in front of Diego: use the normal talk control.
+    Tap 0x11
+    Start-Sleep -Seconds 18
   }
   Shot '1-before'
   Tap 0x49; Tap 0x4a; Tap 0x4c
