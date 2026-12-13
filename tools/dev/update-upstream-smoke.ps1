@@ -18,7 +18,37 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if(-not $BuildDir) { $BuildDir = Join-Path $Root 'OpenGothic-build2' }
-if(-not $Game)     { $Game     = Join-Path $Root 'g2-g1mod-ru' }
+
+# Где игра. Раньше здесь стоял жёсткий `$Root\g2-g1mod-ru`, а на машине игры
+# лежат в `C:/Games` — smoke падал с «Invalid gothic path» уже после успешной
+# сборки, и это читалось как «сборка сломана». Ищем по признаку: каталог с
+# `Data/Worlds.vdf`. Тот же список, что в `launcher/launcher.py`.
+function Find-Game([string]$RootDir) {
+  $cands = @()
+  if($Game) { $cands += $Game }
+  foreach($n in 'g2-g1mod-ru','g2-g1mod','Gothic II','Gothic2') {
+    $cands += (Join-Path $RootDir $n)
+  }
+  foreach($b in 'C:/Games','C:/Games/Gothic','D:/Gothic') {
+    foreach($n in 'Gothic II','Gothic','Gothic2','g2-g1mod-ru') { $cands += (Join-Path $b $n) }
+  }
+  foreach($c in $cands) {
+    if($c -and (Test-Path (Join-Path $c 'Data\Worlds.vdf'))) { return (Resolve-Path $c).Path }
+  }
+  return ''
+}
+if(-not $Game) {
+  $Game = Find-Game $Root
+  if(-not $Game) {
+    Write-Host 'не нашёл игру: нужен каталог с Data\Worlds.vdf' -ForegroundColor Red
+    Write-Host '  искал: -Game, ' -NoNewline
+    Write-Host "$Root\g2-g1mod-ru, C:/Games/Gothic II, C:/Games/Gothic" -ForegroundColor Yellow
+    Write-Host '  укажи явно: -Game "C:/Games/Gothic II"'
+    exit 1
+  }
+  Write-Host "игра: $Game"
+}
+$gameIni = Join-Path $Game 'System\Port.ini'
 
 $exeDir = Join-Path $BuildDir 'opengothic'
 $exe    = Join-Path $exeDir 'Gothic2Notr.exe'
@@ -48,8 +78,12 @@ try {
   }
   if(-not $ok) { Write-Host 'мост не поднялся' -ForegroundColor Red; exit 1 }
 
-  $argv = @('-g', $Game, "-game:$Game\System\Port.ini", '-window', '-nomenu',
-            '-bridge', "127.0.0.1:$Port", '-devready', $ready, '-devexit', "$Sec", '-w', 'WORLD.ZEN')
+  # `-game:` с несуществующим Port.ini даёт «Invalid gothic path» — проверяем
+  # файл, а не верим в путь.
+  $argv = @('-g', $Game)
+  if(Test-Path $gameIni) { $argv += "-game:$gameIni" }
+  $argv += @('-window', '-nomenu', '-bridge', "127.0.0.1:$Port",
+             '-devready', $ready, '-devexit', "$Sec", '-w', 'WORLD.ZEN')
   Write-Host ("запуск: " + ($argv -join ' '))
   # Без ожидания выхода: GUI не должен наследовать pipe (это вешало мост).
   Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $exeDir | Out-Null
