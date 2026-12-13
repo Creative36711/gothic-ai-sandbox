@@ -49,6 +49,18 @@ class EscClosesDialogueTest(unittest.TestCase):
     def test_esc_paths_are_logged(self):
         hook = self.src.split("bool onWindowKey", 1)[1]
         self.assertIn("[bridge] Esc: диалог=", hook)
+        self.assertIn("[bridge] Esc: клавиатура захвачена", hook)
+
+    def test_ending_dialogue_hides_visible_line(self):
+        end = self.src.split("static void endDialogueByPlayer", 1)[1].split("bool onWindowKey", 1)[0]
+        self.assertIn("s.lineBoard.hide();", end)
+        board = (ENGINE / "line_board.cpp").read_text(encoding="utf-8")
+        hide = board.split("void LineBoard::hide()", 1)[1].split("\n  }", 1)[0]
+        self.assertIn("lines.clear();", hide)
+
+    def test_live_esc_check_shows_a_test_line(self):
+        script = (ROOT / "tools" / "dev" / "input_check.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("if ($Phase -eq 'esc') { $playArgs += '--test-line' }", script)
 
 
 class InstallPortTest(unittest.TestCase):

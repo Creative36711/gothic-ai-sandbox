@@ -747,6 +747,18 @@ def _play_argv(extra_args: list[str]) -> list[str]:
     return seen[-1]
 
 
+class GameWindowFocus(unittest.TestCase):
+    def test_play_attempts_to_focus_the_process_it_started(self) -> None:
+        calls: list[tuple[int, float]] = []
+        old_focus = launcher.focus_game_window
+        launcher.focus_game_window = lambda pid, timeout=0.0: calls.append((pid, timeout)) or True
+        try:
+            _play_argv([])
+        finally:
+            launcher.focus_game_window = old_focus
+        self.assertEqual(calls, [(1, 10.0)])
+
+
 class RailsOff(unittest.TestCase):
     """Скриптовые диалоги выключены по умолчанию, `--scripted` их возвращает.
 
