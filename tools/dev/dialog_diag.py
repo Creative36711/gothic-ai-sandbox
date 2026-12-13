@@ -24,7 +24,7 @@ import sys
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-DEV = pathlib.Path(r"C:/Users/Creative/gothic-ai-dev")
+DEV = pathlib.Path(os.environ.get("GOTHIC_AI_DEV_ROOT", pathlib.Path.home() / "gothic-ai-dev"))
 
 # Кандидаты в клон upstream: хуки ищем в исходниках, которые реально собраны.
 SRC_CANDIDATES = [

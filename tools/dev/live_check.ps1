@@ -17,9 +17,9 @@
 #>
 [CmdletBinding()]
 param(
-  [string]$Repo      = 'C:\Projects\gothic-ai-sandbox',
-  [string]$Python    = 'C:\Users\Creative\AppData\Local\Programs\Python\Python314\python.exe',
-  [string]$OutDir    = 'C:\Users\Creative\gothic-ai-dev\shots',
+  [string]$Repo      = '',
+  [string]$Python    = 'python',
+  [string]$OutDir    = '',
   [string]$Name      = 'live',
   [int]   $MenuWait  = 30,     # сколько ждать главное меню
   [int]   $ReadyWait = 150,    # сколько ждать маркер загруженного мира
@@ -30,6 +30,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if(-not $Repo) { $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
+if(-not $OutDir) { $OutDir = Join-Path $env:USERPROFILE 'gothic-ai-dev\shots' }
+. (Join-Path $PSScriptRoot 'enable-dpi.ps1')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 if (-not ('LiveWin' -as [type])) {

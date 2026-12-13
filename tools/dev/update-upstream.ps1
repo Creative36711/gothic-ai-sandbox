@@ -13,8 +13,8 @@
 #>
 [CmdletBinding(DefaultParameterSetName = 'Check')]
 param(
-  [string]$Root      = 'C:\Users\Creative\gothic-ai-dev',
-  [string]$Repo      = '',            # по умолчанию $Root\gothic-ai-sandbox
+  [string]$Root      = "$env:USERPROFILE\gothic-ai-dev",
+  [string]$Repo      = '',            # по умолчанию корень этого checkout
   [string]$Upstream  = '',            # по умолчанию $Root\OpenGothic-upstream
   [string]$BuildDir  = '',            # по умолчанию $Root\OpenGothic-build2
   [string]$Branch    = 'gothic-ai-work',
@@ -26,7 +26,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if(-not $Repo)     { $Repo     = Join-Path $Root 'gothic-ai-sandbox' }
+if(-not $Repo)     { $Repo     = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
 if(-not $Upstream) { $Upstream = Join-Path $Root 'OpenGothic-upstream' }
 if(-not $BuildDir) { $BuildDir = Join-Path $Root 'OpenGothic-build2' }
 
