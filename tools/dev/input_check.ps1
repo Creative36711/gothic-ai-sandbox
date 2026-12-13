@@ -46,6 +46,16 @@ public class IcWinZ {
 }
 '@
 }
+if (-not ('IcWinW' -as [type])) {
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public class IcWinW {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+}
+'@
+}
 
 function Get-FocusWindow {
   $fg = [IcWinX]::GetForegroundWindow()
@@ -106,12 +116,24 @@ function Assert-Window([IntPtr]$hwnd, [int]$N) {
 }
 
 function Save-Shot([IntPtr]$hwnd, [string]$Path) {
-  $bmp = New-Object System.Drawing.Bitmap([System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width,
-    [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
+  # Снимаем РАБОЧИЙ СТОЛ по координатам окна (как live_check): PrintWindow на
+  # Vulkan ловит только часть поверхности, а композит рабочего стола берёт и
+  # оверлеи панели, и журнал — всё, что реально видит человек.
+  $rect = New-Object 'IcWinW+RECT'
+  $sx = 0; $sy = 0
+  $sw = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width
+  $sh = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height
+  if ([IcWinW]::GetWindowRect($hwnd, [ref]$rect)) {
+    $sx = [Math]::Max($rect.Left, 0)
+    $sy = [Math]::Max($rect.Top, 0)
+    $sw = [Math]::Min($rect.Right, [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width) - $sx
+    $sh = [Math]::Min($rect.Bottom, [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height) - $sy
+  }
+  if ($sw -le 0 -or $sh -le 0) { $sx = 0; $sy = 0; $sw = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width; $sh = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height }
+  $bmp = New-Object System.Drawing.Bitmap($sw, $sh)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $hdc = $g.GetHdc()
-  [void][IcWinX]::PrintWindow($hwnd, $hdc, 2)
-  $g.ReleaseHdc($hdc); $g.Dispose()
+  $g.CopyFromScreen($sx, $sy, 0, 0, (New-Object System.Drawing.Size($sw, $sh)))
+  $g.Dispose()
   $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
   $bmp.Dispose()
 }
@@ -195,33 +217,39 @@ Assert-Window $hwnd 1
 $text = 'Так я и поверил, что она ведёт мою палку.'
 
 if ($Phase -eq 'type') {
-  # 1. печатаем: клавиши НЕ должны утекать в игру (инвентарь/журнал/меню)
+  # Каждый кадр — один критерий (docs/PLAYER_INPUT.md правило 6).
+  # 1. поле открыто (hold-input, +6 с после мира): панель «Сказать:» с префиллом
   Send-Text $text
+  # 2. печатаем: клавиши НЕ утекают в игру (инвентарь/журнал/меню не открываются)
   Assert-Window $hwnd 1
-  Save-Shot $hwnd (Join-Path $OutDir "$Name-1-typing.png")
-  'кадр 1: печатание'
-  # 2. Enter: отправка, поле чистится
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-1-typed.png")
+  'кадр 1: текст в поле'
+  # 3. Enter: отправка, поле очищается; hold переоткрывает пустое (~4 с)
   Send-Key '{ENTER}'
-  Start-Sleep -Seconds 2
+  Start-Sleep -Seconds 5
   Assert-Window $hwnd 2
   Save-Shot $hwnd (Join-Path $OutDir "$Name-2-sent.png")
-  'кадр 2: после Enter'
-  # 3. i при закрытом поле → инвентарь (положительный контроль — клавиша РАБОТАЕТ в игре)
+  'кадр 2: после Enter — поле пустое, строка в журнале'
+  # 4. Esc в ОТКРЫТОМ поле: поле закрывается, МЕНЮ НЕ ОТКРЫВАЕТСЯ (v1)
+  Send-Key '{ESC}'
+  Start-Sleep -Seconds 1
+  Assert-Window $hwnd 3
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-3-esc-no-menu.png")
+  'кадр 3: Esc в поле — закрыто, меню НЕ открыто'
+  # 5. поле закрыто → i → инвентарь (положительный контроль: клавиша работает)
   Send-Key 'i'
   Start-Sleep -Seconds 2
-  Assert-Window $hwnd 3
-  Save-Shot $hwnd (Join-Path $OutDir "$Name-3-inventory.png")
-  'кадр 3: i — инвентарь должен открыться'
-  Send-Key '{ESC}'
-  Start-Sleep -Seconds 1
-  # 4. Esc закрывает поле БЕЗ меню (v1/v2)
-  Send-Text 'з'
-  Start-Sleep -Milliseconds 500
-  Send-Key '{ESC}'
-  Start-Sleep -Seconds 1
   Assert-Window $hwnd 4
-  Save-Shot $hwnd (Join-Path $OutDir "$Name-4-esc-closes.png")
-  'кадр 4: Esc — поле закрыто, меню НЕ открыто'
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-4-inventory.png")
+  'кадр 4: i — инвентарь должен открыться'
+  Send-Key '{ESC}'
+  Start-Sleep -Seconds 1
+  # 6. Esc в мире (ни поля, ни диалога) → меню: штатное поведение
+  Send-Key '{ESC}'
+  Start-Sleep -Seconds 1
+  Assert-Window $hwnd 5
+  Save-Shot $hwnd (Join-Path $OutDir "$Name-5-menu.png")
+  'кадр 5: Esc в мире — меню открылось'
 }
 
 if ($Phase -eq 'esc') {
@@ -269,16 +297,24 @@ if ($Phase -eq 'esc') {
 
 '=== log bridge ==='
 # Лог лежит рядом с собранным exe (docs/AGENT_BRIEF §4), не в каталоге игры.
+# После Stop-Process файл ещё пару секунд занят — пробуем с ретраем.
 $log = 'C:\Users\Creative\gothic-ai-dev\OpenGothic-build2\opengothic\log.txt'
 if (Test-Path $log) {
-  try {
-    $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
-    $sr = New-Object System.IO.StreamReader($fs)
-    $lines = @()
-    while (-not $sr.EndOfStream) { $lines += $sr.ReadLine() }
-    $sr.Close(); $fs.Close()
-    $lines | Select-String -Pattern '\[bridge\]' | Select-Object -Last 15 | ForEach-Object { $_.Line }
-  } catch { Write-Output ('log read failed: ' + $_.Exception.Message) }
+  $ok = $false
+  for ($a = 0; $a -lt 4 -and -not $ok; $a++) {
+    try {
+      $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+      $sr = New-Object System.IO.StreamReader($fs)
+      $lines = @()
+      while (-not $sr.EndOfStream) { $lines += $sr.ReadLine() }
+      $sr.Close(); $fs.Close()
+      $lines | Select-String -Pattern '\[bridge\]' | Select-Object -Last 20 | ForEach-Object { $_.Line }
+      $ok = $true
+    } catch {
+      if ($a -eq 3) { Write-Output ('log read failed: ' + $_.Exception.Message) }
+      Start-Sleep -Seconds 2
+    }
+  }
 } else { Write-Output 'log.txt не найден' }
 
 '=== кадры ==='
