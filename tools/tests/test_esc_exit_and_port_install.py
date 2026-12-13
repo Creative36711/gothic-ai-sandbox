@@ -44,7 +44,7 @@ class EscClosesDialogueTest(unittest.TestCase):
         hook = self.src.split("bool onWindowKey", 1)[1]
         self.assertIn("nowMs() < st0.quietAfterEscMs", hook)
         end = self.src.split("static void endDialogueByPlayer", 1)[1].split("\n  }", 1)[0]
-        self.assertIn("quietAfterEscMs = nowMs() + 4000", end)
+        self.assertIn("quietAfterEscMs = nowMs() + 8000", end)
 
     def test_esc_paths_are_logged(self):
         hook = self.src.split("bool onWindowKey", 1)[1]

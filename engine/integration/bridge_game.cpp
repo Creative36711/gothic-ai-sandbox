@@ -1179,8 +1179,11 @@ static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
   s.talkDueMs  = 0;
   s.talkFree   = false;
   s.aiDialogUntilMs = nowMs() + 1500;
-  // Второй Esc сразу после выхода из разговора меню не открывает.
-  s.quietAfterEscMs = nowMs() + 4000;
+  // Второй Esc вскоре после выхода из разговора меню не открывает. Окно
+  // такое же, как пауза «не заговаривать снова»: человек, который жмёт Esc
+  // несколько раз подряд, не должен попадать в меню раньше, чем кончится
+  // разговор в его голове.
+  s.quietAfterEscMs = nowMs() + 8000;
   s.noTalkUntilMs   = nowMs() + 8000;
   s.talkMutedNpc    = npc.empty() ? s.dialogNpc : std::string(npc);
   s.inputGuardUntilMs = nowMs() + 1200;
@@ -1222,7 +1225,8 @@ bool onWindowKey(Tempest::KeyEvent& e) {
   {
   auto& st0 = st();
   if(e.key==Tempest::Event::K_ESCAPE && nowMs() < st0.quietAfterEscMs) {
-    Tempest::Log::i("[bridge] Esc после выхода из разговора: меню не открываю");
+    Tempest::Log::i("[bridge] Esc после выхода из разговора: меню не открываю",
+                    " (ещё ", st0.quietAfterEscMs - nowMs(), " мс)");
     e.accept();
     return true;
     }
@@ -1233,6 +1237,7 @@ bool onWindowKey(Tempest::KeyEvent& e) {
     const bool vis = st().lineBoard.visible();
     Tempest::Log::i("[bridge] Esc: диалог=", dlg ? "да" : "нет",
                     ", журнал=", vis ? "да" : "нет",
+                    ", окно после Esc=", st().quietAfterEscMs - nowMs(), " мс",
                     " — отдаю движку (откроется меню)");
     }
   return false;
