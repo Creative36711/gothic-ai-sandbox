@@ -376,6 +376,7 @@ void LineBoard::show(std::string_view speaker, std::string_view text, int second
 
 void LineBoard::hide() {
   untilMs = 0;
+  lines.clear();
   if(overlay != nullptr)
     overlay->setVisible(false);
   }
@@ -399,7 +400,6 @@ void LineBoard::tick() {
   if(wallMs() >= untilMs) {
     // Журнал гаснет целиком; при следующей реплике начинается новый разговор,
     // но без мусора прошлого (и не тянет за собой старую сцену).
-    lines.clear();
     hide();
     }
   }

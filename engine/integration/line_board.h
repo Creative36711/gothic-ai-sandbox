@@ -97,6 +97,7 @@ class LineBoard {
     // (0 = скрыть). playerLine — реплика героя: белым и без имени.
     void show(std::string_view speaker, std::string_view text, int seconds,
               bool playerLine = false);
+    // Скрыть и очистить текущий журнал разговора.
     void hide();
     // Один кадр: гасит журнал по времени. Звать каждый тик.
     void tick();
