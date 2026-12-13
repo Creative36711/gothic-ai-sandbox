@@ -1,4 +1,4 @@
-﻿# input_check.ps1 — живая проверка ввода на ПК с игрой (PC2, relay).
+# input_check.ps1 — живая проверка ввода на ПК с игрой (PC2, relay).
 # Сценарии фикса v1/v2 (см. docs/PLAYER_INPUT.md, правило 6):
 #   type — мир: печатаем в поле, Enter чистит, i не открывает инвентарь, Esc закрывает поле без меню;
 #   esc  — диалог: фикс v2: Esc во время ответа ИИ (aiDialogUntilMs) завершает диалог
@@ -142,7 +142,9 @@ while ((Get-Date) -lt $deadline) {
   Start-Sleep -Milliseconds 500
 }
 if (-not (Test-Path $ready)) { throw 'ready.json не появился за 420с' }
-Start-Sleep -Seconds 5
+# Поле ввода (hold-input) открывается через 6 с после мира: 5 с не хватало —
+# первые символы уходили мимо поля. 8 с с запасом.
+Start-Sleep -Seconds 8
 
 $gp = Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
 $hwnd = [IntPtr]$gp.MainWindowHandle
@@ -224,7 +226,8 @@ if ($Phase -eq 'esc') {
 }
 
 '=== log bridge ==='
-$log = Join-Path 'C:\Games\Gothic II' 'log.txt'
+# Лог лежит рядом с собранным exe (docs/AGENT_BRIEF §4), не в каталоге игры.
+$log = 'C:\Users\Creative\gothic-ai-dev\OpenGothic-build2\opengothic\log.txt'
 if (Test-Path $log) {
   try {
     $fs = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
