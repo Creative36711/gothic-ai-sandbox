@@ -104,6 +104,28 @@ class EngineLogEvidenceTest(unittest.TestCase):
             # должна подтверждать запрос на HOSTILE (его уже отменили).
             self.assertEqual(engine_log_evidence(str(log), "NPC:13", "NEUTRAL"), "")
 
+    def test_unreadable_log_reports_reason(self):
+        """Если лог не читается, отчёт говорит почему, а не молчит."""
+        from tools.live_set_attitude import read_log
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log.txt"
+            log.write_text("x", encoding="utf-8")
+            log.chmod(0o000)
+            try:
+                text, why = read_log(log)
+            finally:
+                log.chmod(0o644)
+            self.assertEqual(text, "")
+            self.assertIn("Permission", why)
+
+    def test_readable_log_is_read_whole(self):
+        from tools.live_set_attitude import read_log
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log.txt"
+            log.write_text("a\nb\n", encoding="utf-8")
+            text, why = read_log(log)
+            self.assertEqual((text, why), ("a\nb\n", ""))
+
     def test_missing_file_is_empty_not_exception(self):
         from tools.live_set_attitude import engine_log_evidence
         self.assertEqual(engine_log_evidence("/nonexistent/log.txt", "NPC:13", "HOSTILE"), "")

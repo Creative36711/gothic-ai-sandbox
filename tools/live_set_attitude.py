@@ -130,17 +130,38 @@ def engine_log_candidates(path: str = "") -> list[str]:
     return out
 
 
+def read_log(path: Path) -> tuple[str, str]:
+    """(текст, причина отказа). Пустой текст без причины — значит файла нет.
+
+    Игра держит `log.txt` открытым, и обычное чтение может упасть на
+    блокировке. Тогда пробуем скопировать файл: копия читается, даже если
+    оригинал занят эксклюзивно.
+    """
+    import shutil
+    try:
+        return path.read_text(encoding="utf-8", errors="replace"), ""
+    except OSError as exc:
+        try:
+            with open(path, "rb") as src, open(str(path) + ".copy", "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            text = Path(str(path) + ".copy").read_text(encoding="utf-8", errors="replace")
+            Path(str(path) + ".copy").unlink(missing_ok=True)
+            return text, ""
+        except OSError as exc2:
+            return "", f"{type(exc).__name__}: {exc} / copy: {type(exc2).__name__}: {exc2}"
+
+
 def engine_log_last_line(path: str = "") -> str:
     """Последняя строка лога про set_attitude — для отчёта, без разбора."""
+    notes = []
     for cand in engine_log_files(path):
-        try:
-            text = cand.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
+        text, why = read_log(cand)
+        if why:
+            notes.append(f"{cand}: {why}")
         for line in reversed(text.splitlines()):
             if "set_attitude" in line:
                 return f"{cand.name}: {line.strip()[:200]}"
-    return ""
+    return "; ".join(notes)
 
 
 def engine_log_files(path: str = "") -> list[Path]:
@@ -159,9 +180,8 @@ def engine_log_evidence(path: str, npc_id: str, value: str) -> str:
     Путь по умолчанию — `log.txt` рядом с exe из конфига лаунчера.
     """
     for cand in engine_log_files(path):
-        try:
-            text = cand.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        text, _why = read_log(cand)
+        if not text:
             continue
         for line in reversed(text.splitlines()):
             if "set_attitude" not in line or npc_id not in line or "->" not in line:
