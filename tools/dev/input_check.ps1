@@ -137,6 +137,13 @@ function Stop-OwnRuns {
   }
   if ($script:GameStarted) {
     Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    # Процесс исчезает не мгновенно: Stop-Process только отправляет остановку.
+    # Без ожидания отчёт печатал «игра=1» про уже закрытую игру — и по этому
+    # отчёту нельзя было понять, убрал ли прогон за собой.
+    $deadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline -and @(Get-Process Gothic2Notr -ErrorAction SilentlyContinue).Count -gt 0) {
+      Start-Sleep -Milliseconds 200
+    }
     Write-Output 'игра закрыта'
   }
   if ($script:BridgeStarted) {
@@ -146,6 +153,10 @@ function Stop-OwnRuns {
       if ($c.OwningProcess) {
         Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue
       }
+    }
+    $deadline2 = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline2 -and @(Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue).Count -gt 0) {
+      Start-Sleep -Milliseconds 200
     }
     Write-Output 'мост остановлен'
   }
