@@ -119,13 +119,24 @@ if (-not $gp) {
 if (-not $gp) { throw 'игра не запустилась (нет Gothic2Notr)' }
 # Окно появляется ПОЗЖЕ процесса (сплэш → меню): ждём ненулевой handle,
 # иначе Assert-Window работает с hwnd=0 и никогда не активирует окно.
-$winDeadline = (Get-Date).AddSeconds(30)
+# 90 с: первый запуск на ноутбуке под нагрузкой укладывался в 30 с, второй — нет.
+$winDeadline = (Get-Date).AddSeconds(90)
 while ((Get-Date) -lt $winDeadline) {
   $gp.Refresh()
+  if ($gp.HasExited) { break }
   if ($gp.MainWindowHandle -ne [IntPtr]::Zero) { break }
   Start-Sleep -Milliseconds 300
 }
-if ($gp.MainWindowHandle -eq [IntPtr]::Zero) { throw 'окно игры не появилось за 30с' }
+if ($gp.MainWindowHandle -eq [IntPtr]::Zero) {
+  # Диагностика ДО throw: иначе мост покажет только текст исключения.
+  $lg = 'C:\Users\Creative\gothic-ai-dev\OpenGothic-build2\opengothic\log.txt'
+  if (Test-Path $lg) {
+    Write-Output '--- log при окне=0 ---'
+    Get-Content $lg -Tail 25 | ForEach-Object { Write-Output $_ }
+  }
+  if ($gp.HasExited) { throw ('игра завершилась, окно не было (код ' + $gp.ExitCode + ')') }
+  throw 'окно игры не появилось за 90с'
+}
 $hwnd = [IntPtr]$gp.MainWindowHandle
 Write-Output ('hwnd=' + $hwnd)
 Assert-Window $hwnd 0
