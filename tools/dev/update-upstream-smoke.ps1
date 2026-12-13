@@ -91,38 +91,28 @@ try {
   # Без ожидания выхода: GUI не должен наследовать pipe (это вешало мост).
   Start-Process -FilePath $exe -ArgumentList $quoted -WorkingDirectory $exeDir | Out-Null
 
-  # Игра пишет log.txt и держит его открытым: обычный `Get-Content` в этот
-  # момент падает с IOException «файл занят». Читаем через FileShare.ReadWrite.
-  function Read-Log([string]$path, [int]$tailLines = 400) {
-    for($i = 0; $i -lt 20; $i++) {
-      try {
-        $fs = [System.IO.File]::Open($path, [System.IO.FileMode]::Open,
-                                     [System.IO.FileAccess]::Read,
-                                     [System.IO.FileShare]::ReadWrite)
-        try {
-          $sr  = New-Object System.IO.StreamReader($fs)
-          $all = $sr.ReadToEnd()
-        } finally { $fs.Dispose() }
-        $lines = $all -split "`r?`n"
-        if($lines.Count -le $tailLines) { return $lines }
-        return $lines[($lines.Count - $tailLines)..($lines.Count - 1)]
-      } catch {
-        Start-Sleep -Milliseconds 250
-      }
+  # Игра держит log.txt открытым на запись, и `Get-Content` (даже с
+  # FileShare.ReadWrite) читает пустоту: движок пишет лог с буфером и
+  # сбрасывает его при выходе. Проверено на ПК 2026-12-13: файл 3.3 МБ, а
+  # чтение во время игры отдавало ноль строк. Поэтому ждём штатного выхода
+  # (`-devexit $Sec`), и только потом читаем. Заодно игру не держим открытой.
+  $proc = Get-Process -Name Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
+  if($proc) {
+    if(-not $proc.WaitForExit(($Sec + 40) * 1000)) {
+      Write-Host "игра не вышла за $($Sec + 40) с — гашу свой процесс" -ForegroundColor Yellow
+      try { $proc.Kill() } catch { }
+      Start-Sleep -Seconds 2
+    } else {
+      Write-Host '  игра вышла штатно'
     }
-    return @()
   }
-
-  $t0 = Get-Date
-  while(((Get-Date) - $t0).TotalSeconds -lt ($Sec + 30)) {
-    if((Test-Path $ready) -and (Test-Path $log)) { break }
-    Start-Sleep -Milliseconds 300
+  # Хвост лога после выхода: файл уже никто не держит.
+  $tail = @()
+  for($i = 0; $i -lt 20; $i++) {
+    try { $tail = Get-Content $log -Tail 400 -ErrorAction Stop; break }
+    catch { Start-Sleep -Milliseconds 250 }
   }
-  Start-Sleep -Seconds 3   # дать мосту обменяться кадрами
-
-  if(-not (Test-Path $log)) { Write-Host 'log.txt не появился' -ForegroundColor Red; exit 1 }
-  $tail = Read-Log $log 400
-  if($tail.Count -eq 0) { Write-Host 'log.txt не читается (занят?)' -ForegroundColor Red; exit 1 }
+  if($tail.Count -eq 0) { Write-Host 'log.txt пуст или не читается' -ForegroundColor Red; exit 1 }
 
   $checks = [ordered]@{
     'bridge enabled'   = '[bridge] enabled'
@@ -139,9 +129,10 @@ try {
   if($fail -gt 0) {
     Write-Host '--- хвост log.txt ---' -ForegroundColor Yellow
     $tail | Select-Object -Last 40 | ForEach-Object { Write-Host $_ }
+    $left = Get-Process -Name Gothic2Notr -ErrorAction SilentlyContinue
+    if($left) { $left | Stop-Process -Force }   # правило: игру не держим открытой
     exit 1
   }
-  Get-Process -Name Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
   Write-Host 'smoke пройден' -ForegroundColor Green
   exit 0
 }
