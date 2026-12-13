@@ -9,6 +9,7 @@ rem  3. не закрывать окно при ошибке, иначе чел�
 rem
 rem Аргументы пробрасываются: play.bat --fake    (заглушка вместо LLM)
 rem                             play.bat --fresh  (новая сессия)
+rem                             play.bat --window (окно вместо полного экрана)
 chcp 65001 >nul
 setlocal
 set PYTHONUTF8=1
@@ -37,6 +38,23 @@ if not exist "launcher\config.json" (
     echo Первый запуск: ищу игру и проверяю шлюз...
     %PY% launcher\launcher.py setup
     echo.
+)
+
+rem ---------------------------------------------------------------- окно
+rem Жалоба 2026-12-13 (рабочий ПК): «консоль мешает переключиться на игру».
+rem Само окно выводит наверх launcher (Alt-хак: Windows не даёт фоновому
+rem процессу менять активное окно), а консоль мы **сворачиваем** — иначе она
+rem висит перед игрой. Свёрнутая консоль остаётся живой: лаунчер в этом же
+rem окне держит мост, и Ctrl+C по-прежнему останавливает всё. Развернуть
+rem обратно — кнопка на панели задач.
+rem
+rem Через PowerShell, а не через `start /min`: `start /min` отдаёт управление
+rem и запускает команду в новом окне, теряя код возврата, а нам он нужен для
+rem сообщения об ошибке. Настройку "QuickEdit" это не трогает: если человек
+rem выделял текст мышью, консоль останется на месте и ничего не сломается.
+if /i not "%~1"=="--window" (
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "try { Add-Type -Namespace W -Name K -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int c);'; [void][W.K]::ShowWindow((Get-Process -Id $PID).MainWindowHandle, 6) } catch { }" >nul 2>nul
 )
 
 %PY% launcher\launcher.py play %*

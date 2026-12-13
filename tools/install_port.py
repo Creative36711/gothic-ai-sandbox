@@ -60,25 +60,43 @@ def inspect_zip(zip_path: pathlib.Path) -> dict:
 
 
 def install(zip_path: pathlib.Path, game_dir: pathlib.Path, *,
-            dry_run: bool = False, log=print) -> dict:
-    """Разложить порт в `game_dir`. Возвращает отчёт (для тестов и лога)."""
+            replace: bool = True, dry_run: bool = False, log=print) -> dict:
+    """Разложить порт в `game_dir`. Возвращает отчёт (для тестов и лога).
+
+    `replace=False` — **дополнить** установку (архив без `Port.ini` или без
+    части модов). Так ставится русский порт: `G1-G2-rus.zip` — это не полный
+    порт, а только переведённые скрипты (`G1_Scripts.MOD`), меши, текстуры и
+    звук; миры (`G1_Worlds`) и анимации остаются от английского/польского
+    архива. Раньше такой архив отвергался («нет Port.ini»), и человек оставался
+    с польским текстом, хотя русский архив у него был на флешке.
+
+    `replace=True` — полная установка: требуем `Port.ini` и `VDF=` (иначе мир
+    не найдётся), лишние `G1_*.mod` из папки убираем в `modvdf/_old`, чтобы
+    движок не смонтировал два `GOTHIC.DAT` и не показал «смесь» языков.
+    """
     info = inspect_zip(zip_path)
-    if not info["ini"]:
-        raise PortError(
-            f"{zip_path.name}: нет System/Port.ini — это не порт G1 (нужен "
-            "архив с Port.ini, например «G1 in G2.zip»)")
-    if not info["mods"]:
-        raise PortError(f"{zip_path.name}: нет Data/modvdf/G1_*.MOD — "
-                        "подключать нечего")
     game_dir = pathlib.Path(game_dir)
     if not (game_dir / "System").is_dir():
         raise PortError(f"{game_dir}: нет System/ — это не папка игры G2")
-    report = {"game": str(game_dir), "ini": info["ini"][0],
+    if replace:
+        if not info["ini"]:
+            raise PortError(
+                f"{zip_path.name}: нет System/Port.ini — это не полный порт G1 "
+                "(нужен архив с Port.ini, например «G1 in G2.zip»); "
+                "для русского перевода к уже стоящему порту — `lang --ru`")
+        if not info["mods"]:
+            raise PortError(f"{zip_path.name}: нет Data/modvdf/G1_*.MOD — "
+                            "подключать нечего")
+    elif not info["mods"]:
+        raise PortError(f"{zip_path.name}: нет Data/modvdf/G1_*.MOD — "
+                        "подключать нечего (это не архив порта)")
+
+    report = {"game": str(game_dir), "ini": info["ini"][0] if info["ini"] else "",
               "mods": len(info["mods"]), "work": len(info["work"]),
-              "copied": 0, "skipped": 0}
+              "copied": 0, "skipped": 0, "mode": "replace" if replace else "merge"}
     if dry_run:
         log(f"[dry] разложил бы {report['mods']} модов, "
-            f"{report['work']} файлов _work, {report['ini']}")
+            f"{report['work']} файлов _work, ini={report['ini'] or '(нет, режим дополнения)'}")
         return report
     with zipfile.ZipFile(zip_path) as z:
         for name in z.namelist():
@@ -99,9 +117,49 @@ def install(zip_path: pathlib.Path, game_dir: pathlib.Path, *,
             with z.open(name) as src, open(dst, "wb") as out:
                 shutil.copyfileobj(src, out, 1024 * 1024)
             report["copied"] += 1
-    report["vdf_fixed"] = fix_vdf_names(game_dir / info["ini"][0], game_dir,
-                                        dry_run=dry_run, log=log)
+    if replace:
+        report["retired"] = _retire_unlisted_mods(game_dir, info, log=log)
+    if info["ini"]:
+        report["vdf_fixed"] = fix_vdf_names(game_dir / info["ini"][0], game_dir,
+                                            dry_run=dry_run, log=log)
     return report
+
+
+def _retire_unlisted_mods(game_dir: pathlib.Path, info: dict, *, log=print) -> list[str]:
+    """Убрать из `Data` моды, которых нет в `VDF=` этого архива.
+
+    Живой случай 2026-12-13: на рабочем ПК стоял польский порт, поверх него
+    положили русский — и в папке оказались два разных `G1_Scripts` (`GOTHIC.DAT`
+    9.8 МБ и 11.1 МБ) и два `G1_Textures`. Движок монтирует всё, что лежит в
+    `Data` (обход рекурсивный, `GameModDescriptor::detectVdf`), а `VDF=`
+    фильтрует только `.mod` по имени; два `GOTHIC.DAT` — это два реестра строк
+    и два `MUSIC.DAT`, то есть «смесь Г1 и Г2» в чистом виде.
+
+    Поэтому переносим **за пределы `Data`** — в `game/_retired_mods/<дата>/`.
+    Внутри `Data` (в том числе в `Data/modvdf/_old`) держать нельзя: движок
+    найдёт их и там, и «убрали» окажется неправдой. Не удаляем: вернуть можно
+    переименованием, и это видно в отчёте.
+    """
+    import datetime
+    data_dir = pathlib.Path(game_dir) / "Data"
+    wanted = {pathlib.PurePosixPath(_norm(n)).name.lower() for n in info.get("mods", [])}
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    old = pathlib.Path(game_dir) / "_retired_mods" / stamp
+    moved: list[str] = []
+    for p in sorted(data_dir.rglob("*")):
+        if not p.is_file() or p.suffix.lower() not in (".mod", ".vdf"):
+            continue
+        if p.name.lower() in wanted:
+            continue
+        rel = p.relative_to(data_dir)
+        dst = old / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists():
+            dst.unlink()
+        p.replace(dst)
+        moved.append(str(rel).replace("\\", "/"))
+        log(f"Data: {rel} → _retired_mods/{stamp}/ (не входит в устанавливаемый порт)")
+    return moved
 
 
 
@@ -145,7 +203,7 @@ def fix_vdf_names(ini_path: pathlib.Path, game_dir: pathlib.Path,
     if changes and not dry_run:
         ini_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
     for c in changes:
-        log(f"Port.ini: VDF {c}")
+        log(f"Port.ini: {c}")
     return changes
 
 
@@ -175,6 +233,9 @@ def main(argv: list[str] | None = None) -> int:
                    "по умолчанию берётся game.gothic2_path из конфига")
     p.add_argument("--config", default="launcher/config.json")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--merge", action="store_true",
+                   help="дополнить установку, а не заменить её (нужно для "
+                        "переводов: в них нет Port.ini и части модов)")
     p.add_argument("--fix-only", action="store_true",
                    help="не распаковывать, только привести VDF= в Port.ini "
                         "к фактическим именам файлов (лечение «World.zen не "
@@ -200,7 +261,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"исправлено имён: {len(changed)}" if changed
                   else "VDF= уже совпадает с файлами")
             return 0
-        rep = install(pathlib.Path(a.zip), game, dry_run=a.dry_run)
+        rep = install(pathlib.Path(a.zip), game, replace=not a.merge,
+                      dry_run=a.dry_run)
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         if not a.dry_run:
             write_config(cfg_path, game)
