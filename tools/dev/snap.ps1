@@ -2,8 +2,9 @@
   Снимок окна игры без интерактива.
   Использование:  .\tools\dev\snap.ps1 -Out C:\...\shots\name.png
 #>
-param([string]$Out = 'C:\Users\Creative\gothic-ai-dev\shots\snap.png')
+param([string]$Out = (Join-Path $env:USERPROFILE 'gothic-ai-dev\shots\snap.png'))
 
+. (Join-Path $PSScriptRoot 'enable-dpi.ps1')
 Add-Type -AssemblyName System.Drawing
 if(-not ('AiSnap.Win' -as [type])) {
 Add-Type -Namespace AiSnap -Name Win -MemberDefinition @'

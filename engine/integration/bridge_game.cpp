@@ -16,6 +16,7 @@
 
 #include "bridge_net.h"
 #include "game_shot.h"
+#include "gothic_ai_dev.h"
 #include "line_board.h"
 #include "player_input.h"
 #include "engine_json.cpp"   // кадры протокола: hello / world_snapshot / parseCommands
@@ -1150,6 +1151,62 @@ bool inputCaptured() {
   return s.playerInput.isOpen() || railsOff();
   }
 
+// Разговор с игроком жив, хотя поле ввода закрыто: реплика NPC на экране,
+// очередь на открытие поля, пауза между ответами. В этом окне Esc — выход
+// из диалога, а не главное меню игры (жалоба живого прогона: между
+// репликами поле закрыто, и Esc уходил в игру).
+bool dialogueActive() {
+  auto& s = st();
+  if(s.playerInput.isOpen())
+    return true;
+  if(s.talkDueMs > 0)
+    return true;
+  return nowMs() < s.aiDialogUntilMs;
+  }
+
+// Общий шаг «игрок сказал, что разговор окончен»: его делают и cancel()
+// поля (Enter/Esc при открытом поле), и Esc в паузе между репликами.
+// Раньше тело жило только в ветке cancelled — вторая копия дрейфовала бы.
+static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
+  auto& s = st();
+  if(!s.pendingAsk.empty()) {
+    if(haveNet)
+      s.ws.sendText(commandResult(s.pendingAsk, "cancelled", "player_cancelled"));
+    s.pendingAsk.clear();
+    }
+  s.pendingLineText.clear();
+  s.talkDueMs  = 0;
+  s.talkFree   = false;
+  s.aiDialogUntilMs = nowMs() + 1500;
+  s.noTalkUntilMs   = nowMs() + 8000;
+  s.talkMutedNpc    = npc.empty() ? s.dialogNpc : std::string(npc);
+  s.inputGuardUntilMs = nowMs() + 1200;
+  Tempest::Log::i("[bridge] разговор закрыт по Esc");
+  }
+
+// Клавиша дошла до окна игры — хук в `MainWindow::keyDownEvent` (см.
+// tools/dev/update-upstream.ps1, хук `keys`). true — событие разобрано
+// здесь и дальше движку идти не должно.
+bool onWindowKey(Tempest::KeyEvent& e) {
+  // Поле открыто либо действует пауза после реплики: все клавиши наши.
+  // Набор при этом обрабатывает сам InputLine (dispatch идёт по цепочке
+  // фокуса раньше, чем доходит до окна) — здесь просто страховка.
+  if(inputCaptured()) {
+    e.accept();
+    return true;
+    }
+  // Поле закрыто, но разговор жив: Esc закрывает разговор и не открывает
+  // меню. Повторный Esc в окне noTalk меню уже откроет — это нормально.
+  if(e.key==Tempest::Event::K_ESCAPE && dialogueActive()) {
+    auto& s = st();
+    const std::string who = s.pendingAskNpc.empty() ? s.dialogNpc : s.pendingAskNpc;
+    endDialogueByPlayer(who, s.ws.connected());
+    e.accept();
+    return true;
+    }
+  return false;
+  }
+
 bool railsOff() {
   auto& s = st();
   return s.aiDialogs && !s.scriptedDialogs;
@@ -1484,19 +1541,7 @@ void bridgeOnTick() {
     // выглядело как «Esc не закрывает диалог». Отмену обрабатываем отдельно:
     // снимаем и висящий ask_player, и отложенную реплику, и очередь на ввод.
     if(cancelled) {
-      if(!s.pendingAsk.empty()) {
-        if(haveNet)
-          s.ws.sendText(commandResult(s.pendingAsk, "cancelled", "player_cancelled"));
-        s.pendingAsk.clear();
-        }
-      s.pendingLineText.clear();
-      s.talkDueMs  = 0;
-      s.talkFree   = false;
-      s.aiDialogUntilMs = nowMs() + 1500;
-      s.noTalkUntilMs   = nowMs() + 8000;
-      s.talkMutedNpc    = npc.empty() ? s.dialogNpc : npc;
-      s.inputGuardUntilMs = nowMs() + 1200;
-      Tempest::Log::i("[bridge] разговор закрыт по Esc");
+      endDialogueByPlayer(npc, haveNet);
       return;
       }
     // Разговор закончился (Enter или Esc): отпускаем состояние «в диалоге»
