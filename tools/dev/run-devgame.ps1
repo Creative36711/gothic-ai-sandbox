@@ -18,7 +18,10 @@ param(
   [switch]$LoadQuick,
   [int]   $DevExit   = 0,
   [string[]]$Extra = @(),
-  [int]   $TimeoutSec = 240
+  [int]   $TimeoutSec = 240,
+  # Оставить игру открытой после прогона: только если человек сам садится за
+  # неё. По умолчанию скрипт гасит ровно свой процесс (AGENTS.md).
+  [switch]$Keep
 )
 
 $exeDir = Join-Path $Root 'OpenGothic-build2\opengothic'
@@ -48,6 +51,21 @@ if($Extra.Count -gt 0) { $argv += $Extra }
 
 $t0 = Get-Date
 $p  = Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $exeDir -PassThru
+# За собой убираем всегда: и при успехе, и при ошибке, и при Ctrl+C.
+# Именно этот PID, а не все Gothic2Notr: чужую копию игры не трогаем.
+function Stop-OwnGame {
+  if ($Keep) { Write-Output '(-Keep: игру не закрываю)'; return }
+  try {
+    if (-not $p.HasExited) {
+      $p.Kill()
+      $p.WaitForExit(15000) | Out-Null
+      Write-Output ('игра закрыта: pid=' + $p.Id)
+    }
+  } catch {
+    Write-Output ('игра не закрылась: ' + $_.Exception.Message)
+  }
+}
+trap { Stop-OwnGame; break }
 "pid=$($p.Id) argv=$($argv -join ' ')"
 
 $ok = $false
@@ -67,3 +85,4 @@ if($ok) {
 } else {
   "ready_s=-1 timeout_or_exit (exited=$($p.HasExited))"
 }
+Stop-OwnGame

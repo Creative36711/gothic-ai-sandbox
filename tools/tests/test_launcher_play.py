@@ -748,15 +748,38 @@ def _play_argv(extra_args: list[str]) -> list[str]:
 
 
 class GameWindowFocus(unittest.TestCase):
-    def test_play_attempts_to_focus_the_process_it_started(self) -> None:
-        calls: list[tuple[int, float]] = []
+    """Игру запускает `launcher.py` из окна `cmd`, и это окно остаётся сверху.
+
+    Жалоба 2026-12-13: «play.bat не переключает на игру, консоль мешает».
+    Фокус ждёт окно игры в отдельном потоке (окно Vulkan появляется через
+    несколько секунд), поэтому проверяем две вещи: что приказ отдан ровно
+    один раз и что ему передали именно процесс этой игры, а не поиск по имени.
+    """
+
+    def test_play_asks_for_focus_once_for_the_started_process(self) -> None:
+        calls: list[object] = []
         old_focus = launcher.focus_game_window
-        launcher.focus_game_window = lambda pid, timeout=0.0: calls.append((pid, timeout)) or True
+        launcher.focus_game_window = lambda gproc, **kw: calls.append(gproc) or True
         try:
             _play_argv([])
         finally:
             launcher.focus_game_window = old_focus
-        self.assertEqual(calls, [(1, 10.0)])
+        # Второй вызов раньше давал две попытки с разной сигнатурой: старая
+        # перекрывала новую, и одна из них вообще не работала.
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(getattr(calls[0], "pid", None), 1,
+                         "фокус должен получить процесс, созданный этим запуском")
+
+    def test_no_focus_and_window_mode_do_not_steal_focus(self) -> None:
+        for extra in (["--no-focus"], ["--window"]):
+            calls: list[object] = []
+            old_focus = launcher.focus_game_window
+            launcher.focus_game_window = lambda gproc, **kw: calls.append(gproc) or True
+            try:
+                _play_argv(extra)
+            finally:
+                launcher.focus_game_window = old_focus
+            self.assertEqual(calls, [], f"{extra}: фокус не должен переключаться")
 
 
 class RailsOff(unittest.TestCase):

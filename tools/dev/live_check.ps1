@@ -26,7 +26,10 @@ param(
   [int]   $HintWait  = 7,      # подсказка печатается через 4 с после мира
   [string]$PlayArgs = '',        # доп. аргументы лаунчеру, например '--save-after 50'
   [switch]$SkipKeys,
-  [switch]$Window               # оконный режим (для сравнения «курсор виден»)
+  [switch]$Window,              # оконный режим (для сравнения «курсор виден»)
+  # Оставить игру и мост открытыми: только когда человек сам смотрит результат.
+  # По умолчанию прогон убирает за собой (AGENTS.md).
+  [switch]$Keep
 )
 
 $ErrorActionPreference = 'Stop'
@@ -93,6 +96,30 @@ function Get-GothicPath {
   return $cfg.game.opengothic_path
 }
 
+# За собой убираем всегда (AGENTS.md): и при успехе, и при ошибке, и при Ctrl+C.
+# До этой правки прогон оставлял игру открытой и мост на порту 8770 — человек
+# получал закрытый чат, а следующий прогон падал на «порт занят».
+$script:GameStarted = $false
+$script:BridgeStarted = $false
+function Stop-OwnRuns {
+  if ($Keep) {
+    Write-Output '(-Keep: игру и мост не закрываю — человек смотрит результат)'
+    return
+  }
+  if ($script:GameStarted) {
+    Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Write-Output 'игра закрыта'
+  }
+  if ($script:BridgeStarted) {
+    foreach ($c in (Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue)) {
+      if ($c.OwningProcess) { Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Output 'мост остановлен'
+  }
+}
+trap { Stop-OwnRuns; break }
+try {
+
 # 1. Игра могла остаться от прошлого прогона: тогда окно чужое, а мост занят.
 Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 800
@@ -105,6 +132,8 @@ $env:PYTHONUTF8 = '1'
 $out = & $Python @args 2>&1
 $out | ForEach-Object { $_.ToString() }
 Write-Output ('launcher RC=' + $LASTEXITCODE)
+$script:GameStarted = [bool](Get-Process Gothic2Notr -ErrorAction SilentlyContinue)
+$script:BridgeStarted = [bool](Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue)
 
 Start-Sleep -Seconds $MenuWait
 
@@ -154,4 +183,10 @@ if (Test-Path $log) {
   } catch {
     Write-Output ('log read failed: ' + $_.Exception.Message)
   }
+}
+}
+finally {
+  Stop-OwnRuns
+  Write-Output ('после прогона: игра=' + ((Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Measure-Object).Count) +
+                ', порт 8770=' + ((Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue | Measure-Object).Count))
 }

@@ -30,7 +30,11 @@ param(
   [ValidateSet('type','esc')][string]$Phase = 'type',
   [int]   $ReadyWait = 150,
   [int]   $FieldWait = 9,      # holdinput открывает поле через 6 с после мира
-  [switch]$Window
+  [switch]$Window,
+  # Оставить игру и мост открытыми после прогона. Только для случая, когда
+  # человек сам смотрит результат: по умолчанию скрипт за собой убирает
+  # (AGENTS.md, правило про игру на компьютере).
+  [switch]$Keep
 )
 
 $ErrorActionPreference = 'Stop'
@@ -121,6 +125,34 @@ function Dump-BridgeLog {
   }
 }
 
+# За собой убираем всегда: и при успехе, и при ошибке, и при Ctrl+C.
+# Раньше игра и мост оставались жить после прогона — человек получал закрытый
+# чат, музыку и работающий порт 8770, а следующий прогон падал на «порт занят».
+$script:GameStarted = $false
+$script:BridgeStarted = $false
+function Stop-OwnRuns {
+  if ($Keep) {
+    Write-Output '(-Keep: игру и мост не закрываю — человек смотрит результат)'
+    return
+  }
+  if ($script:GameStarted) {
+    Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Write-Output 'игра закрыта'
+  }
+  if ($script:BridgeStarted) {
+    # Мост держит порт 8770: без этого следующий прогон скажет «порт занят».
+    $conn = Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue
+    foreach ($c in $conn) {
+      if ($c.OwningProcess) {
+        Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue
+      }
+    }
+    Write-Output 'мост остановлен'
+  }
+}
+trap { Stop-OwnRuns; break }
+try {
+
 # --- запуск -----------------------------------------------------------------
 Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 800
@@ -134,6 +166,8 @@ $env:PYTHONUTF8 = '1'
 $out = & $Python @playArgs 2>&1
 $out | ForEach-Object { $_.ToString() }
 Write-Output ('launcher RC=' + $LASTEXITCODE)
+$script:GameStarted = [bool](Get-Process Gothic2Notr -ErrorAction SilentlyContinue)
+$script:BridgeStarted = [bool](Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue)
 
 # Мир: маркер пишет движок после загрузки (как в live_check).
 $ready = Join-Path $Repo '.cache/dev/ready.json'
@@ -192,3 +226,9 @@ if ($Phase -eq 'esc') {
 
 Dump-BridgeLog
 Write-Output ('готово: ' + $Phase)
+}
+finally {
+  Stop-OwnRuns
+  Write-Output ('после прогона: игра=' + ((Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Measure-Object).Count) +
+                ', порт 8770=' + ((Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue | Measure-Object).Count))
+}
