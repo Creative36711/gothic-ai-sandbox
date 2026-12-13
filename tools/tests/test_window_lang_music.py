@@ -388,3 +388,57 @@ class BigModsHaveNoLanguage(unittest.TestCase):
             self.assertEqual(port_lang.dat_lang(game / "modvdf" / "G1_Sounds.mod"), "?")
             res = port_lang.report(game)
             self.assertEqual([s["where"] for s in res["sources"]], [])
+
+
+class EngineFingerprint(unittest.TestCase):
+    """Сборка движка видна в отчёте — иначе разницу двух ПК не увидеть."""
+
+    def test_reads_size_hash_and_compiler(self):
+        import tempfile
+        from tools import port_lang
+        with tempfile.TemporaryDirectory() as d:
+            build = pathlib.Path(d) / "build"
+            (build / "opengothic").mkdir(parents=True)
+            exe = build / "opengothic" / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ" + b"\0" * 1000)
+            (build / "CMakeCache.txt").write_text(
+                "CMAKE_BUILD_TYPE:STRING=Release\n"
+                "CMAKE_CXX_COMPILER:FILEPATH=C:/msys64/mingw64/bin/c++.exe\n"
+                "CMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG\n", encoding="utf-8")
+            fp = port_lang.engine_fingerprint(exe)
+            self.assertEqual(fp["size"], 1002)
+            self.assertEqual(len(fp["sha256"]), 64)
+            self.assertEqual(fp["compiler"], "c++.exe")
+            self.assertEqual(fp["build_type"], "Release")
+
+    def test_missing_exe_is_reported_not_raised(self):
+        from tools import port_lang
+        fp = port_lang.engine_fingerprint(pathlib.Path("/nope/Gothic2Notr.exe"))
+        self.assertEqual(fp["error"], "нет файла")
+        self.assertEqual(fp["sha256"], "")
+
+    def test_diff_names_both_compilers(self):
+        from tools import port_lang
+        a = {"sha256": "aa", "size": 25186253, "compiler": "c++.exe"}
+        b = {"sha256": "bb", "size": 19978752, "compiler": "cl.exe"}
+        diff = port_lang.fingerprint_diff(a, b)
+        self.assertEqual(len(diff), 1)
+        self.assertIn("c++.exe", diff[0])
+        self.assertIn("cl.exe", diff[0])
+        # одинаковые сборки — молчим
+        self.assertEqual(port_lang.fingerprint_diff(a, dict(a)), [])
+
+    def test_doctor_prints_engine_line(self):
+        """`describe_engine` не падает и упоминает размер."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "launcher_mod", pathlib.Path(__file__).resolve().parents[2] / "launcher" / "launcher.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            exe = pathlib.Path(d) / "Gothic2Notr.exe"
+            exe.write_bytes(b"MZ" + b"\0" * 2048)
+            line = mod.describe_engine(exe)
+            self.assertIn("движок:", line)
+            self.assertIn("МБ", line)

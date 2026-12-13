@@ -185,3 +185,62 @@ def human(res: dict) -> str:
     return (f"порт {lang}. Поставить русский: взять архив RU-порта "
             "(например `D:/Gothic/G1-G2-rus.zip`) и выполнить "
             "`launcher.py lang --ru <архив>`")
+
+
+# ---------------------------------------------------------------------------
+# Отпечаток того, что на самом деле запускается
+# ---------------------------------------------------------------------------
+def engine_fingerprint(exe_path: str | pathlib.Path) -> dict:
+    """Сборка движка по exe: размер, sha256 и компилятор из `CMakeCache.txt`.
+
+    Зачем. Две машины могут иметь побайтово одинаковые данные игры и всё равно
+    звучать по-разному: 2026-12-13 на рабочем ПК `Gothic2Notr.exe` весил
+    25 186 253 Б (MinGW, `-O3`), на личном — 19 978 752 Б (MSVC). Остальные
+    файлы установки совпали до sha256, так что «разная музыка» — это разный
+    **исполняемый файл**, и без этой строки в отчёте разницу не видно.
+
+    `CMakeCache.txt` ищем рядом с exe и на два уровня выше (`build/opengothic/
+    Gothic2Notr.exe` при сборке в подкаталоге).
+    """
+    exe = pathlib.Path(exe_path)
+    res: dict = {"exe": str(exe), "size": 0, "sha256": "", "compiler": "",
+                 "build_type": "", "flags": ""}
+    if not exe.is_file():
+        res["error"] = "нет файла"
+        return res
+    res["size"] = exe.stat().st_size
+    import hashlib
+    h = hashlib.sha256()
+    with open(exe, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    res["sha256"] = h.hexdigest()
+    for up in (".", "..", "../.."):
+        cache = (exe.parent / up / "CMakeCache.txt").resolve()
+        if not cache.is_file():
+            continue
+        text = cache.read_text(encoding="utf-8", errors="replace")
+        for line in text.splitlines():
+            if ":" not in line:
+                continue
+            key, val = line.split("=", 1) if "=" in line else (line, "")
+            key = key.split(":", 1)[0]
+            if key == "CMAKE_CXX_COMPILER":
+                res["compiler"] = pathlib.PurePath(val.replace("\\", "/")).name
+            elif key == "CMAKE_BUILD_TYPE":
+                res["build_type"] = val
+            elif key in ("CMAKE_CXX_FLAGS_RELEASE",):
+                res["flags"] = val.strip()
+        break
+    return res
+
+
+def fingerprint_diff(a: dict, b: dict) -> list[str]:
+    """Чем отличаются две установки — по строкам, для человека."""
+    out: list[str] = []
+    if not a or not b:
+        return out
+    if a.get("sha256") and b.get("sha256") and a["sha256"] != b["sha256"]:
+        out.append(f"движок: {a.get('compiler') or '?'} {a.get('size')} Б ≠ "
+                   f"{b.get('compiler') or '?'} {b.get('size')} Б")
+    return out

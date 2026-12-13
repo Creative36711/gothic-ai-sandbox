@@ -178,6 +178,26 @@ def focus_game_window(gproc, *, timeout: float = 25.0) -> bool:
     return True
 
 
+def describe_engine(exe: pathlib.Path) -> str:
+    """Одна строка про сборку движка: компилятор, размер, первые символы sha256.
+
+    2026-12-13: на двух ПК совпали все данные игры (музыка, скрипты, `_work` —
+    до sha256), но `Gothic2Notr.exe` были **разные**: MinGW `-O3` 25,2 МБ на
+    рабочем против MSVC 20,0 МБ на личном. Разницу «звучит по-другому» иначе
+    не увидеть: оба отчёта выглядят одинаково. Печатаем в `doctor` и в `play`,
+    чтобы при сравнении двух машин было что сравнивать.
+    """
+    sys.path.insert(0, str(ROOT))
+    from tools import port_lang
+    fp = port_lang.engine_fingerprint(exe)
+    if fp.get("error"):
+        return f"движок: {exe} — {fp['error']}"
+    cc = fp.get("compiler") or "компилятор неизвестен"
+    bt = f" {fp['build_type']}" if fp.get("build_type") else ""
+    mb = fp["size"] / (1024 * 1024)
+    return (f"движок: {cc}{bt}, {mb:.1f} МБ, sha256 {fp['sha256'][:12]}")
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = load_config()
     game = cfg.get("game", {})
@@ -879,6 +899,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print(f"  {'ok  ' if good else 'НЕТ '}{key}: {val or '(не найден)'}")
     exe = pathlib.Path(game.get("opengothic_exe", ""))
     if exe.is_file():
+        print("  " + describe_engine(exe))
         if has_bridge_layer(exe):
             print("  ok  наш слой в сборке есть — NPC смогут говорить")
         else:
@@ -1203,6 +1224,9 @@ def cmd_play(args: argparse.Namespace) -> int:
         print("укажи его в launcher/config.json → game.opengothic_exe")
         stop_bridge()
         return 1
+
+    if not getattr(args, "quiet", False):
+        print(describe_engine(exe))
 
     ready = pathlib.Path(args.ready or (ROOT / ".cache" / "dev" / "ready.json"))
     ready.parent.mkdir(parents=True, exist_ok=True)
