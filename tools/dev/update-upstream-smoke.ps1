@@ -84,9 +84,34 @@ try {
   if(Test-Path $gameIni) { $argv += "-game:$gameIni" }
   $argv += @('-window', '-nomenu', '-bridge', "127.0.0.1:$Port",
              '-devready', $ready, '-devexit', "$Sec", '-w', 'WORLD.ZEN')
-  Write-Host ("запуск: " + ($argv -join ' '))
+  # Каждое значение в кавычках: путь бывает с пробелом (`C:\\Games\\Gothic II`),
+  # и без кавычек движок получал `-g C:\\Games\\Gothic` + `II`.
+  $quoted = @($argv | ForEach-Object { if($_ -match '\s') { '"' + $_ + '"' } else { $_ } })
+  Write-Host ("запуск: " + ($quoted -join ' '))
   # Без ожидания выхода: GUI не должен наследовать pipe (это вешало мост).
-  Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $exeDir | Out-Null
+  Start-Process -FilePath $exe -ArgumentList $quoted -WorkingDirectory $exeDir | Out-Null
+
+  # Игра пишет log.txt и держит его открытым: обычный `Get-Content` в этот
+  # момент падает с IOException «файл занят». Читаем через FileShare.ReadWrite.
+  function Read-Log([string]$path, [int]$tailLines = 400) {
+    for($i = 0; $i -lt 20; $i++) {
+      try {
+        $fs = [System.IO.File]::Open($path, [System.IO.FileMode]::Open,
+                                     [System.IO.FileAccess]::Read,
+                                     [System.IO.FileShare]::ReadWrite)
+        try {
+          $sr  = New-Object System.IO.StreamReader($fs)
+          $all = $sr.ReadToEnd()
+        } finally { $fs.Dispose() }
+        $lines = $all -split "`r?`n"
+        if($lines.Count -le $tailLines) { return $lines }
+        return $lines[($lines.Count - $tailLines)..($lines.Count - 1)]
+      } catch {
+        Start-Sleep -Milliseconds 250
+      }
+    }
+    return @()
+  }
 
   $t0 = Get-Date
   while(((Get-Date) - $t0).TotalSeconds -lt ($Sec + 30)) {
@@ -96,7 +121,8 @@ try {
   Start-Sleep -Seconds 3   # дать мосту обменяться кадрами
 
   if(-not (Test-Path $log)) { Write-Host 'log.txt не появился' -ForegroundColor Red; exit 1 }
-  $tail = Get-Content $log -Tail 400
+  $tail = Read-Log $log 400
+  if($tail.Count -eq 0) { Write-Host 'log.txt не читается (занят?)' -ForegroundColor Red; exit 1 }
 
   $checks = [ordered]@{
     'bridge enabled'   = '[bridge] enabled'
