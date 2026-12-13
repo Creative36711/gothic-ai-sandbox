@@ -442,3 +442,41 @@ class EngineFingerprint(unittest.TestCase):
             line = mod.describe_engine(exe)
             self.assertIn("движок:", line)
             self.assertIn("МБ", line)
+
+
+class CutscenesWarning(unittest.TestCase):
+    """`scaleVideos=-1` виден в отчёте: он и даёт «две темы в загрузке»."""
+
+    def _game(self, scale):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        game = pathlib.Path(self.tmp.name)
+        (game / "System").mkdir()
+        (game / "Data" / "modvdf").mkdir(parents=True)
+        (game / "System" / "Gothic.INI").write_bytes(
+            ("[GAME]\r\nscaleVideos=" + scale + "\r\n[SOUND]\r\nmusicEnabled=1\r\n")
+            .encode("cp1251"))
+        return game
+
+    def test_negative_scale_is_warned(self):
+        from tools.game_window import repair_music
+        game = self._game("-1")
+        res = repair_music(game, dry_run=True, log=lambda *_: None)
+        self.assertTrue(any("scaleVideos=-1" in w for w in res["warnings"]))
+
+    def test_normal_scale_is_silent(self):
+        from tools.game_window import repair_music
+        game = self._game("1")
+        res = repair_music(game, dry_run=True, log=lambda *_: None)
+        self.assertEqual(res["warnings"], [])
+
+    def test_read_ini_value_is_section_aware(self):
+        from tools.game_window import read_ini_value
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / "Gothic.INI"
+            p.write_bytes(b"[SOUND]\r\nmusicEnabled=0\r\n[GAME]\r\nmusicEnabled=1\r\n")
+            self.assertEqual(read_ini_value(p, "GAME", "musicEnabled"), "1")
+            self.assertEqual(read_ini_value(p, "SOUND", "musicEnabled"), "0")
+            self.assertIsNone(read_ini_value(p, "GAME", "nope"))

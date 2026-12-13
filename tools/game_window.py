@@ -279,6 +279,27 @@ def set_ini_values(path: pathlib.Path, values: dict[str, dict[str, str]],
     return changed
 
 
+def read_ini_value(path: str | pathlib.Path, section: str, key: str) -> str | None:
+    """Значение ключа из INI или None. Нужен для проверок, которые не чинят."""
+    path = pathlib.Path(path)
+    try:
+        text = path.read_bytes().decode("cp1251", errors="replace")
+    except OSError:
+        return None
+    cur = ""
+    for line in text.replace("\r\n", "\n").splitlines():
+        st = line.strip()
+        if st.startswith("[") and st.endswith("]"):
+            cur = st[1:-1].strip().lower()
+            continue
+        if cur != section.lower() or "=" not in st or st.startswith(";"):
+            continue
+        k, v = st.split("=", 1)
+        if k.strip().lower() == key.lower():
+            return v.strip()
+    return None
+
+
 def repair_music(game_dir: str | pathlib.Path, exe: str | pathlib.Path | None = None,
                  *, dry_run: bool = False, log=print) -> dict:
     """Звук «как в одной игре»: один провайдер музыки и нормальная громкость.
@@ -291,6 +312,16 @@ def repair_music(game_dir: str | pathlib.Path, exe: str | pathlib.Path | None = 
     for path in ini_paths(game_dir, exe):
         if not path.is_file():
             continue
+        # `scaleVideos=-1` — наш же отладочный рецепт (docs/DEV_MODE.md).
+        # С ним катсцены пропускаются, но тема загрузки уже играет, а следом
+        # стартует тема мира: на слух это «Г1 и Г2 одновременно». Дефолт игры
+        # 1, поэтому отрицательное значение — всегда чья-то правка, и её надо
+        # увидеть, а не гадать про музыку.
+        bad = read_ini_value(path, "GAME", "scaleVideos")
+        if bad is not None and bad.strip().lstrip("+-").isdigit() and int(bad) < 0:
+            res["warnings"].append(
+                f"{path.name}: scaleVideos={bad} — катсцены выключены отладкой, "
+                "из-за этого в загрузке слышны две темы; верни 1")
         for line in set_ini_values(path, MUSIC_FIXES, dry_run=dry_run):
             res["changed"].append(f"{path.name}: {line}")
             if not dry_run:
