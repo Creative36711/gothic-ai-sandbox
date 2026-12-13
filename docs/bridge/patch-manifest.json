@@ -1,0 +1,155 @@
+{
+ "_markers": {
+  "bridge/bridge.ps1": [
+   "function Stop-TaskChildren {",
+   "$stepArgs = @($Step.args)",
+   "if (-not $Local) { $n = Stop-TaskChildren"
+  ],
+  "docs/usage.md": [
+   "`repo` — путь к git-репозиторию",
+   "Что происходит с процессами, которые остались от шагов"
+  ],
+  "tests/smoke.json": [
+   "\"repo\": \".\""
+  ]
+ },
+ "_note": "файлы применяются по операциям; _markers — чтобы понять, что правки уже на месте",
+ "bridge/bridge.ps1": [
+  {
+   "op": "insert",
+   "at": 543,
+   "del": 0,
+   "ins": [
+    "    # repo — корень git-репозитория: без него каждый шаг начинался с `-C <путь>`",
+    "    # и кавычки приходилось экранировать в JSON руками",
+    "    $stepArgs = @($Step.args)",
+    "    if ($Step.repo) { $stepArgs = @('-C', [string]$Step.repo) + $stepArgs }"
+   ]
+  },
+  {
+   "op": "replace",
+   "at": 544,
+   "del": 1,
+   "ins": [
+    "    if ($stepArgs.Count -gt 0) {"
+   ]
+  },
+  {
+   "op": "replace",
+   "at": 546,
+   "del": 1,
+   "ins": [
+    "        foreach ($a in $stepArgs) { $pieces += (Quote-Arg ([string]$a)) }"
+   ]
+  },
+  {
+   "op": "insert",
+   "at": 915,
+   "del": 0,
+   "ins": [
+    "function Stop-TaskChildren {",
+    "    <# Погасить процессы, оставшиеся от шагов: иначе шаг с bat/exe (play.bat)",
+    "       держит задачу в claimed, пока ребёнок жив. Предков своего PID не трогаем:",
+    "       2026-12-13 `taskkill /IM cmd.exe` из шага теста убил агент. #>",
+    "    try {",
+    "        $anc = @{}; $w = $PID",
+    "        while ($w) {",
+    "            $anc[[int]$w] = $true",
+    "            $pp = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $w) -ErrorAction Stop",
+    "            if (-not $pp) { break }",
+    "            $w = [int]$pp.ParentProcessId",
+    "        }",
+    "        $k = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |",
+    "               Where-Object { $_.ParentProcessId -eq $PID -and -not $anc.ContainsKey([int]$_.ProcessId) })",
+    "        foreach ($p in $k) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }",
+    "        return $k.Count",
+    "    } catch { return 0 }",
+    "}",
+    ""
+   ]
+  },
+  {
+   "op": "insert",
+   "at": 975,
+   "del": 0,
+   "ins": [
+    "    if (-not $Local) { $n = Stop-TaskChildren",
+    "        if ($n) { $result.steps += [ordered]@{ action = 'cleanup'; status = 'ok'; output = \"погашено: $n\"; ms = 0 } } }"
+   ]
+  }
+ ],
+ "docs/usage.md": [
+  {
+   "op": "insert",
+   "at": 88,
+   "del": 0,
+   "ins": [
+    "* `repo` — путь к git-репозиторию; подставляется как `-C <repo>` перед `args`.",
+    "  Без него любая команда git начиналась с `-C \"C:/путь\"`, и кавычки внутри",
+    "  JSON-шага приходилось экранировать руками — источник ошибок `22P02`."
+   ]
+  },
+  {
+   "op": "insert",
+   "at": 94,
+   "del": 0,
+   "ins": [
+    "",
+    "Использовать `repo` вместо ручного `-C`:",
+    "",
+    "```json",
+    "{ \"action\": \"exec\", \"file\": \"git\", \"repo\": \"C:/projects/gothic-ai-sandbox\",",
+    "  \"args\": [\"status\", \"--short\"] }",
+    "```",
+    "",
+    "### Что происходит с процессами, которые остались от шагов",
+    "",
+    "После последнего шага задачи мост гасит процессы, которые запустила **сама",
+    "задача** (например `play.bat` с игрой), и только потом отчитывается. Иначе",
+    "задача висит `claimed`, пока жив ребёнок, и очередь считает ПК занятым.",
+    "",
+    "Свой собственный процесс и его предков мост не трогает никогда. Живой случай",
+    "2026-12-13: шаг теста вызывал `taskkill /IM cmd.exe` — под этот фильтр попал",
+    "агент моста, ПК ушёл в `offline`, и задачи перестали выдаваться",
+    "(`no available computer`). Если процесс должен пережить задачу (сервер,",
+    "игра, которую человек оставил открытой) — запускайте его отдельно, не",
+    "из шага, или выносите в плагин."
+   ]
+  }
+ ],
+ "tests/smoke.json": [
+  {
+   "op": "insert",
+   "at": 71,
+   "del": 0,
+   "ins": [
+    "    },",
+    "    {",
+    "      \"action\": \"exec\",",
+    "      \"file\": \"git\",",
+    "      \"repo\": \".\",",
+    "      \"args\": [",
+    "        \"--version\"",
+    "      ],",
+    "      \"timeout\": 30",
+    "    },",
+    "    {",
+    "      \"action\": \"exec\",",
+    "      \"file\": \"cmd.exe\",",
+    "      \"args\": [",
+    "        \"/c\",",
+    "        \"start\",",
+    "        \"/b\",",
+    "        \"cmd.exe\",",
+    "        \"/c\",",
+    "        \"ping -n 20 127.0.0.1 > nul\"",
+    "      ],",
+    "      \"timeout\": 30",
+    "    },",
+    "    {",
+    "      \"action\": \"ps\",",
+    "      \"code\": \"'child-check-ok'\""
+   ]
+  }
+ ]
+}

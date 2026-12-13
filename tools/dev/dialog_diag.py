@@ -41,6 +41,8 @@ HOOKS = {
     # имя хука           файл                              маркер в файле
     "hook_dialog":    ("common/ui/dialogmenu.cpp",       "gothic-ai: hook dialog"),
     "hook_keys":      ("common/mainwindow.cpp",          "gothic-ai: hook keys"),
+    # Отпускание клавиши: меню/инвентарь открываются там, а не в keyDown.
+    "hook_keys_up":   ("common/mainwindow.cpp",          "gothic-ai: hook keys_up"),
     "hook_talk":      ("common/game/playercontrol.cpp",  "gothic-ai: hook talk"),
     "hook_talkrails": ("common/game/gamescript.cpp",     "gothic-ai: hook talk_rails"),
     "hook_main":      ("game/main.cpp",                  "gothic-ai: hook main"),
