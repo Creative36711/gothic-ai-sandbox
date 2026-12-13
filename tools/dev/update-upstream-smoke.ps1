@@ -56,6 +56,7 @@ $log    = Join-Path $exeDir 'log.txt'
 $ready  = Join-Path $Root 'dev\ready-upgrade.json'
 $repo   = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
+if(Get-Process -Name Gothic2Notr -ErrorAction SilentlyContinue) { Write-Host 'игра уже запущена; закройте её перед smoke' -ForegroundColor Red; exit 1 }
 if(-not (Test-Path $exe)) { Write-Host "нет $exe" -ForegroundColor Red; exit 1 }
 New-Item -ItemType Directory -Path (Split-Path $ready -Parent) -Force | Out-Null
 Remove-Item $ready -Force -ErrorAction SilentlyContinue
@@ -89,14 +90,13 @@ try {
   $quoted = @($argv | ForEach-Object { if($_ -match '\s') { '"' + $_ + '"' } else { $_ } })
   Write-Host ("запуск: " + ($quoted -join ' '))
   # Без ожидания выхода: GUI не должен наследовать pipe (это вешало мост).
-  Start-Process -FilePath $exe -ArgumentList $quoted -WorkingDirectory $exeDir | Out-Null
+  $proc = Start-Process -FilePath $exe -ArgumentList $quoted -WorkingDirectory $exeDir -PassThru
 
   # Игра держит log.txt открытым на запись, и `Get-Content` (даже с
   # FileShare.ReadWrite) читает пустоту: движок пишет лог с буфером и
   # сбрасывает его при выходе. Проверено на ПК 2026-12-13: файл 3.3 МБ, а
   # чтение во время игры отдавало ноль строк. Поэтому ждём штатного выхода
   # (`-devexit $Sec`), и только потом читаем. Заодно игру не держим открытой.
-  $proc = Get-Process -Name Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
   if($proc) {
     if(-not $proc.WaitForExit(($Sec + 40) * 1000)) {
       Write-Host "игра не вышла за $($Sec + 40) с — гашу свой процесс" -ForegroundColor Yellow
@@ -129,13 +129,12 @@ try {
   if($fail -gt 0) {
     Write-Host '--- хвост log.txt ---' -ForegroundColor Yellow
     $tail | Select-Object -Last 40 | ForEach-Object { Write-Host $_ }
-    $left = Get-Process -Name Gothic2Notr -ErrorAction SilentlyContinue
-    if($left) { $left | Stop-Process -Force }   # правило: игру не держим открытой
     exit 1
   }
   Write-Host 'smoke пройден' -ForegroundColor Green
   exit 0
 }
 finally {
+  if($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
   if($bridge -and -not $bridge.HasExited) { Stop-Process -Id $bridge.Id -Force -ErrorAction SilentlyContinue }
 }
