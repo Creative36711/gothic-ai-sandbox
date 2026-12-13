@@ -17,9 +17,8 @@ if ($From -ne '' -and $To -ne '') {
   # линейный режим: все файлы $Src\$From*.png -> $Dst\$To*.jpg с сохранением суффикса
   $idx = 0
   Get-ChildItem $Src -Filter ($From + '*.png') | Sort-Object Name | ForEach-Object {
-    $idx++
     $suffix = $_.Name.Substring($From.Length).Replace('.png', '')
-    $Map[$suffix] = ($To + $suffix + '.jpg')
+    $Map[$_.BaseName] = ($To + $suffix + '.jpg')
   }
 }
 
