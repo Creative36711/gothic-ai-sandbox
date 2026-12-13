@@ -249,15 +249,24 @@ def main(argv: list[str] | None = None) -> int:
         """
         deadline = time.time() + limit
         last = None
+        seen: list[str] = []
+        frames = 0
         while time.time() < deadline:
             frame = wait_for(lambda f: f if f.get("type") == "world_snapshot" else None,
                              max(1.0, deadline - time.time()))
             if frame is None:
                 break
+            frames += 1
+            ids = [str(n.get("npc_id")) for n in frame.get("npcs_nearby") or []]
+            seen.extend(i for i in ids if i not in seen)
             last = next((n for n in frame.get("npcs_nearby") or []
                          if n.get("npc_id") == npc_id), None)
             if last and last.get("attitude") in want:
+                report["snapshot_wait"] = {"frames": frames, "seen": seen}
                 return last
+        # Не нашли — в отчёт: сколько снимков доехало и кого в них видно.
+        # Без этого «NPC не в снимке» неотличимо от «снимков не было».
+        report["snapshot_wait"] = {"frames": frames, "seen": seen}
         return last
 
     def command(tool: str, arguments: dict, shot: str = "") -> dict | None:
