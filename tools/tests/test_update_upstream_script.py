@@ -75,6 +75,14 @@ class ScriptShape(unittest.TestCase):
         self.assertIn("gothic_ai_dev\\.h.*#include", self.src)
         self.assertIn("переклейка не сработала", self.src)
 
+    def test_ws2_32_linked_for_mingw(self) -> None:
+        """MinGW не понимает `#pragma comment(lib)` — ws2_32 нужен в CMake.
+
+        Без этого сборка доходит до линковки и падает на
+        `undefined reference to __imp_send` — ровно это и было 2026-12-13.
+        """
+        self.assertIn("target_link_libraries(${PROJECT_NAME} shlwapi DbgHelp ws2_32)", self.src)
+
     def test_key_up_hook_present(self) -> None:
         self.assertIn("hook keys_up", self.src)
         self.assertIn("MainWindow::keyUpEvent", self.src)

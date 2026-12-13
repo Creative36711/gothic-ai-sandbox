@@ -268,6 +268,26 @@ if($Apply) {
   }
   Say '  проверка вставок: директива include отдельной строкой' 'Green'
 
+  # --- 2b. линковка ws2_32 (bridge_net) ------------------------------------
+  # Наш `bridge_net.cpp` работает с сокетами. Под MSVC ссылку даёт
+  # `#pragma comment(lib,"ws2_32.lib")` в самом файле, а MinGW прагму
+  # игнорирует — и линковка требует ws2_32 явно, иначе
+  # `undefined reference to __imp_send/__imp_recv/__imp_select`. Проверено на
+  # ПК 2026-12-13: скрипт собирал объектники, а падал на линковке, потому что
+  # этот шаг потерялся при переписывании скрипта (был в `7eb0abf`).
+  $cmPath = Join-Path $Upstream 'CMakeLists.txt'
+  $cmText = [System.IO.File]::ReadAllText($cmPath)
+  $cmOld  = 'target_link_libraries(${PROJECT_NAME} shlwapi DbgHelp)'
+  $cmNew  = 'target_link_libraries(${PROJECT_NAME} shlwapi DbgHelp ws2_32)'
+  if($cmText.Contains($cmNew)) {
+    Say '  CMakeLists: ws2_32 уже есть'
+  } elseif($cmText.Contains($cmOld)) {
+    [System.IO.File]::WriteAllText($cmPath, $cmText.Replace($cmOld, $cmNew), (New-Object System.Text.UTF8Encoding($false)))
+    Say '  CMakeLists: + ws2_32 (bridge_net)' 'Green'
+  } else {
+    Fail 'не нашёл WIN32 target_link_libraries(shlwapi DbgHelp) в корневом CMakeLists — обнови скрипт'
+  }
+
   # --- 3. наш слой в common/ai ---------------------------------------------
   $dst = Join-Path $Upstream 'common\ai'
   New-Item -ItemType Directory -Path $dst -Force | Out-Null
