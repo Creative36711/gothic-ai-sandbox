@@ -211,6 +211,19 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if pathlib.Path(game.get("gothic2_path", "")).is_dir():
         vdf = pathlib.Path(game["gothic2_path"]) / "Data" / "Worlds.vdf"
         print(f"  {'ok  ' if vdf.exists() else 'НЕТ '}Worlds.vdf: {vdf}")
+    exe = pathlib.Path(game.get("opengothic_exe", ""))
+    if exe.is_file():
+        print("  " + describe_engine(exe))
+    if game.get("gothic2_path"):
+        try:
+            sys.path.insert(0, str(ROOT))
+            from tools import port_lang
+            res = port_lang.report(game["gothic2_path"])
+            print(f"  язык порта: {port_lang.human(res)}")
+            for src in res.get("sources", []):
+                print(f"    {src['where']}: {src['lang']}")
+        except Exception as err:                      # noqa: BLE001
+            print(f"  язык порта: не проверить ({err})")
     print("== инструменты ==")
     for exe in ("python", "git", "cmake", "ninja"):
         found = subprocess.run(["where" if os.name == "nt" else "which", exe],
