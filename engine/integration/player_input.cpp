@@ -442,8 +442,14 @@ void PlayerInput::close() {
   opened = false;
   // Скрытое поле не хранит прошлую реплику: следующий open() начнёт с пустой
   // строки даже если по какой-то причине не доедет до setText.
-  if(line!=nullptr)
+  if(line!=nullptr) {
+    line->setFocus(false);
     line->setText(std::string_view());
+    }
+  // Tempest dispatches paint to overlay roots even when they are hidden;
+  // its child traversal checks each child's visibility instead.
+  if(panel!=nullptr)
+    panel->setVisible(false);
   if(overlay!=nullptr)
     overlay->setVisible(false);
   }
