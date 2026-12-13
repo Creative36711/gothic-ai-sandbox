@@ -75,6 +75,10 @@ class ScriptShape(unittest.TestCase):
         self.assertIn("gothic_ai_dev\\.h.*#include", self.src)
         self.assertIn("переклейка не сработала", self.src)
 
+    def test_key_capture_header_is_copied(self) -> None:
+        copy_block = self.src.split("# --- 3. наш слой", 1)[1].split("# --- 4. сборка", 1)[0]
+        self.assertIn("'key_capture.h'", copy_block)
+
     def test_ws2_32_linked_for_mingw(self) -> None:
         """MinGW не понимает `#pragma comment(lib)` — ws2_32 нужен в CMake.
 
