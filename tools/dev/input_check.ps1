@@ -36,6 +36,16 @@ public class IcWinX {
 }
 '@
 }
+if (-not ('IcWinZ' -as [type])) {
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public class IcWinZ {
+  [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+}
+'@
+}
 
 function Get-FocusWindow {
   $fg = [IcWinX]::GetForegroundWindow()
@@ -64,13 +74,34 @@ function Focus-GameWindow([IntPtr]$hwnd) {
 }
 
 function Assert-Window([IntPtr]$hwnd, [int]$N) {
-  for ($i = 0; $i -lt 25; $i++) {
+  # Пользователь за ПК: ждём, пока его ввод отпустит на 1.5 с — иначе клики
+  # каждый раз возвращают фокус браузеру, и окно игры не закрепить.
+  $li = New-Object 'IcWinZ+LASTINPUTINFO'
+  $li.cbSize = [uint32][System.Runtime.InteropServices.Marshal]::SizeOf($li)
+  for ($w = 0; $w -lt 40; $w++) {
+    [void][IcWinZ]::GetLastInputInfo([ref]$li)
+    if (([Environment]::TickCount - [int]$li.dwTime) -ge 1500) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  for ($i = 0; $i -lt 50; $i++) {
     if ([IcWinX]::IsWindowVisible($hwnd) -and -not [IcWinX]::IsIconic($hwnd)) {
       if ([IcWinX]::GetForegroundWindow() -eq $hwnd) { return }
     }
     Focus-GameWindow $hwnd
     Start-Sleep -Milliseconds 400
   }
+  # Диагностика до throw — иначе мост покажет только текст исключения.
+  $gp = Get-Process Gothic2Notr -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($gp) {
+    $gp.Refresh()
+    Write-Output ('game: hwnd=' + $gp.MainWindowHandle + ' responding=' + $gp.Responding +
+      ' visible=' + [IcWinX]::IsWindowVisible($hwnd) + ' iconic=' + [IcWinX]::IsIconic($hwnd))
+  }
+  $fg = [IcWinX]::GetForegroundWindow()
+  $fp = [uint32]0
+  [void][IcWinX]::GetWindowThreadProcessId($fg, [ref]$fp)
+  $fpn = Get-Process -Id $fp -ErrorAction SilentlyContinue
+  Write-Output ('foreground: pid=' + $fp + ' proc=' + $(if ($fpn) { $fpn.ProcessName } else { '?' }))
   throw "окно игры не активно (кадр $N)"
 }
 
