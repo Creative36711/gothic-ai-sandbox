@@ -1028,6 +1028,41 @@ def cmd_window(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_sync(args: argparse.Namespace) -> int:
+    """Что за машина, что в установке, что с веткой — и можно ли тянуть.
+
+    Зачем команда при схеме «разработка на рабочем ПК, игра на личном»:
+    `pull` в GitHub Desktop двигает файлы репозитория, а расходится у двух
+    машин не он, а установка игры (`Gothic.INI`, моды, сборка exe). Один
+    `sync` печатает и то, и другое, поэтому перед тестом видно, «та ли это
+    машина», без чтения логов и без `git` руками.
+    """
+    sys.path.insert(0, str(ROOT))
+    from tools import machine_sync
+
+    cfg = load_config()
+    game = args.game or cfg.get("game", {}).get("gothic2_path", "")
+    exe = args.exe or cfg.get("game", {}).get("opengothic_exe", "")
+    inst = machine_sync.fingerprint(game, exe) if game else {
+        "game_dir": "(не задан)", "mods": {}, "missing": [], "ini": {}, "files": {}}
+    state = machine_sync.git_state(ROOT)
+    machine_sync.print_report(inst, state)
+    warns = machine_sync.pull_plan(state, inst if game else None)
+    if warns:
+        print("== перед pull ==")
+        for w in warns:
+            print(f"  ! {w}")
+    else:
+        print("можно тянуть: ветка чистая, установка на месте")
+    if args.json:
+        import json as _json
+        pathlib.Path(args.json).write_text(
+            _json.dumps({"install": inst, "git": state}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8")
+        print(f"отпечаток для сравнения с другим ПК: {args.json}")
+    return 0
+
+
 def cmd_lang(args: argparse.Namespace) -> int:
     """Язык порта: показать (без --ru) или поставить русский (--ru).
 
@@ -1451,6 +1486,12 @@ def main(argv: list[str] | None = None) -> int:
     gw.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
     gw.add_argument("--timeout", type=float, default=10.0)
     gw.set_defaults(func=cmd_window)
+
+    sy = sub.add_parser("sync", help="что за машина: установка и состояние ветки")
+    sy.add_argument("--game", default="", help="папка игры (по умолчанию из конфига)")
+    sy.add_argument("--exe", default="", help="путь к Gothic2Notr.exe (по умолчанию из конфига)")
+    sy.add_argument("--json", default="", help="записать отпечаток для сравнения с другим ПК")
+    sy.set_defaults(func=cmd_sync)
 
     lg = sub.add_parser("lang", help="какой язык у порта и как поставить русский")
     lg.add_argument("--ru", nargs="?", const="", default=None, metavar="АРХИВ",

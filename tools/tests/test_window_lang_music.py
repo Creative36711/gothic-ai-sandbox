@@ -480,3 +480,25 @@ class CutscenesWarning(unittest.TestCase):
             self.assertEqual(read_ini_value(p, "GAME", "musicEnabled"), "1")
             self.assertEqual(read_ini_value(p, "SOUND", "musicEnabled"), "0")
             self.assertIsNone(read_ini_value(p, "GAME", "nope"))
+
+
+class SyncCommand(unittest.TestCase):
+    """Команда `sync` есть в лаунчере и описана в доке."""
+
+    def test_documented(self):
+        text = (pathlib.Path(__file__).resolve().parents[2]
+                / "docs" / "PLAY.md").read_text(encoding="utf-8")
+        self.assertIn("launcher.py sync", text)
+
+    def test_registered_in_cli(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "launcher_mod2", pathlib.Path(__file__).resolve().parents[2]
+            / "launcher" / "launcher.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertTrue(hasattr(mod, "cmd_sync"))
+        parser = mod.build_parser() if hasattr(mod, "build_parser") else None
+        if parser is not None:
+            acts = {a.dest for a in parser._actions}
+            self.assertIn("func", acts)
