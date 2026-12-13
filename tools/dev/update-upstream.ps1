@@ -245,19 +245,35 @@ if($Apply) {
   # --- 4. сборка -----------------------------------------------------------
   Say ''
   Say 'повторная конфигурация (CMake GLOB не видит новые файлы без неё)' 'Cyan'
-  & cmake -S $Upstream -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | Select-Object -Last 3 | ForEach-Object { Say "  $_" }
+  # cmake/ninja пишут предупреждения в stderr, и при $ErrorActionPreference=Stop
+  # это ошибка ещё до проверки кода возврата: «CMake Warning (deprecated)» ронял
+  # скрипт на успешной конфигурации. Тот же приём, что в Invoke-Git: строгий
+  # режим снимается вокруг внешней команды, успех определяется кодом возврата.
+  $prevEap2 = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & cmake -S $Upstream -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | Select-Object -Last 3 | ForEach-Object { Say "  $_" }
+  } finally { $ErrorActionPreference = $prevEap2 }
   if($LASTEXITCODE -ne 0) { Fail 'cmake не прошёл' }
 
   Say 'сборка…' 'Cyan'
   $t0 = Get-Date
-  & cmake --build $BuildDir 2>&1 | Select-Object -Last 15 | ForEach-Object { Say "  $_" }
+  $prevEap3 = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & cmake --build $BuildDir 2>&1 | Select-Object -Last 15 | ForEach-Object { Say "  $_" }
+  } finally { $ErrorActionPreference = $prevEap3 }
   if($LASTEXITCODE -ne 0) { Fail 'сборка не прошла: смотри ошибки выше (это штатный сигнал — upstream сменил API)' }
   Say ("  собрано за {0:N0} с" -f ((Get-Date) - $t0).TotalSeconds) 'Green'
 
   # --- 5. smoke ------------------------------------------------------------
   Say ''
   Say 'smoke: игра + мост' 'Cyan'
-  & (Join-Path $Repo 'tools\dev\update-upstream-smoke.ps1') -Root $Root -BuildDir $BuildDir -Sec $SmokeSec
+  $prevEap4 = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    & (Join-Path $Repo 'tools\dev\update-upstream-smoke.ps1') -Root $Root -BuildDir $BuildDir -Sec $SmokeSec
+  } finally { $ErrorActionPreference = $prevEap4 }
   if($LASTEXITCODE -ne 0) { Fail 'smoke не прошёл — смотри вывод выше. Откат: -Rollback' }
 
   Say ''
