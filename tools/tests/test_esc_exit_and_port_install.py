@@ -37,6 +37,15 @@ class EscClosesDialogueTest(unittest.TestCase):
         self.assertIn("lineBoard.visible()", hook)
         self.assertIn("lineBoard.hide()", hook)
 
+    def test_second_esc_soon_after_exit_does_not_open_menu(self):
+        # Живой прогон: первый Esc закрыл разговор, второй через 2 с открыл
+        # меню, потому что окно «в диалоге» уже истекло.
+        self.assertIn("quietAfterEscMs", self.src)
+        hook = self.src.split("bool onWindowKey", 1)[1]
+        self.assertIn("nowMs() < st0.quietAfterEscMs", hook)
+        end = self.src.split("static void endDialogueByPlayer", 1)[1].split("\n  }", 1)[0]
+        self.assertIn("quietAfterEscMs = nowMs() + 4000", end)
+
     def test_esc_paths_are_logged(self):
         hook = self.src.split("bool onWindowKey", 1)[1]
         self.assertIn("[bridge] Esc: диалог=", hook)

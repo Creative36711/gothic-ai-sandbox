@@ -118,6 +118,7 @@ struct State {
   bool        hardRails = false;   // -bridge-hard-rails: забирать трубу диалога
   uint32_t    scriptDialogNpc = ~0u;  // с кем шёл перехваченный диалог
   int64_t     aiDialogUntilMs = 0;    // до какого момента считаемся «в диалоге»
+  int64_t     quietAfterEscMs = 0;    // до какого момента Esc не открывает меню
   bool        dlgTaken   = false;     // труба диалога у нас, ответ ещё не дан
   int         dlgAnswers = 0;         // сколько вариантов мы уже выбрали
   int64_t     dlgNextMs  = 0;         // когда отвечать (даём скрипту договорить)
@@ -1178,6 +1179,8 @@ static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
   s.talkDueMs  = 0;
   s.talkFree   = false;
   s.aiDialogUntilMs = nowMs() + 1500;
+  // Второй Esc сразу после выхода из разговора меню не открывает.
+  s.quietAfterEscMs = nowMs() + 4000;
   s.noTalkUntilMs   = nowMs() + 8000;
   s.talkMutedNpc    = npc.empty() ? s.dialogNpc : std::string(npc);
   s.inputGuardUntilMs = nowMs() + 1200;
@@ -1212,6 +1215,18 @@ bool onWindowKey(Tempest::KeyEvent& e) {
     e.accept();
     return true;
     }
+  // Только что закрыли разговор по Esc: реплики ещё в памяти, на экране
+  // ничего, и человек жмёт Esc второй раз «чтобы закрылось окончательно», а
+  // получает меню (живой прогон 2026-12-13). Даём окно на второй Esc.
+  // Заодно это защита от дребезга клавиши.
+  {
+  auto& st0 = st();
+  if(e.key==Tempest::Event::K_ESCAPE && nowMs() < st0.quietAfterEscMs) {
+    Tempest::Log::i("[bridge] Esc после выхода из разговора: меню не открываю");
+    e.accept();
+    return true;
+    }
+  }
   // Что видит игрок на каждом Esc — по логу понятно без гаданий.
   if(e.key==Tempest::Event::K_ESCAPE) {
     const bool dlg = dialogueActive();
