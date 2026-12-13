@@ -117,5 +117,49 @@ class PlayWarnsAboutMissingPortTest(unittest.TestCase):
             self.assertEqual((ini, why), ("Port.ini", ""))
 
 
+class PortVdfNamesTest(unittest.TestCase):
+    """`VDF=` должен совпадать с именами файлов посимвольно (регистр!).
+
+    Живой прогон 2026-12-13: в Port.ini `G1_Anims.MOD`, в архиве
+    `G1_Anims.mod` — движок выбрасывал мод и писал
+    `unable to open Zen-file: "World.zen"`, между прочим открывая меню вместо
+    Колонии. Windows такие имена прощает, движок — нет.
+    """
+
+    def test_install_fixes_ini_vdf_case(self):
+        from tools.install_port import install
+        with tempfile.TemporaryDirectory() as d:
+            tmp = pathlib.Path(d)
+            z = tmp / "port.zip"
+            with zipfile.ZipFile(z, "w") as f:
+                f.writestr("Data/modvdf/G1_Anims.mod", b"a" * 32)
+                f.writestr("Data/modvdf/G1_Worlds.mod", b"w" * 32)
+                f.writestr("System/Port.ini",
+                           "[FILES]\nVDF=G1_Anims.MOD  G1_Worlds.MOD\n"
+                           "[SETTINGS]\nWorld=World.zen\n")
+            g = tmp / "game"
+            (g / "System").mkdir(parents=True)
+            rep = install(z, g, log=lambda *_: None)
+            ini = (g / "System" / "Port.ini").read_text(encoding="utf-8")
+            self.assertIn("VDF=G1_Anims.mod  G1_Worlds.mod", ini)
+            self.assertEqual(len(rep["vdf_fixed"]), 2)
+
+    def test_fix_only_leaves_unknown_names(self):
+        from tools.install_port import fix_vdf_names
+        with tempfile.TemporaryDirectory() as d:
+            tmp = pathlib.Path(d)
+            g = tmp / "game"
+            (g / "Data/modvdf").mkdir(parents=True)
+            (g / "System").mkdir()
+            (g / "Data/modvdf/G1_Anims.mod").write_bytes(b"a")
+            ini = g / "System/Port.ini"
+            ini.write_text("[FILES]\nVDF=G1_Anims.MOD G1_Отсутствует.MOD\n")
+            fix_vdf_names(ini, g, log=lambda *_: None)
+            text = ini.read_text(encoding="utf-8")
+            self.assertIn("G1_Anims.mod", text)
+            # имя без файла не выкидываем: пусть движок скажет сам
+            self.assertIn("G1_Отсутствует.MOD", text)
+
+
 if __name__ == "__main__":
     unittest.main()

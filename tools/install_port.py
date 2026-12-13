@@ -99,7 +99,54 @@ def install(zip_path: pathlib.Path, game_dir: pathlib.Path, *,
             with z.open(name) as src, open(dst, "wb") as out:
                 shutil.copyfileobj(src, out, 1024 * 1024)
             report["copied"] += 1
+    report["vdf_fixed"] = fix_vdf_names(game_dir / info["ini"][0], game_dir,
+                                        dry_run=dry_run, log=log)
     return report
+
+
+
+def fix_vdf_names(ini_path: pathlib.Path, game_dir: pathlib.Path,
+                 *, dry_run: bool = False, log=print) -> list[str]:
+    """`VDF=` в Port.ini — по фактическим именам файлов.
+
+    Движок (`GameModDescriptor::detectVdf`, `modname==file`) сравнивает имена
+    **посимвольно**: в `Port.ini` написано `G1_Anims.MOD`, а в архиве лежит
+    `G1_Anims.mod` — совпадения нет, мод молча выкидывается, и мир не
+    находится: `unable to open Zen-file: "World.zen"` (живой прогон
+    2026-12-13). Windows такое имя прощает, движок — нет.
+
+    Возвращает список правок (`было→стало`) для лога и тестов.
+    """
+    ini_path = pathlib.Path(ini_path)
+    if not ini_path.exists():
+        raise PortError(f"нет {ini_path} — порт не установлен")
+    text = ini_path.read_text(encoding="utf-8", errors="replace")
+    mods_dir = pathlib.Path(game_dir) / "Data" / "modvdf"
+    on_disk = {p.name.lower(): p.name for p in mods_dir.iterdir()
+               if p.suffix.lower() in (".mod", ".vdf")} if mods_dir.is_dir() else {}
+    changes: list[str] = []
+    out_lines: list[str] = []
+    for line in text.splitlines():
+        if line.strip().lower().startswith("vdf="):
+            names = line.split("=", 1)[1].split()
+            fixed = []
+            for n in names:
+                real = on_disk.get(n.lower())
+                if real is None:
+                    # файла нет вовсе — оставляем как есть, пусть движок
+                    # сам скажет; молча выкинуть имя хуже, чем оставить
+                    fixed.append(n)
+                else:
+                    if real != n:
+                        changes.append(f"{n} → {real}")
+                    fixed.append(real)
+            line = "VDF=" + "  ".join(fixed)
+        out_lines.append(line)
+    if changes and not dry_run:
+        ini_path.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+    for c in changes:
+        log(f"Port.ini: VDF {c}")
+    return changes
 
 
 def write_config(config_path: pathlib.Path, game_dir: pathlib.Path,
@@ -122,14 +169,21 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="install_port.py",
         description="Поставить порт G1-in-G2 и прописать его в конфиг")
-    p.add_argument("--zip", required=True, help="архив порта (например "
+    p.add_argument("--zip", default="", help="архив порта (например "
                    "'D:/Gothic/G1 in G2.zip') или папка с ним")
     p.add_argument("--game", default="", help="папка игры G2 (копия); "
                    "по умолчанию берётся game.gothic2_path из конфига")
     p.add_argument("--config", default="launcher/config.json")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--fix-only", action="store_true",
+                   help="не распаковывать, только привести VDF= в Port.ini "
+                        "к фактическим именам файлов (лечение «World.zen не "
+                        "найден» на уже установленном порте)")
     a = p.parse_args(argv)
 
+    if not a.zip and not a.fix_only:
+        print("нужен --zip (или --fix-only)", file=sys.stderr)
+        return 2
     cfg_path = pathlib.Path(a.config)
     game = pathlib.Path(a.game)
     if not a.game:
@@ -140,6 +194,12 @@ def main(argv: list[str] | None = None) -> int:
             print("не нашёл game.gothic2_path — укажи --game", file=sys.stderr)
             return 2
     try:
+        if a.fix_only:
+            ini = game / "System" / "Port.ini"
+            changed = fix_vdf_names(ini, game, dry_run=a.dry_run)
+            print(f"исправлено имён: {len(changed)}" if changed
+                  else "VDF= уже совпадает с файлами")
+            return 0
         rep = install(pathlib.Path(a.zip), game, dry_run=a.dry_run)
         print(json.dumps(rep, ensure_ascii=False, indent=2))
         if not a.dry_run:
