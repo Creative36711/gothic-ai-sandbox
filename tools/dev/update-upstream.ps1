@@ -84,10 +84,16 @@ function Invoke-Git([string[]]$argv, [string]$Where) {
   # ошибкой — и скрипт падал на успешном `checkout -B` («Reset branch» в
   # stderr, код возврата 0). Из-за этого переклейка хуков не работала вовсе:
   # ветка сбрасывалась, а сборка не запускалась.
-  $out = & git -C $Where @argv 2>&1 | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }
+  # Без `2>&1` вообще. PowerShell 5.1 с `$ErrorActionPreference='Stop'` делает
+  # ошибку из первой строки stderr, даже когда код возврата 0 и это обычное
+  # сообщение git («Reset branch ...»). Проверено трижды на ПК: `2>&1` в любом
+  # виде роняет скрипт на успешном checkout, а фильтр по типу записи не успевает
+  # сработать. Поэтому stderr отбрасывается, а при реальном коде возврата
+  # текст ошибки берётся отдельным вызовом.
+  $out = & git -C $Where @argv
   $code = $LASTEXITCODE
   if($code -ne 0) {
-    $err = & git -C $Where @argv 2>&1 | Out-String
+    $err = (& git -C $Where @argv 2>&1 | Out-String)
     Fail ("git " + ($argv -join ' ') + "`n" + $err)
   }
   return $out
