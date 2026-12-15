@@ -748,11 +748,22 @@ def _play_argv(extra_args: list[str]) -> list[str]:
 
 
 class GameWindowFocus(unittest.TestCase):
-    """Оставляем штатный Windows-переход между консолью и игрой.
+    """Передаём фокус запущенному окну, не сворачивая родительскую консоль."""
 
-    Отдельное принудительное переключение фокуса/сворачивание консоли
-    отличается от проверенной старой схемы и на рабочем ПК не помогало.
-    """
+    def test_play_activates_its_child_unless_window_or_no_focus(self) -> None:
+        calls: list[object] = []
+        original = launcher.focus_game_window
+        launcher.focus_game_window = lambda proc, **kw: calls.append(proc) or True
+        try:
+            _play_argv([])
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(getattr(calls[0], "pid", None), 1)
+            for extra in (["--window"], ["--no-focus"]):
+                calls.clear()
+                _play_argv(extra)
+                self.assertEqual(calls, [], f"{extra} must not steal focus")
+        finally:
+            launcher.focus_game_window = original
 
     def test_default_play_does_not_force_windowed_mode(self) -> None:
         self.assertNotIn("-window", _play_argv([]))

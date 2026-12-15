@@ -154,6 +154,28 @@ def save_config(cfg: dict) -> None:
 
 # --- команды ---------------------------------------------------------------
 
+def focus_game_window(gproc, *, timeout: float = 25.0) -> bool:
+    """Повторять активацию окна игры, не трогая окно консоли.
+
+    Вызывается сразу после запуска дочернего процесса; консоль должна
+    оставаться видимой до этого момента, чтобы Windows разрешила передачу
+    foreground-прав дочернему окну. Само ожидание окна Vulkan идёт в фоне,
+    чтобы лаунчер продолжал ждать маркер мира.
+    """
+    import threading
+    from tools.game_window import activate_game_window
+
+    def worker() -> None:
+        try:
+            if not activate_game_window(gproc.pid, timeout=timeout):
+                print("! Windows не передала фокус окну игры; консоль оставлена открытой")
+        except Exception as exc:                  # окно игры не повод падать
+            print(f"! не удалось активировать окно игры: {exc}")
+
+    threading.Thread(target=worker, name="game-focus", daemon=True).start()
+    return True
+
+
 def describe_engine(exe: pathlib.Path) -> str:
     """Одна строка про сборку движка: компилятор, размер, первые символы sha256.
 
@@ -1354,12 +1376,10 @@ def cmd_play(args: argparse.Namespace) -> int:
                              stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
-    # Не меняем порядок окон и не сворачиваем консоль автоматически.
-    # Старая рабочая схема запуска оставляла передачу фокуса Windows: cmd
-    # запускает игру как дочерний процесс, а её полноэкранное окно открывается
-    # поверх терминала. Принудительный Alt/SetForegroundWindow из фонового
-    # потока на проблемном ПК не срабатывал и одновременно скрывал консоль.
-    # Оставляем --no-focus как совместимый флаг без дополнительной логики.
+    # Консоль остаётся видимой и foreground-активной. Не сворачиваем её до
+    # создания окна игры: именно это раньше лишало потомка права забрать фокус.
+    if not args.window and not args.no_focus:
+        focus_game_window(gproc)
 
     # 3. Ждём именно мир, а не таймаут: маркер пишет сам движок после загрузки.
     print(f"жду загрузку мира (маркер {ready})…")
