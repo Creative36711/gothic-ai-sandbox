@@ -40,32 +40,11 @@ if not exist "launcher\config.json" (
     echo.
 )
 
-rem ---------------------------------------------------------------- окно
-rem Жалоба 2026-12-13 (рабочий ПК): «консоль мешает переключиться на игру».
-rem Само окно выводит наверх launcher (Alt-хак: Windows не даёт фоновому
-rem процессу менять активное окно), а консоль мы **сворачиваем** — иначе она
-rem висит перед игрой. Свёрнутая консоль остаётся живой: лаунчер в этом же
-rem окне держит мост, и Ctrl+C по-прежнему останавливает всё. Развернуть
-rem обратно — кнопка на панели задач.
-rem
-rem Через PowerShell, а не через `start /min`: `start /min` отдаёт управление
-rem и запускает команду в новом окне, теряя код возврата, а нам он нужен для
-rem сообщения об ошибке. Настройку "QuickEdit" это не трогает: если человек
-rem выделял текст мышью, консоль останется на месте и ничего не сломается.
-if /i not "%~1"=="--window" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-      "try { Add-Type -Namespace W -Name K -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern System.IntPtr GetConsoleWindow(); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int c);'; [void][W.K]::ShowWindow([W.K]::GetConsoleWindow(), 6) } catch { }" >nul 2>nul
-)
-
+rem Консоль намеренно не сворачиваем: оставляем обычный запуск из Explorer.
 %PY% launcher\launcher.py play %*
 set RC=%errorlevel%
 
 if not %RC%==0 (
-    rem Ошибку надо показать: свёрнутую консоль разворачиваем обратно (9 =
-    rem SW_RESTORE), иначе человек увидит только «мигнуло» и `pause` будет
-    rem ждать в невидимом окне.
-    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-      "try { Add-Type -Namespace W -Name R -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern System.IntPtr GetConsoleWindow(); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int c);'; [void][W.R]::ShowWindow([W.R]::GetConsoleWindow(), 9) } catch { }" >nul 2>nul
     echo.
     echo   Запуск завершился с кодом %RC%.
     echo   Что делать — docs\PLAY.md, раздел "Если что-то не так".
