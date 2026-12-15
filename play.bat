@@ -54,7 +54,7 @@ rem сообщения об ошибке. Настройку "QuickEdit" это 
 rem выделял текст мышью, консоль останется на месте и ничего не сломается.
 if /i not "%~1"=="--window" (
     powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-      "try { Add-Type -Namespace W -Name K -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int c);'; [void][W.K]::ShowWindow((Get-Process -Id $PID).MainWindowHandle, 6) } catch { }" >nul 2>nul
+      "try { Add-Type -Namespace W -Name K -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern System.IntPtr GetConsoleWindow(); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int c);'; [void][W.K]::ShowWindow([W.K]::GetConsoleWindow(), 6) } catch { }" >nul 2>nul
 )
 
 %PY% launcher\launcher.py play %*
@@ -65,7 +65,7 @@ if not %RC%==0 (
     rem SW_RESTORE), иначе человек увидит только «мигнуло» и `pause` будет
     rem ждать в невидимом окне.
     powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-      "try { Add-Type -Namespace W -Name R -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int c);'; [void][W.R]::ShowWindow((Get-Process -Id $PID).MainWindowHandle, 9) } catch { }" >nul 2>nul
+      "try { Add-Type -Namespace W -Name R -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern System.IntPtr GetConsoleWindow(); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(System.IntPtr h, int c);'; [void][W.R]::ShowWindow([W.R]::GetConsoleWindow(), 9) } catch { }" >nul 2>nul
     echo.
     echo   Запуск завершился с кодом %RC%.
     echo   Что делать — docs\PLAY.md, раздел "Если что-то не так".
