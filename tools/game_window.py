@@ -64,7 +64,30 @@ def _user32():
     if sys.platform != "win32":                 # pragma: no cover - не наш случай
         return None
     import ctypes
-    return ctypes.WinDLL("user32", use_last_error=True)
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    # HWND — pointer-sized. Без argtypes ctypes может передать handle как
+    # 32-битный int и обрезать его на 64-битной Windows, из-за чего
+    # SetForegroundWindow/ShowWindow возвращают False или адресуют не то окно.
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.ShowWindow.restype = wintypes.BOOL
+    user32.BringWindowToTop.argtypes = [wintypes.HWND]
+    user32.BringWindowToTop.restype = wintypes.BOOL
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.restype = wintypes.BOOL
+    user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE,
+                                   wintypes.DWORD, ctypes.c_size_t]
+    user32.keybd_event.restype = None
+    return user32
 
 
 def _window_candidates(pid: int, user32) -> list[int]:
