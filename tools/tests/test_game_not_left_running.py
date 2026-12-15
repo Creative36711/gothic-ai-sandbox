@@ -50,9 +50,13 @@ class RuleHasOneHome(unittest.TestCase):
         self.assertIn("AGENTS.md", text)
         self.assertIn("игру не держим открытой", text)
 
-    def test_agent_brief_points_to_the_rule(self) -> None:
-        text = (ROOT / "docs" / "AGENT_BRIEF.md").read_text(encoding="utf-8")
-        self.assertIn("AGENTS.md", text)
+    def test_agent_brief_merged_into_agents_md(self) -> None:
+        # Правило должно иметь одно место. Бриф был объединён в AGENTS.md и
+        # удалён, чтобы не размазывать правила по двум файлам.
+        self.assertFalse(
+            (ROOT / "docs" / "AGENT_BRIEF.md").exists(),
+            "docs/AGENT_BRIEF.md должен быть объединён в AGENTS.md, а не дублировать его",
+        )
 
 
 class LaunchersCleanUp(unittest.TestCase):
