@@ -29,7 +29,9 @@ function Find-Game([string]$RootDir) {
   foreach($n in 'g2-g1mod-ru','g2-g1mod','Gothic II','Gothic2') {
     $cands += (Join-Path $RootDir $n)
   }
-  foreach($b in 'C:/Games','C:/Games/Gothic','D:/Gothic') {
+  $bases = @('C:/Games','C:/Games/Gothic')
+  if(Get-PSDrive -Name D -ErrorAction SilentlyContinue) { $bases += 'D:/Gothic' }
+  foreach($b in $bases) {
     foreach($n in 'Gothic II','Gothic','Gothic2','g2-g1mod-ru') { $cands += (Join-Path $b $n) }
   }
   foreach($c in $cands) {
@@ -79,10 +81,11 @@ try {
   }
   if(-not $ok) { Write-Host 'мост не поднялся' -ForegroundColor Red; exit 1 }
 
-  # `-game:` с несуществующим Port.ini даёт «Invalid gothic path» — проверяем
-  # файл, а не верим в путь.
+  # OpenGothic разрешает -game:<имя> как <gpath>/System/<имя>.
+  # Абсолютный путь здесь ошибочно ищется ВНУТРИ System, и игра тихо
+  # загружается без мода. Передаём только имя Port.ini.
   $argv = @('-g', $Game)
-  if(Test-Path $gameIni) { $argv += "-game:$gameIni" }
+  if(Test-Path $gameIni) { $argv += '-game:Port.ini' }
   $argv += @('-window', '-nomenu', '-bridge', "127.0.0.1:$Port",
              '-devready', $ready, '-devexit', "$Sec", '-w', 'WORLD.ZEN')
   # Каждое значение в кавычках: путь бывает с пробелом (`C:\\Games\\Gothic II`),
@@ -96,10 +99,12 @@ try {
   # FileShare.ReadWrite) читает пустоту: движок пишет лог с буфером и
   # сбрасывает его при выходе. Проверено на ПК 2026-12-13: файл 3.3 МБ, а
   # чтение во время игры отдавало ноль строк. Поэтому ждём штатного выхода
-  # (`-devexit $Sec`), и только потом читаем. Заодно игру не держим открытой.
+  # (`-devexit $Sec`), и только потом читаем. Первый запуск мира может
+  # занимать до 90 секунд, поэтому к таймеру после загрузки добавляем 150 с.
+  # Заодно игру не держим открытой.
   if($proc) {
-    if(-not $proc.WaitForExit(($Sec + 40) * 1000)) {
-      Write-Host "игра не вышла за $($Sec + 40) с — гашу свой процесс" -ForegroundColor Yellow
+    if(-not $proc.WaitForExit(($Sec + 150) * 1000)) {
+      Write-Host "игра не вышла за $($Sec + 150) с — гашу свой процесс" -ForegroundColor Yellow
       try { $proc.Kill() } catch { }
       Start-Sleep -Seconds 2
     } else {
@@ -122,7 +127,9 @@ try {
   }
   $fail = 0
   foreach($k in $checks.Keys) {
-    $hit = ($tail | Select-String -SimpleMatch $checks[$k] -Quiet)
+    # Проверяем весь лог, не только хвост: при загрузке мира игра пишет тысячи
+    # строк zspy после рукопожатия, и маркеры моста иначе вытесняются из 400 строк.
+    $hit = Select-String -Path $log -SimpleMatch -Pattern $checks[$k] -Quiet
     if($hit) { Write-Host ("  ok   " + $k) -ForegroundColor Green }
     else     { Write-Host ("  НЕТ  " + $k) -ForegroundColor Red; $fail++ }
   }

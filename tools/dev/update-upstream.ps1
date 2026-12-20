@@ -55,6 +55,17 @@ $HOOKS = @(
      Anchor='    aiOutOrderId=0;';
      Marker='// gothic-ai: hook talk_rails';
      Code='    if(npc!=nullptr && GothicAi::npcWantsTalk(*npc)) return;' },
+  # В обычной рутине NPC не должен разворачиваться к игроку только из-за
+  # близости или пробега мимо. Во время боя, разговора и адресного приветствия
+  # поворот остаётся штатным.
+  @{ Id='ambient_lookat'; File='common\game\gamescript.cpp';
+     Anchor='void GameScript::ai_lookatnpc(std::shared_ptr<zenkit::INpc> selfRef, std::shared_ptr<zenkit::INpc> npcRef) {';
+     Marker='// gothic-ai: hook ambient_lookat';
+     Code='  auto* gothicLookTarget = findNpc(npcRef); auto* gothicLookSelf = findNpc(selfRef); if(gothicLookSelf!=nullptr && gothicLookTarget!=nullptr && !GothicAi::allowAmbientNpcTurn(*gothicLookSelf,*gothicLookTarget)) return;' },
+  @{ Id='ambient_turn'; File='common\game\gamescript.cpp';
+     Anchor='void GameScript::ai_turntonpc(std::shared_ptr<zenkit::INpc> selfRef, std::shared_ptr<zenkit::INpc> npcRef) {';
+     Marker='// gothic-ai: hook ambient_turn';
+     Code='  auto* gothicTurnTarget = findNpc(npcRef); auto* gothicTurnSelf = findNpc(selfRef); if(gothicTurnSelf!=nullptr && gothicTurnTarget!=nullptr && !GothicAi::allowAmbientNpcTurn(*gothicTurnSelf,*gothicTurnTarget)) return;' },
   # Клавиатура, пока открыто поле ввода реплики. Без этого набор текста
   # открывал инвентарь и паузу: буквы уходили и в поле, и в горячие клавиши.
   @{ Id='keys'; File='common\mainwindow.cpp';
@@ -290,7 +301,7 @@ if($Apply) {
   New-Item -ItemType Directory -Path $dst -Force | Out-Null
   $src = Join-Path $Repo 'engine\integration'
   foreach($f in 'gothic_ai_dev.h','gothic_ai_dev.cpp','bridge_net.h','bridge_net.cpp','bridge_game.h','bridge_game.cpp','player_input.h','player_input.cpp',
-            'game_shot.h','game_shot.cpp','line_board.h','line_board.cpp','key_capture.h') {
+            'game_shot.h','game_shot.cpp','line_board.h','line_board.cpp','key_capture.h','engine_json.cpp') {
     Copy-Item (Join-Path $src $f) $dst -Force
   }
   Say "  наш слой скопирован в common\ai" 'Green'

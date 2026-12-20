@@ -154,28 +154,25 @@ def save_config(cfg: dict) -> None:
 
 # --- команды ---------------------------------------------------------------
 
-def focus_game_window(gproc, *, timeout: float = 25.0) -> bool:
-    """Вывести окно игры вперёд, как только оно появится. True — вышло.
+def focus_game_window(gproc, *, timeout: float = 120.0) -> bool:
+    """Повторять активацию окна игры, не трогая окно консоли.
 
-    Ждём в отдельном потоке: окно Vulkan создаётся через несколько секунд
-    после `Popen`, а `play` в это время уже должен ждать маркер мира. Если
-    вынести ожидание в основной поток, игра запустится, а лаунчер будет
-    «висеть» на фокусе и не покажет ни загрузку, ни предупреждения.
+    Вызывается сразу после запуска дочернего процесса; консоль должна
+    оставаться видимой до этого момента, чтобы Windows разрешила передачу
+    foreground-прав дочернему окну. Само ожидание окна Vulkan идёт в фоне,
+    чтобы лаунчер продолжал ждать маркер мира.
     """
     import threading
-
     from tools.game_window import activate_game_window
 
     def worker() -> None:
         try:
-            if activate_game_window(gproc.pid, timeout=timeout):
-                return
-        except Exception as exc:                  # ok: фокус — не повод падать
-            print(f"! окно игры не вывел наверх: {exc}")
+            if not activate_game_window(gproc.pid, timeout=timeout):
+                print("! Windows не передала фокус окну игры; консоль оставлена открытой")
+        except Exception as exc:                  # окно игры не повод падать
+            print(f"! не удалось активировать окно игры: {exc}")
 
-    t = threading.Thread(target=worker, name="game-focus", daemon=True)
-    t.start()
-    print("окно игры вывожу наверх (консоль можно свернуть)")
+    threading.Thread(target=worker, name="game-focus", daemon=True).start()
     return True
 
 
@@ -1379,33 +1376,10 @@ def cmd_play(args: argparse.Namespace) -> int:
                              stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
-    # 2.5. Окно игры — наверх, консоль — с дороги.
-    #
-    # Жалоба 2026-12-13 (рабочий ПК): «play.bat не переключает на игру, консоль
-    # мешает». На личном ПК эффекта не было, потому что там игру запускали
-    # вручную из Explorer: у нового окна фокус появляется сам. Здесь игру
-    # стартует `launcher.py`, а он живёт в окне `cmd`, которое остаётся
-    # активным; полноэкранное окно OpenGothic при этом не забирает фокус.
-    # Без явного переключения Windows оставляет поверх игры консоль лаунчера.
-    #
-    # Фокус ждёт окно в отдельном потоке: окно Vulkan создаётся через
-    # несколько секунд после `Popen`, а `play` уже должен ждать маркер мира.
-    # Перебирать чужие окна нельзя: активируется только PID этого запуска.
+    # Консоль остаётся видимой и foreground-активной. Не сворачиваем её до
+    # создания окна игры: именно это раньше лишало потомка права забрать фокус.
     if not args.window and not args.no_focus:
         focus_game_window(gproc)
-        # Консоль — за окно игры, сразу после того как отдали приказ о фокусе.
-        # Ждать сам фокус нельзя: окна ещё нет несколько секунд, и всё это
-        # время перед глазами оставалось бы чёрное окно `cmd`. `play.bat`
-        # сворачивает своё окно сам, но лаунчер запускают и прямо
-        # (`python launcher/launcher.py play`).
-        try:
-            from tools.game_window import hide_own_console
-            if hide_own_console():
-                print("консоль свёрнута — развернуть: кнопка на панели задач")
-        except Exception:                          # ok: это удобство, не логика
-            pass
-    elif args.no_focus:
-        print("(--no-focus: окно игры не вывожу наверх)")
 
     # 3. Ждём именно мир, а не таймаут: маркер пишет сам движок после загрузки.
     print(f"жду загрузку мира (маркер {ready})…")

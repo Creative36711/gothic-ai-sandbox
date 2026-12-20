@@ -24,6 +24,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools" / "dev" / "update-upstream.ps1"
+SMOKE_SCRIPT = ROOT / "tools" / "dev" / "update-upstream-smoke.ps1"
 
 
 class ScriptShape(unittest.TestCase):
@@ -78,6 +79,25 @@ class ScriptShape(unittest.TestCase):
     def test_key_capture_header_is_copied(self) -> None:
         copy_block = self.src.split("# --- 3. наш слой", 1)[1].split("# --- 4. сборка", 1)[0]
         self.assertIn("'key_capture.h'", copy_block)
+
+    def test_engine_json_implementation_is_copied(self) -> None:
+        copy_block = self.src.split("# --- 3. наш слой", 1)[1].split("# --- 4. сборка", 1)[0]
+        self.assertIn('#include "engine_json.cpp"', (ROOT / "engine/integration/bridge_game.cpp").read_text(encoding="utf-8"))
+        self.assertIn("'engine_json.cpp'", copy_block)
+
+    def test_smoke_selects_port_ini_by_name(self) -> None:
+        smoke = SMOKE_SCRIPT.read_text(encoding="utf-8-sig")
+        self.assertIn("$argv += '-game:Port.ini'", smoke)
+        self.assertNotIn('"-game:$gameIni"', smoke)
+
+    def test_smoke_allows_first_world_load_before_killing_game(self) -> None:
+        smoke = SMOKE_SCRIPT.read_text(encoding="utf-8-sig")
+        self.assertIn("WaitForExit(($Sec + 150) * 1000)", smoke)
+
+    def test_smoke_checks_markers_across_the_entire_game_log(self) -> None:
+        smoke = SMOKE_SCRIPT.read_text(encoding="utf-8-sig")
+        self.assertIn("Select-String -Path $log -SimpleMatch -Pattern $checks[$k] -Quiet", smoke)
+        self.assertNotIn("$tail | Select-String", smoke)
 
     def test_ws2_32_linked_for_mingw(self) -> None:
         """MinGW не понимает `#pragma comment(lib)` — ws2_32 нужен в CMake.

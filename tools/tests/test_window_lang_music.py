@@ -543,8 +543,8 @@ class HideOwnConsole(unittest.TestCase):
 
         self.assertFalse(hide_own_console(user32=Broken()))
 
-    def test_play_bat_restores_console_on_error(self):
-        """При ошибке консоль разворачивается — иначе `pause` ждёт невидимо."""
+    def test_play_bat_keeps_console_visible(self):
+        """Обычный запуск не сворачивает консоль до появления окна игры."""
         text = (pathlib.Path(__file__).resolve().parents[2] / "play.bat").read_text(encoding="utf-8")
-        self.assertIn("ShowWindow", text)
-        self.assertIn(", 9)", text)
+        self.assertNotIn("ShowWindow", text)
+        self.assertNotIn("powershell", text.lower())

@@ -68,7 +68,7 @@ class DialogCancelTest(unittest.TestCase):
         self.assertIn("noTalkUntilMs", src)
         # Реплика NPC не взводит поле, пока действует отказ: условие стоит
         # прямо перед взводом `talkDueMs` в `executeSay`.
-        self.assertIn("nowMs() >= st().noTalkUntilMs", src)
+        self.assertIn("now >= st().noTalkUntilMs", src)
 
 
 if __name__ == "__main__":

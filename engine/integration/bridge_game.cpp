@@ -54,6 +54,8 @@ constexpr int64_t kFocusEventMs = 1500;
 
 struct State {
   bool        enabled = false;
+  bool        tickLogged = false;
+  bool        connectFailureLogged = false;
   std::string host   = "127.0.0.1";
   uint16_t port      = 8770;
   std::string addr;
@@ -124,9 +126,12 @@ struct State {
   int         dlgAnswers = 0;         // сколько вариантов мы уже выбрали
   int64_t     dlgNextMs  = 0;         // когда отвечать (даём скрипту договорить)
   // Скрипт портовой версии умеет перезапускать вступление десятки раз в
-  // минуту. Разговор мы всё равно ведём сами, поэтому в мост уходит одно
-  // событие на NPC в минуту, а не 720.
+  // минуту. Не запускаем его модальный info-диалог: одно событие режиссёру
+  // превращает это в короткое приветствие, пока игрок сохраняет управление.
   std::map<std::string,int64_t> greetedMs;
+  std::string ambientGreetingNpc;
+  int64_t     ambientGreetingUntilMs = 0;
+  int64_t     lastAmbientGreetingMs = 0;
   uint32_t    aiDialogPlayer  = ~0u;
   int         scriptLines = 0;        // сколько реплик скрипта ушло в лог
   bool        talkFree = false;    // поле открыто хуком, а не командой
@@ -147,9 +152,9 @@ struct State {
   int64_t     shot2DueMs = 0;
   bool        shot2Done  = false;
   int64_t     lineShownMs = 0;     // когда на экране появилась строка разговора
-  // До какого момента клавиши наши. Нужен на промежуток между «NPC хочет
-  // говорить» и появлением поля: человек в это время жмёт Esc/Enter от
-  // нетерпения и получает паузу поверх диалога (живой кадр 2026-12-11).
+  // Короткая защита от нажатия, которым игрок начал разговор или отправил
+  // реплику: она не должна тут же сработать как игровая команда. Это десятки
+  // миллисекунд, а не блокировка на время диалога.
   int64_t     inputGuardUntilMs = 0;
   // Постановка NPC, пока игрок печатает. Живой случай 2026-12-11: «не успеваю
   // отвечать — одна реплика за другой». Причина в цепочке: `npc_say` ставит
@@ -304,6 +309,12 @@ auto speakerName(std::string_view id) -> std::string {
 
 auto npcIdOf(World& w, const Npc& n) -> std::string {
   return "NPC:" + std::to_string(w.npcId(&n));
+  }
+
+bool isAmbientGreeting(std::string_view npcId, int64_t now) {
+  const auto& s = st();
+  return !npcId.empty() && s.ambientGreetingNpc == npcId &&
+         now < s.ambientGreetingUntilMs;
   }
 
 auto npcRow(World& w, const Npc& n) -> NpcRow {
@@ -512,8 +523,10 @@ void executeSay(const Command& cmd) {
   // Панель «Сказать:» обязана появиться САМА после реплики NPC, не надеясь на
   // `ask_player`: иначе разговор умирает после первой же фразы игрока (на живой
   // игре ушло ровно одно сообщение, дальше поле не открывалось).
+  const int64_t now = nowMs();
   if(!st().playerInput.isOpen() && st().pendingAsk.empty() &&
-     nowMs() >= st().noTalkUntilMs && st().talkMutedNpc != id) {
+     now >= st().noTalkUntilMs && st().talkMutedNpc != id &&
+     !isAmbientGreeting(id, now)) {
     st().talkDueMs = nowMs() + int64_t(sec) * 1000 + 400;
     st().talkNpc   = id;
     }
@@ -724,8 +737,13 @@ void tryConnect(int64_t now) {
   if(now < s.nextConnectMs)
     return;
   s.nextConnectMs = now + kReconnectMs;
-  if(!s.ws.connect(s.host, s.port, "/ws", 400))
+  if(!s.ws.connect(s.host, s.port, "/ws", 400)) {
+    if(!s.connectFailureLogged) {
+      s.connectFailureLogged = true;
+      Tempest::Log::e("[bridge] WebSocket connect failed: ", s.addr);
+      }
     return;
+    }
   s.helloDone = false;
   Tempest::Log::i("[bridge] connected to ", s.addr);
   }
@@ -849,8 +867,12 @@ void beginAskPlayer(const Command& cmd) {
   // отказ снова выглядит как «Esc не работает». Проверено живым прогоном
   // 2026-12-12 с `-bridge-autocancel`.
   const bool muted = !s.talkMutedNpc.empty() && s.talkMutedNpc == npc;
-  if(muted || nowMs() < s.noTalkUntilMs) {
-    Tempest::Log::i("[bridge] ask_player отклонён: ", muted ? "разговор закрыт игроком" : "игрок только что нажал Esc");
+  const bool ambient = isAmbientGreeting(npc, nowMs());
+  if(muted || ambient || nowMs() < s.noTalkUntilMs) {
+    const char* reason = muted ? "разговор закрыт игроком" :
+                         ambient ? "приветствие не блокирует управление" :
+                                   "игрок только что нажал Esc";
+    Tempest::Log::i("[bridge] ask_player отклонён: ", reason);
     s.ws.sendText(commandResult(cmd.cmdId, "cancelled", "player_cancelled"));
     return;
     }
@@ -1007,6 +1029,19 @@ void emitWorldEvents(int64_t now) {
   }
 
 } // namespace
+
+bool allowAmbientNpcTurn(Npc& npc, Npc& target) {
+  if(!target.isPlayer())
+    return true;
+  // Scripted turns are meaningful while the NPC is conversing or fighting.
+  // Outside those states, mere proximity/crossing the sight line is not a
+  // reason to pivot the whole body toward the player.
+  if(npc.isTalk() || npc.isAttack() || npc.isEnemy(target) ||
+     Gothic::inst().isNpcInDialog(npc))
+    return true;
+  auto* w = Gothic::inst().world();
+  return w != nullptr && isAmbientGreeting(npcIdOf(*w, npc), nowMs());
+  }
 
 bool takeDialog(Npc& player, Npc& npc, AiOuputPipe*& out) {
   auto& s = st();
@@ -1182,7 +1217,7 @@ static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
   // Закрываем и видимый журнал: иначе после Esc NPC-реплика остаётся поверх
   // меню/мира, хотя разговор уже помечен закрытым.
   s.lineBoard.hide();
-  s.aiDialogUntilMs = nowMs() + 1500;
+  s.aiDialogUntilMs = nowMs() + 200;
   // Второй Esc вскоре после выхода из разговора меню не открывает. Окно
   // такое же, как пауза «не заговаривать снова»: человек, который жмёт Esc
   // несколько раз подряд, не должен попадать в меню раньше, чем кончится
@@ -1190,7 +1225,11 @@ static void endDialogueByPlayer(std::string_view npc, bool haveNet) {
   s.quietAfterEscMs = nowMs() + 8000;
   s.noTalkUntilMs   = nowMs() + 8000;
   s.talkMutedNpc    = npc.empty() ? s.dialogNpc : std::string(npc);
-  s.inputGuardUntilMs = nowMs() + 1200;
+  s.inputGuardUntilMs = nowMs() + 200;
+  s.dialogNpc.clear();
+  s.talkNpc.clear();
+  s.ambientGreetingNpc.clear();
+  s.ambientGreetingUntilMs = 0;
   Tempest::Log::i("[bridge] разговор закрыт по Esc");
   }
 
@@ -1203,23 +1242,23 @@ void onInputKeyDown(int key) { capturedKeys.press(key); }
 
 bool onWindowKey(Tempest::KeyEvent& e) {
   auto& s = st();
-  // Поле открыто либо действует пауза после реплики: все клавиши наши.
-  // Набор при этом обрабатывает сам InputLine (dispatch идёт по цепочке
-  // фокуса раньше, чем доходит до окна) — здесь просто страховка.
+  // Esc проверяем ДО короткой защиты клавиатуры: иначе он проглатывался как
+  // обычный захваченный ввод сразу после действия «использовать» и нельзя
+  // было немедленно выйти из активного разговора.
+  if(e.key==Tempest::Event::K_ESCAPE && !s.playerInput.isOpen() && dialogueActive()) {
+    const std::string who = s.pendingAskNpc.empty() ? s.dialogNpc : s.pendingAskNpc;
+    endDialogueByPlayer(who, s.ws.connected());
+    capturedKeys.press(static_cast<int>(e.key));
+    e.accept();
+    return true;
+    }
+  // Поле открыто либо действует короткая защита после действия: все клавиши
+  // наши. Само поле обрабатывает их раньше; этот хук — страховка для остальных.
   if(inputCaptured()) {
     if(e.key==Tempest::Event::K_ESCAPE)
       Tempest::Log::i("[bridge] Esc: клавиатура захвачена; поле=",
                       s.playerInput.isOpen() ? "открыто" : "закрыто",
                       ", журнал=", s.lineBoard.visible() ? "виден" : "скрыт");
-    capturedKeys.press(static_cast<int>(e.key));
-    e.accept();
-    return true;
-    }
-  // Поле закрыто, но разговор жив: Esc закрывает разговор и не открывает
-  // меню. Второй Esc подряд в окне noTalk меню уже откроет — это нормально.
-  if(e.key==Tempest::Event::K_ESCAPE && dialogueActive()) {
-    const std::string who = s.pendingAskNpc.empty() ? s.dialogNpc : s.pendingAskNpc;
-    endDialogueByPlayer(who, s.ws.connected());
     capturedKeys.press(static_cast<int>(e.key));
     e.accept();
     return true;
@@ -1294,36 +1333,39 @@ bool railsOff() {
   return s.aiDialogs && !s.scriptedDialogs;
   }
 
-// Скрипт хочет начать разговор (`AI_ProcessInfos`). Скриптовых info-диалогов в
-// нашем режиме не существует: вместо них — событие режиссёру и панель игроку.
-// Дедуп по времени обязателен: рутина NPC спрашивает об этом каждый кадр.
+// Скрипт хочет начать разговор (`AI_ProcessInfos`). Не открываем модальный
+// диалог движка: превращаем первое обращение NPC в короткое приветствие от
+// режиссёра. Это не захватывает клавиатуру и не ставит NPC в состояние
+// диалога; игрок может сразу продолжить движение. Чтобы ответить, он сам
+// нажимает Ctrl на NPC. Повторные запросы сценария (портовый пролог делает их
+// непрерывно) дедуплицируются и ограничиваются одним приветствием за 15 с.
 bool npcWantsTalk(Npc& npc) {
   auto& s = st();
-  if(!railsOff())
-    return false;
+  if(!railsOff() || !s.enabled || !s.ws.connected())
+    return false; // без живого режиссёра не ломаем штатные диалоги
   auto* w = Gothic::inst().world();
-  if(w == nullptr)
+  if(w == nullptr || w->player() == nullptr)
     return false;
 
   const auto id = npcIdOf(*w, npc);
   const int64_t now = nowMs();
-  auto it = s.greetedMs.find(id);
-  if(it != s.greetedMs.end() && now - it->second < 60000) {
-    // Уже говорили недавно: молчим, но и скрипту не даём запустить диалог.
+  if((!s.talkMutedNpc.empty() && s.talkMutedNpc == id) ||
+     now < s.noTalkUntilMs)
     return true;
-    }
+  const auto greeted = s.greetedMs.find(id);
+  if(greeted != s.greetedMs.end() && now - greeted->second < 60000)
+    return true;
+  if(s.lastAmbientGreetingMs != 0 && now - s.lastAmbientGreetingMs < 15000)
+    return true;
+
   s.greetedMs[id] = now;
-
-  s.dialogNpc   = id;
-  s.talkNpc     = id;
-  s.talkDueMs      = now + 1500;   // сначала пусть режиссёр скажет первую реплику
-  s.inputGuardUntilMs = now + 4000; // и всё это время клавиши не отдаём движку
-  s.talkFree    = false;
-  s.aiDialogUntilMs = now + 30000;
-
-  Tempest::Log::i("[bridge] NPC ", id, " хочет говорить: скриптовый диалог не пускаю");
-  if(s.ws.connected())
-    s.ws.sendText(eventFrame("dialog_open", id, s.worldName, "\"topic_hint\":\"\""));
+  s.lastAmbientGreetingMs = now;
+  s.ambientGreetingNpc = id;
+  s.ambientGreetingUntilMs = now + 30000;
+  s.dialogNpc = id;
+  Tempest::Log::i("[bridge] автоматическое приветствие ", id,
+                  ": без блокировки управления; Ctrl — ответить");
+  s.ws.sendText(eventFrame("dialog_open", id, s.worldName, "\"topic_hint\":\"\""));
   return true;
   }
 
@@ -1336,10 +1378,15 @@ bool playerTalk(Npc& npc) {
     return false;
 
   const auto id = npcIdOf(*w, npc);
+  // Явное действие игрока переводит ambient-приветствие в полноценный
+  // разговор и разрешает новое событие, даже если NPC уже поздоровался.
+  s.ambientGreetingNpc.clear();
+  s.ambientGreetingUntilMs = 0;
+  s.greetedMs.erase(id);
   s.dialogNpc       = id;
   s.talkNpc         = id;
   s.talkDueMs       = nowMs() + 1200;   // сначала дать режиссёру слово
-  s.inputGuardUntilMs = nowMs() + 4000;
+  s.inputGuardUntilMs = nowMs() + 350;  // короткая защита от Ctrl, не блокировка движения
   s.talkFree        = false;
 
   // `takeDialog` (выше) забирает трубу диалога и не пускает скриптовое меню.
@@ -1484,6 +1531,10 @@ void bridgeOnWorldLoaded() {
 
 void bridgeOnTick() {
   auto& s = st();
+  if(!s.tickLogged) {
+    s.tickLogged = true;
+    Tempest::Log::i("[bridge] tick hook active, enabled=", s.enabled ? 1 : 0);
+    }
 
   // Съёмка кадра живёт отдельно от моста: она нужна и без сети. Срок считаем
   // от загрузки мира, а не от старта: до мира на экране меню, и кадр был бы
@@ -1527,6 +1578,12 @@ void bridgeOnTick() {
 
   const int64_t now = nowMs();
   const bool    haveNet = s.enabled && s.ws.connected();
+  if(!s.ambientGreetingNpc.empty() && now >= s.ambientGreetingUntilMs) {
+    if(s.dialogNpc == s.ambientGreetingNpc)
+      s.dialogNpc.clear();
+    s.ambientGreetingNpc.clear();
+    s.ambientGreetingUntilMs = 0;
+    }
 
   // Строка-образец: только для снимка вида, один раз и только по флагу.
   if(s.testLine && s.worldLoadedMs >= 0 && s.lineShownMs == 0 &&
