@@ -1294,36 +1294,19 @@ bool railsOff() {
   return s.aiDialogs && !s.scriptedDialogs;
   }
 
-// Скрипт хочет начать разговор (`AI_ProcessInfos`). Скриптовых info-диалогов в
-// нашем режиме не существует: вместо них — событие режиссёру и панель игроку.
-// Дедуп по времени обязателен: рутина NPC спрашивает об этом каждый кадр.
+// Скрипт хочет начать разговор (`AI_ProcessInfos`). В режиме кастомного
+// управления разговор инициирует только игрок своим штатным действием
+// «использовать» (Ctrl по умолчанию), обработанным в playerTalk(). Авто-приветствие
+// из сценария мира (например, стартовая реплика Диего) поглощаем без события:
+// оно не должно открывать кастомный диалог/перехватывать цель при появлении.
 bool npcWantsTalk(Npc& npc) {
-  auto& s = st();
   if(!railsOff())
     return false;
   auto* w = Gothic::inst().world();
   if(w == nullptr)
     return false;
-
-  const auto id = npcIdOf(*w, npc);
-  const int64_t now = nowMs();
-  auto it = s.greetedMs.find(id);
-  if(it != s.greetedMs.end() && now - it->second < 60000) {
-    // Уже говорили недавно: молчим, но и скрипту не даём запустить диалог.
-    return true;
-    }
-  s.greetedMs[id] = now;
-
-  s.dialogNpc   = id;
-  s.talkNpc     = id;
-  s.talkDueMs      = now + 1500;   // сначала пусть режиссёр скажет первую реплику
-  s.inputGuardUntilMs = now + 4000; // и всё это время клавиши не отдаём движку
-  s.talkFree    = false;
-  s.aiDialogUntilMs = now + 30000;
-
-  Tempest::Log::i("[bridge] NPC ", id, " хочет говорить: скриптовый диалог не пускаю");
-  if(s.ws.connected())
-    s.ws.sendText(eventFrame("dialog_open", id, s.worldName, "\"topic_hint\":\"\""));
+  Tempest::Log::i("[bridge] автоматический скриптовый диалог подавлен: ",
+                  npcIdOf(*w, npc), " (ждём действия игрока)");
   return true;
   }
 
