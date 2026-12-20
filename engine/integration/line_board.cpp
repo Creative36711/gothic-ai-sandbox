@@ -169,15 +169,12 @@ void LinePanel::paintEvent(Tempest::PaintEvent& e) {
   const int pad = padFor(textPx);
   int y = pad;
 
-  // Заголовок: «Разговор» слева, подсказка про клавиши справа. Шапка отделяет
-  // журнал от сцены и объясняет, что тут можно писать.
+  // Заголовок-подсказка из кириллицы раньше рисовался отдельным коротким
+  // шрифтом и на Windows превращался в «крокозябры» (текст реплик при этом
+  // читался нормально). Убираем текст подсказки; разделитель оставляем, чтобы
+  // шапка панели сохраняла геометрию и реплики не прыгали по экрану.
   if(!hint.empty()) {
-    const Tempest::Font hf = makeFont(float(textPx) * 0.72f);
-    p.setFont(hf);
-    p.setBrush(Tempest::Brush(Tempest::Color(0.72f, 0.66f, 0.52f, 1.f)));
-    p.drawText(pad, y, W - 2 * pad, int(hf.pixelSize()) + 2,
-               std::string_view(hint), Tempest::AlignHCenter);
-    y += int(hf.pixelSize()) + pad;
+    y += std::max(pad / 2, 3);
     p.setBrush(Tempest::Brush(Tempest::Color(0.45f, 0.38f, 0.24f, 0.9f)));
     p.drawRect(pad, y, std::max(W - 2 * pad, 8), 1);
     y += std::max(pad / 2, 3);
